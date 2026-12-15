@@ -337,6 +337,27 @@ pwm_error_t pwm_probe_config(const uint8_t index, const pwm_type_t type, pwm_pro
 pwm_error_t pwm_hard_config_complementary(pwm_hard_compl_config_t const * const config, const uint32_t * clock_freq );
 
 /**
+ * @brief Updates the duty cycle of a single hardware based PWM instance, without touching its base configuration.
+ * This is the only glitch free way of changing the duty cycle of a running PWM, as it only rewrites the OCR register which drives the output pin.
+ *
+ * @note As per datasheet, 16 bit timers double buffer their OCR registers in PWM modes, so the new duty cycle is seamlessly
+ * applied when the counter reaches its TOP value. 8 bit timers do not provide such a buffering mechanism, so the new duty
+ * cycle is applied as soon as the register is written, which can glitch the currently running period.
+ * @warning This function shall not be used on timers configured for complementary PWM generation, as it would break the dead time pattern.
+ * @warning Unit A driven in toggle mode (using the OCRA register as the counter's TOP value) generates a fixed 50% duty cycle,
+ * which cannot be updated : this function rejects such configurations.
+ *
+ * @param[in] index        : index of targeted PWM instance within the configuration structure @see pwm_config.
+ * @param[in] duty_cycle   : new duty cycle, ranging from 0 to 100
+ * @return pwm_error_t:
+ *      PWM_ERR_OK                    : operation succeeded
+ *      PWM_ERROR_INDEX_OUT_OF_RANGE  : given pwm instance index is out of range
+ *      PWM_ERROR_CONFIG              : duty cycle is out of range, or underlying timer is not configured as a valid single PWM
+ *      PWM_ERROR_TIMER_ISSUE         : encountered issues when reading or writing underlying timer's registers
+ */
+pwm_error_t pwm_hard_update_duty(const uint8_t index, const uint8_t duty_cycle);
+
+/**
  * @brief Configures a single event for the targeted software PWM
  *
  * @param[in] index     : index of targeted software PWM as per configured in static configuration (@see pwm_config.soft)
