@@ -517,3 +517,50 @@ timebase_error_t timebase_is_initialised(const uint8_t id, bool * const initiali
     *initialised = timebase_internal_config[id].initialised;
     return TIMEBASE_ERROR_OK;
 }
+
+timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const uint16_t * const period, const timebase_frequency_t funit, uint32_t * const frequency)
+{
+    if (NULL == period || NULL == frequency)
+    {
+        return TIMEBASE_ERROR_NULL_POINTER;
+    }
+
+    if (0 == *period)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
+    }
+
+    uint32_t multiplicator = 1;
+    if(TIMEBASE_FREQUENCY_MILLI_HZ == funit)
+    {
+        multiplicator = 1000U;
+    }
+
+    // Each timescale encodes the amount of ticks this timebase generates per second,
+    // so the output frequency is the ratio between this tick frequency and the input period
+    switch(timebase_static_config[id].timescale)
+    {
+        case TIMEBASE_TIMESCALE_SECONDS:
+            *frequency = multiplicator * 1U / *period;
+            break;
+
+        case TIMEBASE_TIMESCALE_MILLISECONDS:
+            *frequency = multiplicator * 1000U / *period;
+            break;
+
+        case TIMEBASE_TIMESCALE_MICROSECONDS:
+            *frequency = multiplicator * 1000000U / *period;
+            break;
+
+        case TIMEBASE_TIMESCALE_CUSTOM:
+            *frequency = multiplicator * timebase_static_config[id].custom_target_freq / *period;
+            break;
+
+        // Should never get there
+        case TIMEBASE_TIMESCALE_UNDEFINED:
+        default:
+            return TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE;
+    }
+
+    return TIMEBASE_ERROR_OK;
+}

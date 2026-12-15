@@ -345,6 +345,56 @@ TEST_F(TimebaseModule8BitInitialised, test_period_from_frequency_calculations)
     ASSERT_EQ(period, 2);
 }
 
+TEST_F(TimebaseModule8BitInitialised, test_frequency_from_period_calculations)
+{
+    uint32_t frequency = 0;
+    uint16_t period = 0;
+    timebase_error_t err = TIMEBASE_ERROR_OK;
+
+    // A null period shall be rejected, this is not a valid frequency
+    err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_HZ, &frequency);
+    ASSERT_EQ(err, TIMEBASE_ERROR_FREQUENCY_TOO_HIGH);
+
+    timebase_static_config[0].clock_freq = 16'000'000;
+    timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_MICROSECONDS;
+    timebase_static_config[0].timer.type = TIMER_ARCH_8_BIT;
+    timebase_static_config[0].timer.index = 0U;
+
+    err = timebase_init(0U);
+    ASSERT_EQ(err, TIMEBASE_ERROR_OK);
+
+    // A single microsecond tick period gives a 1 MHz frequency
+    period = 1U;
+    err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_HZ, &frequency);
+    ASSERT_EQ(err, TIMEBASE_ERROR_OK);
+    ASSERT_EQ(frequency, 1000000U);
+
+    // 1000 ticks of a microsecond based timebase is a 1 kHz frequency
+    period = 1000U;
+    err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_HZ, &frequency);
+    ASSERT_EQ(err, TIMEBASE_ERROR_OK);
+    ASSERT_EQ(frequency, 1000U);
+
+    // Sub-Hz frequencies need the milli-Hz unit to be resolved without floating point arithmetic
+    // Note : 2272 microsecond ticks is the truncated period of a 440 Hz frequency, so the round-trip
+    // conversion resolves a slightly higher frequency (440.14 Hz)
+    period = 2272U;
+    err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_MILLI_HZ, &frequency);
+    ASSERT_EQ(err, TIMEBASE_ERROR_OK);
+    ASSERT_EQ(frequency, 440140U);
+
+    // Trying with custom frequencies as well
+    timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_CUSTOM;
+    timebase_static_config[0].custom_target_freq = 44'000UL;
+    err = timebase_init(0U);
+    ASSERT_EQ(err, TIMEBASE_ERROR_OK);
+
+    period = 50U;
+    err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_HZ, &frequency);
+    ASSERT_EQ(err, TIMEBASE_ERROR_OK);
+    ASSERT_EQ(frequency, 880U);
+}
+
 
 int main(int argc, char **argv)
 {
