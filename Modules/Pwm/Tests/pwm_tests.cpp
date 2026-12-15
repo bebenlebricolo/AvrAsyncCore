@@ -2,6 +2,9 @@
 
 #include "pwm.h"
 #include "timebase.h"
+#include "timebase_stub.h"
+
+#include "io_stub.h"
 
 #include "timer_8_bit.h"
 #include "timer_8_bit_stub.h"
@@ -1559,6 +1562,307 @@ TEST_F(PwmModule8BitAsyncTimerTestSuite, complementary_behavioral_testing)
             ASSERT_EQ(PWM_ERROR_CONFIG, error);
         }
     }
+}
+
+
+/**
+ * @brief Software PWM event counters, used to check that callbacks are fired when expected
+*/
+static uint8_t rising_edge_count = 0U;
+static uint8_t falling_edge_count = 0U;
+static uint8_t toggled_count = 0U;
+static uint8_t reset_count = 0U;
+
+static void reset_event_counters(void)
+{
+    rising_edge_count = 0U;
+    falling_edge_count = 0U;
+    toggled_count = 0U;
+    reset_count = 0U;
+}
+
+static void on_rising_edge(void)  { rising_edge_count++; }
+static void on_falling_edge(void) { falling_edge_count++; }
+static void on_toggled(void)      { toggled_count++; }
+static void on_reset(void)        { reset_count++; }
+
+/**
+ * @brief Test suite dedicated to the software based PWM generation
+*/
+class PwmModuleSoftTestSuite : public ::testing::Test
+{
+public:
+    void SetUp(void) override
+    {
+        reset_event_counters();
+    }
+
+    void TearDown(void) override
+    {
+        // Clean up registered events so that they don't interfere with other test suites
+        (void) pwm_soft_clear_all_events(0U);
+        timebase_stub_reset();
+        io_stub_reset();
+    }
+};
+
+TEST_F(PwmModuleSoftTestSuite, test_soft_configuration)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+
+    pwm_error_t error = PWM_ERROR_OK;
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+
+    // Out of range indexes shall be rejected
+    error = pwm_config_single(1U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, error);
+
+    // Timebase module shall be initialised before configuring a software PWM
+    error = pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_CONFIG, error);
+
+    timebase_stub_initialised = true;
+
+    // Targeted io index shall be a valid one
+    pwm_config.soft[0].io_index = IO_MAX_PINS;
+    error = pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_CONFIG, error);
+    pwm_config.soft[0].io_index = 0U;
+
+    // Everything is in place, configuration shall now succeed
+    timebase_stub_set_next_duration(100U);   // Software PWM period, in timebase ticks
+    error = pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+}
+
+TEST_F(PwmModuleSoftTestSuite, test_soft_waveform_and_start_stop)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+
+    timebase_stub_initialised = true;
+    timebase_stub_set_next_duration(100U);   // Software PWM period, in timebase ticks
+
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    pwm_error_t error = pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+
+    // Each pwm_start / pwm_process call pops a single tick from the stubbed timebase
+    uint16_t ticks[] = { 0U, 10U, 25U, 35U, 40U, 99U, 100U, 105U, 135U, 200U };
+    timebase_stub_set_times(ticks, sizeof(ticks) / sizeof(ticks[0]));
+
+    // pwm_config_single already validated the io transaction by writing the safe state once
+    ASSERT_EQ(io_stub_get_config()->write_count, 1U);
+
+    // Start : pin is pulled to its safe state
+    error = pwm_start(0U, PWM_TYPE_SOFTWARE);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->states[0], IO_STATE_LOW);
+    ASSERT_EQ(io_stub_get_config()->write_count, 2U);
+
+    // First part of the period : pin stays low, nothing is written
+    error = pwm_process();   // tick = 10
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->states[0], IO_STATE_LOW);
+    error = pwm_process();   // tick = 25
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->states[0], IO_STATE_LOW);
+    ASSERT_EQ(io_stub_get_config()->write_count, 2U);
+
+    // Duty cycle (30%) is reached : pin toggles, a single time
+    error = pwm_process();   // tick = 35
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->states[0], IO_STATE_HIGH);
+    ASSERT_EQ(io_stub_get_config()->write_count, 3U);
+
+    // Toggle shall not be repeated within the same period
+    error = pwm_process();   // tick = 40
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    error = pwm_process();   // tick = 99
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->states[0], IO_STATE_HIGH);
+    ASSERT_EQ(io_stub_get_config()->write_count, 3U);
+
+    // End of the period : pin is pulled back to its safe state
+    error = pwm_process();   // tick = 100
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->states[0], IO_STATE_LOW);
+    ASSERT_EQ(io_stub_get_config()->write_count, 4U);
+
+    // A new period starts over, with the same behavior
+    error = pwm_process();   // tick = 105
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->states[0], IO_STATE_LOW);
+    error = pwm_process();   // tick = 135
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->states[0], IO_STATE_HIGH);
+    error = pwm_process();   // tick = 200
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->states[0], IO_STATE_LOW);
+    ASSERT_EQ(io_stub_get_config()->write_count, 6U);
+
+    // Stopping the software pwm pulls the pin back to its safe state ...
+    error = pwm_stop(0U, PWM_TYPE_SOFTWARE);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->states[0], IO_STATE_LOW);
+    ASSERT_EQ(io_stub_get_config()->write_count, 7U);
+
+    // ... and process does not drive the pin anymore
+    error = pwm_process();   // tick FIFO loops back
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(io_stub_get_config()->write_count, 7U);
+
+    // Start / stop out of range checks
+    ASSERT_EQ(pwm_start(1U, PWM_TYPE_SOFTWARE), PWM_ERROR_INDEX_OUT_OF_RANGE);
+    ASSERT_EQ(pwm_stop(1U, PWM_TYPE_SOFTWARE), PWM_ERROR_INDEX_OUT_OF_RANGE);
+}
+
+TEST_F(PwmModuleSoftTestSuite, test_soft_events)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+
+    timebase_stub_initialised = true;
+    timebase_stub_set_next_duration(100U);   // Software PWM period, in timebase ticks
+
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    pwm_error_t error = pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+
+    uint16_t ticks[] = { 0U, 35U, 100U, 135U, 200U };
+    timebase_stub_set_times(ticks, sizeof(ticks) / sizeof(ticks[0]));
+
+    // Registering events with out of range indexes or unknown events shall be rejected
+    ASSERT_EQ(pwm_soft_register_event(1U, on_rising_edge, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_INDEX_OUT_OF_RANGE);
+    ASSERT_EQ(pwm_soft_remove_event(1U, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_INDEX_OUT_OF_RANGE);
+    ASSERT_EQ(pwm_soft_register_event(0U, on_rising_edge, (pwm_soft_event_t) 0xFFU), PWM_ERROR_CONFIG);
+    ASSERT_EQ(pwm_soft_clear_all_events(1U), PWM_ERROR_INDEX_OUT_OF_RANGE);
+
+    ASSERT_EQ(pwm_soft_register_event(0U, on_rising_edge, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_soft_register_event(0U, on_falling_edge, PWM_SOFT_EVENT_FALLING_EDGE), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_soft_register_event(0U, on_toggled, PWM_SOFT_EVENT_TOGGLED), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_soft_register_event(0U, on_reset, PWM_SOFT_EVENT_RESET), PWM_ERROR_OK);
+
+    (void) pwm_start(0U, PWM_TYPE_SOFTWARE);
+
+    // Rising edge + toggled events are generated when the pin switches to the opposite of its safe state
+    (void) pwm_process();    // tick = 35 : duty cycle reached, pin goes low -> high
+    ASSERT_EQ(rising_edge_count, 1U);
+    ASSERT_EQ(falling_edge_count, 0U);
+    ASSERT_EQ(toggled_count, 1U);
+    ASSERT_EQ(reset_count, 0U);
+
+    // Reset + toggled events are generated when a period is achieved,
+    // and the matching edge event is generated as well (high -> low transition here)
+    (void) pwm_process();    // tick = 100 : end of period, pin goes high -> low
+    ASSERT_EQ(rising_edge_count, 1U);
+    ASSERT_EQ(falling_edge_count, 1U);
+    ASSERT_EQ(toggled_count, 2U);
+    ASSERT_EQ(reset_count, 1U);
+
+    // Removing a single event stops its generation
+    ASSERT_EQ(pwm_soft_remove_event(0U, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_OK);
+    (void) pwm_process();    // tick = 135 : new period, pin goes low -> high
+    ASSERT_EQ(rising_edge_count, 1U);
+    ASSERT_EQ(falling_edge_count, 1U);
+    ASSERT_EQ(toggled_count, 3U);
+
+    // Clearing all events stops every generation
+    ASSERT_EQ(pwm_soft_clear_all_events(0U), PWM_ERROR_OK);
+    (void) pwm_process();    // tick = 200 : end of period
+    ASSERT_EQ(rising_edge_count, 1U);
+    ASSERT_EQ(falling_edge_count, 1U);
+    ASSERT_EQ(toggled_count, 3U);
+    ASSERT_EQ(reset_count, 1U);
+
+    (void) pwm_stop(0U, PWM_TYPE_SOFTWARE);
+}
+
+TEST_F(PwmModuleSoftTestSuite, test_soft_events_inverted_safe_state)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_HIGH;
+
+    timebase_stub_initialised = true;
+    timebase_stub_set_next_duration(100U);   // Software PWM period, in timebase ticks
+
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    pwm_error_t error = pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+
+    uint16_t ticks[] = { 0U, 35U, 100U };
+    timebase_stub_set_times(ticks, sizeof(ticks) / sizeof(ticks[0]));
+
+    ASSERT_EQ(pwm_soft_register_event(0U, on_rising_edge, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_soft_register_event(0U, on_falling_edge, PWM_SOFT_EVENT_FALLING_EDGE), PWM_ERROR_OK);
+
+    (void) pwm_start(0U, PWM_TYPE_SOFTWARE);
+
+    // Safe state being high, toggling generates a falling edge instead
+    (void) pwm_process();    // tick = 35 : pin goes high -> low
+    ASSERT_EQ(falling_edge_count, 1U);
+    ASSERT_EQ(rising_edge_count, 0U);
+
+    // Going back to the safe state generates the matching edge event (low -> high transition here)
+    (void) pwm_process();    // tick = 100 : end of period, pin goes low -> high
+    ASSERT_EQ(falling_edge_count, 1U);
+    ASSERT_EQ(rising_edge_count, 1U);
+
+    (void) pwm_stop(0U, PWM_TYPE_SOFTWARE);
+}
+
+TEST_F(PwmModuleSoftTestSuite, test_soft_events_no_spurious_edge_at_reset)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+
+    timebase_stub_initialised = true;
+    timebase_stub_set_next_duration(100U);   // Software PWM period, in timebase ticks
+
+    // A duty cycle of 100% never toggles the pin, so end of period shall not generate edge events
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 100U, .pol = PWM_POLARITY_NORMAL };
+    pwm_error_t error = pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+
+    uint16_t ticks[] = { 0U, 100U, 200U };
+    timebase_stub_set_times(ticks, sizeof(ticks) / sizeof(ticks[0]));
+
+    ASSERT_EQ(pwm_soft_register_event(0U, on_rising_edge, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_soft_register_event(0U, on_falling_edge, PWM_SOFT_EVENT_FALLING_EDGE), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_soft_register_event(0U, on_toggled, PWM_SOFT_EVENT_TOGGLED), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_soft_register_event(0U, on_reset, PWM_SOFT_EVENT_RESET), PWM_ERROR_OK);
+
+    (void) pwm_start(0U, PWM_TYPE_SOFTWARE);
+
+    (void) pwm_process();    // tick = 100 : end of period, pin never toggled
+    ASSERT_EQ(rising_edge_count, 0U);
+    ASSERT_EQ(falling_edge_count, 0U);
+    ASSERT_EQ(toggled_count, 1U);    // Toggling event still fires, as it covers the reset event as well
+    ASSERT_EQ(reset_count, 1U);
+
+    (void) pwm_process();    // tick = 200 : end of period, pin still never toggled
+    ASSERT_EQ(rising_edge_count, 0U);
+    ASSERT_EQ(falling_edge_count, 0U);
+    ASSERT_EQ(toggled_count, 2U);
+    ASSERT_EQ(reset_count, 2U);
+
+    (void) pwm_stop(0U, PWM_TYPE_SOFTWARE);
 }
 
 

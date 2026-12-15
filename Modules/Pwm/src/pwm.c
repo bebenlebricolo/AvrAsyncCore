@@ -224,6 +224,7 @@ pwm_error_t pwm_start(const uint8_t index, const pwm_type_t type)
             {
                 soft_config[index].start_tick = tick;
                 soft_config[index].last_tick = tick;
+                soft_config[index].state = config->safe_state;
                 soft_config[index].started = true;
             }
         }
@@ -272,6 +273,17 @@ pwm_error_t pwm_stop(const uint8_t index, const pwm_type_t type)
     if( PWM_TYPE_SOFTWARE == type)
     {
         // Stop software pwm
+        pwm_soft_static_config_t * config = &pwm_config.soft[index];
+        io_error_t ioerr = io_write(config->io_index, config->safe_state);
+        if(IO_ERROR_OK != ioerr)
+        {
+            ret = PWM_ERROR_IO_ISSUE;
+        }
+        else
+        {
+            soft_config[index].started = false;
+            soft_config[index].state = config->safe_state;
+        }
     }
     else
     {
@@ -309,6 +321,11 @@ pwm_error_t pwm_stop(const uint8_t index, const pwm_type_t type)
 pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_props_t * const properties, const uint32_t * clock_freq)
 {
     pwm_error_t ret = PWM_ERROR_OK;
+    if (!index_valid(index, type))
+    {
+        return PWM_ERROR_INDEX_OUT_OF_RANGE;
+    }
+
     if (PWM_TYPE_HARDWARE == type)
     {
         pwm_hard_static_config_t * timer_config = &pwm_config.hard[index];
@@ -1563,12 +1580,41 @@ static pwm_error_t configure_timer_16_bit_complementary(pwm_hard_compl_config_t 
 
 static inline pwm_error_t process_soft_end_of_period(const uint8_t index)
 {
+    // Tells if the pin actually changed its state during the current period,
+    // so that edge events are only generated on real transitions
+    const bool transition_happened = (pwm_config.soft[index].safe_state != soft_config[index].state);
+
     soft_config[index].start_tick = soft_config[index].last_tick;
 
     io_error_t ioerr = io_write(pwm_config.soft[index].io_index, pwm_config.soft[index].safe_state);
     if(IO_ERROR_OK != ioerr)
     {
         return PWM_ERROR_IO_ISSUE;
+    }
+
+    // Pin is now back to its safe state, so does the internal state tracking
+    soft_config[index].state = pwm_config.soft[index].safe_state;
+
+    // Generate the edge event matching the transition, but only if the pin really toggled
+    // during this period (a duty cycle of 100% never toggles the pin, for instance)
+    if(true == transition_happened)
+    {
+        if(IO_STATE_HIGH == pwm_config.soft[index].safe_state)
+        {
+            // Pin is transitioning from low to high state
+            if(NULL != soft_config[index].events.rising_edge)
+            {
+                soft_config[index].events.rising_edge();
+            }
+        }
+        else
+        {
+            // Pin is transitioning from high to low state
+            if(NULL != soft_config[index].events.falling_edge)
+            {
+                soft_config[index].events.falling_edge();
+            }
+        }
     }
 
     // Generate the reset event
@@ -1593,8 +1639,6 @@ static inline pwm_error_t process_soft_toggling(const uint8_t index)
     // So we need to operate the transition
     if(pwm_config.soft[index].safe_state == soft_config[index].state)
     {
-        // Update last_tick
-        soft_config[index].start_tick = soft_config[index].last_tick;
         io_error_t ioerr = IO_ERROR_OK;
         if(IO_STATE_LOW == soft_config[index].state)
         {
@@ -1624,6 +1668,10 @@ static inline pwm_error_t process_soft_toggling(const uint8_t index)
         }
         else
         {
+            // Track the new state so that this transition is not performed twice within the same period
+            // (the period is still measured from its very beginning, which happens to be start_tick)
+            soft_config[index].state = (IO_STATE_LOW == soft_config[index].state) ? IO_STATE_HIGH : IO_STATE_LOW;
+
             // Call the toggling event as well (we're changing state !)
             if(NULL != soft_config[index].events.toggling)
             {
