@@ -384,7 +384,7 @@ pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_pr
         if (PWM_ERROR_OK == ret)
         {
             soft_config[index].period = period;
-            soft_config[index].switch_tick = (properties->duty_cycle * period) / 100U;
+            soft_config[index].switch_tick = ((uint32_t) properties->duty_cycle * period) / 100U;
         }
     }
 
@@ -460,11 +460,11 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                 // whereas Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
                 if (TIMER8BIT_WG_PWM_PHASE_CORRECT_FULL_RANGE == waveform)
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT));
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1)));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1U)));
                 }
 
                 break;
@@ -513,11 +513,11 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                 // So it behaves as if ocra was twice as large with a normal COMP mode switching
                 if (TIMER8BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX == waveform)
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * 4U * ocr_value));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * 4U * ocr_value));
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * (ocr_value + 1) * 2));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U) * 2U));
                 }
                 properties->duty_cycle = 50U;
                 break;
@@ -564,11 +564,11 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                 // whereas Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
                 if (TIMER8BIT_WG_PWM_PHASE_CORRECT_FULL_RANGE == waveform)
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT));
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1)));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1U)));
                 }
                 break;
             }
@@ -603,11 +603,11 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                 }
                 if (TIMER8BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX == waveform)
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * 2U * ocr_value));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * 2U * ocr_value));
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * (ocr_value + 1)));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U)));
                 }
 
                 // Compute exact duty cycle value for OCRB (reuse the ocr_value variable)
@@ -699,11 +699,11 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                 // whereas Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
                 if (TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_FULL_RANGE == waveform)
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT));
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1)));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1U)));
                 }
 
                 break;
@@ -752,11 +752,11 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                 // So it behaves as if ocra was twice as large with a normal COMP mode switching
                 if (TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_OCRA_MAX == waveform)
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * 4U * ocr_value));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * 4U * ocr_value));
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * (ocr_value + 1) * 2));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U) * 2U));
                 }
                 properties->duty_cycle = 50U;
 
@@ -804,11 +804,11 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                 // whereas Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
                 if (TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_FULL_RANGE == waveform)
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT));
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1)));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1U)));
                 }
 
                 break;
@@ -844,11 +844,11 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                 }
                 if (TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_OCRA_MAX == waveform)
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * 2U * ocr_value));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * 2U * ocr_value));
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / (prescaler_value * (ocr_value + 1)));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U)));
                 }
 
                 // Compute exact duty cycle value for OCRB (reuse the ocr_value variable)
@@ -1026,11 +1026,11 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
             // whereas Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
             if (TIMER16BIT_WG_PWM_PHASE_CORRECT_8_bit_FULL_RANGE == waveform)
             {
-                properties->frequency = *clock_freq / (prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT);
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT);
             }
             else
             {
-                properties->frequency = *clock_freq / (prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1));
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1U));
             }
             break;
 
@@ -1038,7 +1038,7 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
         case TIMER16BIT_WG_PWM_FAST_9_bit_FULL_RANGE:
         case TIMER16BIT_WG_PWM_PHASE_CORRECT_9_bit_FULL_RANGE:
             // OCR value represents duty_cycle
-            ocr_value = (properties->duty_cycle * COUNTER_MAX_VALUE_9_BIT) / 100U;
+            ocr_value = ((uint32_t) properties->duty_cycle * COUNTER_MAX_VALUE_9_BIT) / 100U;
             if( PWM_HARD_TIMER_UNIT_A == timer_config->unit)
             {
                 timerr |= timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocr_value);
@@ -1053,11 +1053,11 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
             // whereas Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
             if (TIMER16BIT_WG_PWM_PHASE_CORRECT_9_bit_FULL_RANGE == waveform)
             {
-                properties->frequency = *clock_freq / (prescaler_value * 2U * COUNTER_MAX_VALUE_9_BIT);
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * COUNTER_MAX_VALUE_9_BIT);
             }
             else
             {
-                properties->frequency = *clock_freq / (prescaler_value * (COUNTER_MAX_VALUE_9_BIT + 1));
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_9_BIT + 1U));
             }
 
             break;
@@ -1066,7 +1066,7 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
         case TIMER16BIT_WG_PWM_FAST_10_bit_FULL_RANGE:
         case TIMER16BIT_WG_PWM_PHASE_CORRECT_10_bit_FULL_RANGE:
             // OCR value represents duty_cycle
-            ocr_value = (properties->duty_cycle * COUNTER_MAX_VALUE_10_BIT) / 100U;
+            ocr_value = ((uint32_t) properties->duty_cycle * COUNTER_MAX_VALUE_10_BIT) / 100U;
             if( PWM_HARD_TIMER_UNIT_A == timer_config->unit)
             {
                 timerr |= timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocr_value);
@@ -1081,11 +1081,11 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
             // whereas Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
             if (TIMER16BIT_WG_PWM_PHASE_CORRECT_10_bit_FULL_RANGE == waveform)
             {
-                properties->frequency = *clock_freq / (prescaler_value * 2U * COUNTER_MAX_VALUE_10_BIT);
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * COUNTER_MAX_VALUE_10_BIT);
             }
             else
             {
-                properties->frequency = *clock_freq / (prescaler_value * (COUNTER_MAX_VALUE_10_BIT + 1));
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_10_BIT + 1U));
             }
             break;
 
@@ -1106,7 +1106,7 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                     // Phase correct and phase and frequency correct PWM modes are based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
                     icr_value = (*clock_freq / (prescaler_value * 2U * properties->frequency));
                 }
-                ocr_value = (properties->duty_cycle * icr_value) / 100U;
+                ocr_value = ((uint32_t) properties->duty_cycle * icr_value) / 100U;
                 timerr = timer_16_bit_set_icr_register_value(timer_config->timer_index, icr_value);
                 if (TIMER_ERROR_OK != timerr)
                 {
@@ -1163,11 +1163,11 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                 timerr |= timer_16_bit_set_compare_match_A(timer_config->timer_index, TIMER16BIT_CMOD_TOGGLE_OCnX);
                 if ((TIMER16BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX == waveform) || (TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_OCRA_MAX == waveform))
                 {
-                    properties->frequency = *clock_freq / (prescaler_value * 4U * ocr_value);
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 4U * ocr_value);
                 }
                 else
                 {
-                    properties->frequency = *clock_freq / (prescaler_value * (ocr_value + 1)*2);
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U) * 2U);
                 }
                 properties->duty_cycle = 50U;   // output duty cycle is fixed
             }
@@ -1188,7 +1188,7 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                 }
                 timerr = timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocr_value);
 
-                ocr_value = (properties->duty_cycle * ocr_value) / 100U;
+                ocr_value = ((uint32_t) properties->duty_cycle * ocr_value) / 100U;
                 timerr |= timer_16_bit_set_ocrb_register_value(timer_config->timer_index, &ocr_value);
 
                 // In that case, both frequency and duty cycle are achieved through the use of this configuration.
