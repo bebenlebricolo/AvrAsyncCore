@@ -358,6 +358,33 @@ pwm_error_t pwm_hard_config_complementary(pwm_hard_compl_config_t const * const 
 pwm_error_t pwm_hard_update_duty(const uint8_t index, const uint8_t duty_cycle);
 
 /**
+ * @brief Updates the duty cycle of a single hardware based PWM instance using a raw timer compare value.
+ * This is the finest grained duty cycle control this driver provides : the given value is written as is into the
+ * OCR register which drives the output pin, so it allows to exploit every single counter tick (unlike @see pwm_hard_update_duty,
+ * which quantises the duty cycle into 100 steps). This makes it the entry point of choice for duty cycle dithering patterns,
+ * where the effective resolution is enhanced by oscillating between two adjacent raw compare values across several periods.
+ *
+ * @note As per datasheet, 16 bit timers double buffer their OCR registers in PWM modes, so the new compare value is
+ * seamlessly applied when the counter reaches its TOP value, never in the middle of a running period.
+ * 8 bit timers do not provide such a buffering mechanism, so the new compare value is applied as soon as the register
+ * is written, which can glitch the currently running period.
+ * @note The given compare value is validated against the counter's TOP value : a compare value above the TOP would
+ * drive the output pin to a permanent state, so such requests are rejected.
+ * @warning This function shall not be used on timers configured for complementary PWM generation, as it would break the dead time pattern.
+ * @warning Unit A driven in toggle mode (using the OCRA register as the counter's TOP value) generates a fixed 50% duty cycle,
+ * which cannot be updated : this function rejects such configurations.
+ *
+ * @param[in] index        : index of targeted PWM instance within the configuration structure @see pwm_config.
+ * @param[in] ocr_value    : new raw compare value, which shall not exceed the counter's TOP value
+ * @return pwm_error_t:
+ *      PWM_ERR_OK                    : operation succeeded
+ *      PWM_ERROR_INDEX_OUT_OF_RANGE  : given pwm instance index is out of range
+ *      PWM_ERROR_CONFIG              : compare value is out of the counter's range, or underlying timer is not configured as a valid single PWM
+ *      PWM_ERROR_TIMER_ISSUE         : encountered issues when reading or writing underlying timer's registers
+ */
+pwm_error_t pwm_hard_update_ocr(const uint8_t index, const uint16_t ocr_value);
+
+/**
  * @brief Configures a single event for the targeted software PWM
  *
  * @param[in] index     : index of targeted software PWM as per configured in static configuration (@see pwm_config.soft)

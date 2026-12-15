@@ -2298,6 +2298,108 @@ TEST_F(PwmModule16BitTimerTestSuite, test_single_16_bit_update_duty)
 }
 
 
+TEST_F(PwmModule8BitTimerTestSuite, test_single_8_bit_update_ocr)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    (void) timer_8_bit_stub_set_initialised(true);
+
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+
+    // Out of range indexes shall be rejected
+    ASSERT_EQ(pwm_hard_update_ocr(1U, 100U), PWM_ERROR_INDEX_OUT_OF_RANGE);
+
+    // Full range mode : the raw compare value is written as is into the duty OCR register
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_FAST_FULL_RANGE);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 200U), PWM_ERROR_OK);
+    ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, 200U);
+    // A compare value above the counter's range would drive the output pin to a permanent state
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 256U), PWM_ERROR_CONFIG);
+
+    // OCRA max mode : the raw compare value is validated against the OCRA register, which drives the counter's TOP value
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_B;
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_FAST_OCRA_MAX);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    // OCRA = 16MHz / (64 * 1kHz) - 1 = 249
+    ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, 249U);
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 100U), PWM_ERROR_OK);
+    ASSERT_EQ(timer_8_bit_stub_get_config()->ocrb, 100U);
+    // TOP value is left untouched
+    ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, 249U);
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 250U), PWM_ERROR_CONFIG);
+
+    // OCRA max mode : unit A is driven as a toggle output pin, its duty cycle cannot be updated
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 100U), PWM_ERROR_CONFIG);
+
+    // Invalid waveform generation modes shall be rejected as well
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_NORMAL);
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 100U), PWM_ERROR_CONFIG);
+}
+
+TEST_F(PwmModule8BitAsyncTimerTestSuite, test_single_8_bit_async_update_ocr)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    (void) timer_8_bit_async_stub_set_initialised(true);
+
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+
+    // Full range mode : the raw compare value is written as is into the duty OCR register
+    (void) timer_8_bit_async_set_waveform_generation(0U, TIMER8BIT_ASYNC_WG_PWM_FAST_FULL_RANGE);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 200U), PWM_ERROR_OK);
+    ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocra, 200U);
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 256U), PWM_ERROR_CONFIG);
+}
+
+TEST_F(PwmModule16BitTimerTestSuite, test_single_16_bit_update_ocr)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_16_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    (void) timer_16_bit_stub_set_initialised(true);
+
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+
+    // Phase correct PWM using the ICR register as the TOP value
+    (void) timer_16_bit_set_waveform_generation(0U, TIMER16BIT_WG_PWM_PHASE_CORRECT_ICR_MAX);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    // ICR = 16MHz / (2 * 1 * 1kHz) = 8000
+    ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 8000U);
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 3200U), PWM_ERROR_OK);
+    ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 3200U);
+    // TOP value is left untouched
+    ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 8000U);
+    // A compare value above the TOP one would drive the output pin to a permanent state
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 8001U), PWM_ERROR_CONFIG);
+
+    // Reduced resolution modes bound the compare value to the counter's resolution
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    (void) timer_16_bit_set_waveform_generation(0U, TIMER16BIT_WG_PWM_FAST_8_bit_FULL_RANGE);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 255U), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_hard_update_ocr(0U, 256U), PWM_ERROR_CONFIG);
+}
+
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

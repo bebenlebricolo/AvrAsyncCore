@@ -2701,6 +2701,307 @@ pwm_error_t pwm_hard_update_duty(const uint8_t index, const uint8_t duty_cycle)
     return ret;
 }
 
+/**
+ * @brief Updates the duty cycle of a single timer 8 bit instance, writing a raw compare value into the OCR register which drives the output pin
+ * @param index         : pwm instance index
+ * @param ocr_value    : new raw compare value, which shall not exceed the counter's TOP value
+ * @return pwm_error_t  :
+ *      PWM_ERROR_OK          : operation succeeded
+ *      PWM_ERROR_CONFIG      : compare value is out of the counter's range, or underlying timer is not configured as a valid single PWM
+ *      PWM_ERROR_TIMER_ISSUE : encountered issues when reading or writing underlying timer's registers
+ */
+static pwm_error_t update_timer_8_bit_ocr(const uint8_t index, const uint16_t ocr_value)
+{
+    pwm_error_t ret = PWM_ERROR_OK;
+    timer_error_t timerr = TIMER_ERROR_OK;
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[index];
+
+    timer_8_bit_waveform_generation_t waveform = TIMER8BIT_WG_NORMAL;
+    uint8_t ocra_value = 0;
+
+    timerr = timer_8_bit_get_waveform_generation(timer_config->timer_index, &waveform);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    switch(waveform)
+    {
+        // TOP value is set to 255, OCR register directly encodes the duty cycle
+        case TIMER8BIT_WG_PWM_FAST_FULL_RANGE:
+        case TIMER8BIT_WG_PWM_PHASE_CORRECT_FULL_RANGE:
+        {
+            // The compare value is bounded by the timer's counter width
+            if (ocr_value > COUNTER_MAX_VALUE_8_BIT)
+            {
+                return PWM_ERROR_CONFIG;
+            }
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                timerr = timer_8_bit_set_ocra_register_value(timer_config->timer_index, (uint8_t) ocr_value);
+            }
+            else
+            {
+                timerr = timer_8_bit_set_ocrb_register_value(timer_config->timer_index, (uint8_t) ocr_value);
+            }
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+            break;
+        }
+
+        // TOP value is controlled by the OCRA register, so only the B hardware unit duty cycle can be updated
+        case TIMER8BIT_WG_PWM_FAST_OCRA_MAX:
+        case TIMER8BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX:
+        {
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                // Unit A is driven as a toggle output pin, so its duty cycle is fixed to 50% and cannot be updated
+                return PWM_ERROR_CONFIG;
+            }
+            timerr = timer_8_bit_get_ocra_register_value(timer_config->timer_index, &ocra_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+            // A compare value above the TOP one would drive the output pin to a permanent state
+            if ((0U == ocra_value) || (ocr_value > ocra_value))
+            {
+                return PWM_ERROR_CONFIG;
+            }
+            timerr = timer_8_bit_set_ocrb_register_value(timer_config->timer_index, (uint8_t) ocr_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+            break;
+        }
+
+        // Misconfigured Timer, could not proceed further
+        case TIMER8BIT_WG_CTC:
+        case TIMER8BIT_WG_NORMAL:
+        default:
+            return PWM_ERROR_CONFIG;
+    }
+
+    return ret;
+}
+
+/**
+ * @brief Updates the duty cycle of a single timer 8 bit asynchronous instance, writing a raw compare value into the OCR register which drives the output pin
+ * @param index         : pwm instance index
+ * @param ocr_value    : new raw compare value, which shall not exceed the counter's TOP value
+ * @return pwm_error_t  :
+ *      PWM_ERROR_OK          : operation succeeded
+ *      PWM_ERROR_CONFIG      : compare value is out of the counter's range, or underlying timer is not configured as a valid single PWM
+ *      PWM_ERROR_TIMER_ISSUE : encountered issues when reading or writing underlying timer's registers
+ */
+static pwm_error_t update_timer_8_bit_async_ocr(const uint8_t index, const uint16_t ocr_value)
+{
+    pwm_error_t ret = PWM_ERROR_OK;
+    timer_error_t timerr = TIMER_ERROR_OK;
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[index];
+
+    timer_8_bit_async_waveform_generation_t waveform = TIMER8BIT_ASYNC_WG_NORMAL;
+    uint8_t ocra_value = 0;
+
+    timerr = timer_8_bit_async_get_waveform_generation(timer_config->timer_index, &waveform);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    switch(waveform)
+    {
+        // TOP value is set to 255, OCR register directly encodes the duty cycle
+        case TIMER8BIT_ASYNC_WG_PWM_FAST_FULL_RANGE:
+        case TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_FULL_RANGE:
+        {
+            // The compare value is bounded by the timer's counter width
+            if (ocr_value > COUNTER_MAX_VALUE_8_BIT)
+            {
+                return PWM_ERROR_CONFIG;
+            }
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                timerr = timer_8_bit_async_set_ocra_register_value(timer_config->timer_index, (uint8_t) ocr_value);
+            }
+            else
+            {
+                timerr = timer_8_bit_async_set_ocrb_register_value(timer_config->timer_index, (uint8_t) ocr_value);
+            }
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+            break;
+        }
+
+        // TOP value is controlled by the OCRA register, so only the B hardware unit duty cycle can be updated
+        case TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX:
+        case TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_OCRA_MAX:
+        {
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                // Unit A is driven as a toggle output pin, so its duty cycle is fixed to 50% and cannot be updated
+                return PWM_ERROR_CONFIG;
+            }
+            timerr = timer_8_bit_async_get_ocra_register_value(timer_config->timer_index, &ocra_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+            // A compare value above the TOP one would drive the output pin to a permanent state
+            if ((0U == ocra_value) || (ocr_value > ocra_value))
+            {
+                return PWM_ERROR_CONFIG;
+            }
+            timerr = timer_8_bit_async_set_ocrb_register_value(timer_config->timer_index, (uint8_t) ocr_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+            break;
+        }
+
+        // Misconfigured Timer, could not proceed further
+        case TIMER8BIT_ASYNC_WG_CTC:
+        case TIMER8BIT_ASYNC_WG_NORMAL:
+        default:
+            return PWM_ERROR_CONFIG;
+    }
+
+    return ret;
+}
+
+/**
+ * @brief Updates the duty cycle of a single timer 16 bit instance, writing a raw compare value into the OCR register which drives the output pin
+ * @param index         : pwm instance index
+ * @param ocr_value    : new raw compare value, which shall not exceed the counter's TOP value
+ * @return pwm_error_t  :
+ *      PWM_ERROR_OK          : operation succeeded
+ *      PWM_ERROR_CONFIG      : compare value is out of the counter's range, or underlying timer is not configured as a valid single PWM
+ *      PWM_ERROR_TIMER_ISSUE : encountered issues when reading or writing underlying timer's registers
+ */
+static pwm_error_t update_timer_16_bit_ocr(const uint8_t index, const uint16_t ocr_value)
+{
+    pwm_error_t ret = PWM_ERROR_OK;
+    timer_error_t timerr = TIMER_ERROR_OK;
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[index];
+
+    timer_16_bit_waveform_generation_t waveform = TIMER16BIT_WG_NORMAL;
+    uint16_t top_value = 0;
+
+    timerr = timer_16_bit_get_waveform_generation(timer_config->timer_index, &waveform);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    switch(waveform)
+    {
+        // TOP value is set by the timer resolution, either 255, 511 or 1023
+        case TIMER16BIT_WG_PWM_FAST_8_bit_FULL_RANGE:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_8_bit_FULL_RANGE:
+        case TIMER16BIT_WG_PWM_FAST_9_bit_FULL_RANGE:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_9_bit_FULL_RANGE:
+        case TIMER16BIT_WG_PWM_FAST_10_bit_FULL_RANGE:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_10_bit_FULL_RANGE:
+            top_value = timer_generic_resolution_to_top_value(derive_16_bit_timer_resolution_from_waveform_selection(waveform));
+            break;
+
+        // TOP value is governed by the ICR register
+        case TIMER16BIT_WG_PWM_FAST_ICR_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_ICR_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_ICR_MAX:
+            timerr = timer_16_bit_get_icr_register_value(timer_config->timer_index, &top_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+            break;
+
+        // TOP value is governed by the OCRA register, so only the B hardware unit duty cycle can be updated
+        case TIMER16BIT_WG_PWM_FAST_OCRA_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_OCRA_MAX:
+        {
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                // Unit A is driven as a toggle output pin, so its duty cycle is fixed to 50% and cannot be updated
+                return PWM_ERROR_CONFIG;
+            }
+            timerr = timer_16_bit_get_ocra_register_value(timer_config->timer_index, &top_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+            break;
+        }
+
+        // Misconfigured Timer, could not proceed further
+        // The following modes are generally used to trigger interrupts and are not used as PWM modes
+        case TIMER16BIT_WG_NORMAL:
+        case TIMER16BIT_WG_CTC_ICR_MAX:
+        case TIMER16BIT_WG_CTC_OCRA_MAX:
+        default:
+            return PWM_ERROR_CONFIG;
+    }
+
+    // A compare value above the TOP one would drive the output pin to a permanent state
+    if ((0U == top_value) || (ocr_value > top_value))
+    {
+        return PWM_ERROR_CONFIG;
+    }
+
+    if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+    {
+        timerr = timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocr_value);
+    }
+    else
+    {
+        timerr = timer_16_bit_set_ocrb_register_value(timer_config->timer_index, &ocr_value);
+    }
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    return ret;
+}
+
+pwm_error_t pwm_hard_update_ocr(const uint8_t index, const uint16_t ocr_value)
+{
+    if (!index_valid(index, PWM_TYPE_HARDWARE))
+    {
+        return PWM_ERROR_INDEX_OUT_OF_RANGE;
+    }
+
+    pwm_error_t ret = PWM_ERROR_OK;
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[index];
+    switch(timer_config->arch)
+    {
+        case TIMER_ARCH_8_BIT:
+            ret = update_timer_8_bit_ocr(index, ocr_value);
+            break;
+
+        case TIMER_ARCH_8_BIT_ASYNC:
+            ret = update_timer_8_bit_async_ocr(index, ocr_value);
+            break;
+
+        case TIMER_ARCH_16_BIT:
+            ret = update_timer_16_bit_ocr(index, ocr_value);
+            break;
+
+        default:
+            ret = PWM_ERROR_CONFIG;
+            break;
+    }
+
+    return ret;
+}
+
 
 static inline pwm_error_t process_soft_end_of_period(const uint8_t index)
 {
