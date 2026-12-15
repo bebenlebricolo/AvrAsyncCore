@@ -27,7 +27,16 @@ timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_
     return TIMEBASE_ERROR_OK;
 }
 
-void timebase_stub_set_duration(const uint16_t duration)
+timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32_t const * const frequency, const timebase_frequency_t funit, uint16_t * const period)
+{
+    (void) id;
+    (void) frequency;
+    (void) funit;
+    *period = next_duration;
+    return TIMEBASE_ERROR_OK;
+}
+
+void timebase_stub_set_next_duration(const uint16_t duration)
 {
     next_duration = duration;
 }
