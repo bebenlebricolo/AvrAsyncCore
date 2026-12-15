@@ -1012,12 +1012,363 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
     return ret;
 }
 
+/**
+ * @brief Configures a single timer 8 bit instance to output complementary PWM signals, based on common parameters
+ * @param config       : complementary pwm configuration (holds pwm properties and dead time)
+ * @param clock_freq   : current CPU frequency
+ * @return pwm_error_t  :
+ *      PWM_ERROR_OK          : operation succeeded
+ *      PWM_ERROR_CONFIG      : PWM configuration error, driver or dependencies were not configured correctly
+ *      PWM_ERROR_TIMER_ISSUE : encountered issues when configuring underlying timer, probably a global configuration error
+ */
+static pwm_error_t configure_timer_8_bit_complementary(pwm_hard_compl_config_t const * const config, const uint32_t * clock_freq);
+
+/**
+ * @brief Configures a single timer 8 bit asynchronous instance to output complementary PWM signals, based on common parameters
+ * @param config       : complementary pwm configuration (holds pwm properties and dead time)
+ * @param clock_freq   : current CPU frequency
+ * @return pwm_error_t  :
+ *      PWM_ERROR_OK          : operation succeeded
+ *      PWM_ERROR_CONFIG      : PWM configuration error, driver or dependencies were not configured correctly
+ *      PWM_ERROR_TIMER_ISSUE : encountered issues when configuring underlying timer, probably a global configuration error
+ */
+static pwm_error_t configure_timer_8_bit_async_complementary(pwm_hard_compl_config_t const * const config, const uint32_t * clock_freq);
+
+/**
+ * @brief Configures a single timer 16 bit instance to output complementary PWM signals, based on common parameters
+ * @param config       : complementary pwm configuration (holds pwm properties and dead time)
+ * @param clock_freq   : current CPU frequency
+ * @return pwm_error_t  :
+ *      PWM_ERROR_OK          : operation succeeded
+ *      PWM_ERROR_CONFIG      : PWM configuration error, driver or dependencies were not configured correctly
+ *      PWM_ERROR_TIMER_ISSUE : encountered issues when configuring underlying timer, probably a global configuration error
+ */
+static pwm_error_t configure_timer_16_bit_complementary(pwm_hard_compl_config_t const * const config, const uint32_t * clock_freq);
+
 pwm_error_t pwm_hard_config_complementary(pwm_hard_compl_config_t const * const config, const uint32_t * clock_freq )
 {
-    (void) clock_freq;
-    (void) config;
-    return PWM_ERROR_NOT_IMPLEMENTED;
+    pwm_error_t ret = PWM_ERROR_OK;
+
+    if ((NULL == config) || (NULL == clock_freq))
+    {
+        return PWM_ERROR_CONFIG;
+    }
+
+    if (config->timer_index >= PWM_MAX_HARD_INSTANCES)
+    {
+        return PWM_ERROR_INDEX_OUT_OF_RANGE;
+    }
+
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[config->timer_index];
+    switch(timer_config->arch)
+    {
+        case TIMER_ARCH_8_BIT:
+            ret = configure_timer_8_bit_complementary(config, clock_freq);
+            break;
+
+        case TIMER_ARCH_8_BIT_ASYNC:
+            ret = configure_timer_8_bit_async_complementary(config, clock_freq);
+            break;
+
+        case TIMER_ARCH_16_BIT:
+            ret = configure_timer_16_bit_complementary(config, clock_freq);
+            break;
+
+        default:
+            ret = PWM_ERROR_CONFIG;
+            break;
+    }
+
+    return ret;
 }
+
+static pwm_error_t configure_timer_8_bit_complementary(pwm_hard_compl_config_t const * const config, const uint32_t * clock_freq)
+{
+    timer_error_t timerr = TIMER_ERROR_OK;
+    pwm_error_t ret = PWM_ERROR_OK;
+
+    uint8_t ocra_value = 0;
+    uint8_t ocrb_value = 0;
+
+    timer_8_bit_prescaler_selection_t prescaler = TIMER8BIT_CLK_NO_CLOCK;
+    timer_8_bit_waveform_generation_t waveform = TIMER8BIT_WG_NORMAL;
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[config->timer_index];
+
+    // We need to probe the waveform generation mode from Timer driver because complementary PWM
+    // can only be achieved with double slope configurations, where OCRnA and OCRnB both control
+    // the duty cycles of their own hardware units
+    timerr = timer_8_bit_get_waveform_generation(timer_config->timer_index, &waveform);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // Only phase correct mode with a fixed TOP value can be used to generate complementary patterns,
+    // because OCRA register is needed to drive the duty cycle of the A hardware unit
+    if (TIMER8BIT_WG_PWM_PHASE_CORRECT_FULL_RANGE != waveform)
+    {
+        return PWM_ERROR_CONFIG;
+    }
+
+    // Compute closest prescaler first
+    timerr = timer_8_bit_compute_closest_prescaler(clock_freq, &config->properties.frequency, &prescaler);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_CONFIG;
+    }
+    timerr = timer_8_bit_set_prescaler(timer_config->timer_index, prescaler);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // Unit A is driven using the requested polarity, whereas unit B outputs the opposite pattern,
+    // so that both signals are alternating around the BOTTOM and TOP values of the counter
+    if(PWM_POLARITY_NORMAL == config->properties.pol)
+    {
+        timerr = timer_8_bit_set_compare_match_A(timer_config->timer_index, TIMER8BIT_CMOD_CLEAR_OCnX);
+        timerr |= timer_8_bit_set_compare_match_B(timer_config->timer_index, TIMER8BIT_CMOD_SET_OCnX);
+    }
+    else
+    {
+        timerr = timer_8_bit_set_compare_match_A(timer_config->timer_index, TIMER8BIT_CMOD_SET_OCnX);
+        timerr |= timer_8_bit_set_compare_match_B(timer_config->timer_index, TIMER8BIT_CMOD_CLEAR_OCnX);
+    }
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // Dead time is expressed in percent of the PWM period and shifts the OCRnB register value,
+    // a positive dead time generates a time slot where both signals are low,
+    // whereas a negative one makes both signals overlap
+    const int16_t ocrb_percent = (int16_t) config->properties.duty_cycle + (int16_t) config->dead_time;
+    if ((ocrb_percent > 100) || (ocrb_percent < 0))
+    {
+        return PWM_ERROR_CONFIG;
+    }
+
+    // OCRA value represents the duty cycle of the A hardware unit
+    ocra_value = (uint8_t) (((uint16_t) config->properties.duty_cycle * COUNTER_MAX_VALUE_8_BIT) / 100U);
+    // OCRB value represents the duty cycle of the B hardware unit, shifted by the dead time
+    ocrb_value = (uint8_t) (((uint16_t) ocrb_percent * COUNTER_MAX_VALUE_8_BIT) / 100U);
+
+    timerr = timer_8_bit_set_ocra_register_value(timer_config->timer_index, ocra_value);
+    timerr |= timer_8_bit_set_ocrb_register_value(timer_config->timer_index, ocrb_value);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    return ret;
+}
+
+static pwm_error_t configure_timer_8_bit_async_complementary(pwm_hard_compl_config_t const * const config, const uint32_t * clock_freq)
+{
+    timer_error_t timerr = TIMER_ERROR_OK;
+    pwm_error_t ret = PWM_ERROR_OK;
+
+    uint8_t ocra_value = 0;
+    uint8_t ocrb_value = 0;
+
+    timer_8_bit_async_prescaler_selection_t prescaler = TIMER8BIT_ASYNC_CLK_NO_CLOCK;
+    timer_8_bit_async_waveform_generation_t waveform = TIMER8BIT_ASYNC_WG_NORMAL;
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[config->timer_index];
+
+    // We need to probe the waveform generation mode from Timer driver because complementary PWM
+    // can only be achieved with double slope configurations, where OCRnA and OCRnB both control
+    // the duty cycles of their own hardware units
+    timerr = timer_8_bit_async_get_waveform_generation(timer_config->timer_index, &waveform);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // Only phase correct mode with a fixed TOP value can be used to generate complementary patterns,
+    // because OCRA register is needed to drive the duty cycle of the A hardware unit
+    if (TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_FULL_RANGE != waveform)
+    {
+        return PWM_ERROR_CONFIG;
+    }
+
+    // Compute closest prescaler first
+    timerr = timer_8_bit_async_compute_closest_prescaler(clock_freq, &config->properties.frequency, &prescaler);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_CONFIG;
+    }
+    timerr = timer_8_bit_async_set_prescaler(timer_config->timer_index, prescaler);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // Unit A is driven using the requested polarity, whereas unit B outputs the opposite pattern,
+    // so that both signals are alternating around the BOTTOM and TOP values of the counter
+    if(PWM_POLARITY_NORMAL == config->properties.pol)
+    {
+        timerr = timer_8_bit_async_set_compare_match_A(timer_config->timer_index, TIMER8BIT_ASYNC_CMOD_CLEAR_OCnX);
+        timerr |= timer_8_bit_async_set_compare_match_B(timer_config->timer_index, TIMER8BIT_ASYNC_CMOD_SET_OCnX);
+    }
+    else
+    {
+        timerr = timer_8_bit_async_set_compare_match_A(timer_config->timer_index, TIMER8BIT_ASYNC_CMOD_SET_OCnX);
+        timerr |= timer_8_bit_async_set_compare_match_B(timer_config->timer_index, TIMER8BIT_ASYNC_CMOD_CLEAR_OCnX);
+    }
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // Dead time is expressed in percent of the PWM period and shifts the OCRnB register value,
+    // a positive dead time generates a time slot where both signals are low,
+    // whereas a negative one makes both signals overlap
+    const int16_t ocrb_percent = (int16_t) config->properties.duty_cycle + (int16_t) config->dead_time;
+    if ((ocrb_percent > 100) || (ocrb_percent < 0))
+    {
+        return PWM_ERROR_CONFIG;
+    }
+
+    // OCRA value represents the duty cycle of the A hardware unit
+    ocra_value = (uint8_t) (((uint16_t) config->properties.duty_cycle * COUNTER_MAX_VALUE_8_BIT) / 100U);
+    // OCRB value represents the duty cycle of the B hardware unit, shifted by the dead time
+    ocrb_value = (uint8_t) (((uint16_t) ocrb_percent * COUNTER_MAX_VALUE_8_BIT) / 100U);
+
+    timerr = timer_8_bit_async_set_ocra_register_value(timer_config->timer_index, ocra_value);
+    timerr |= timer_8_bit_async_set_ocrb_register_value(timer_config->timer_index, ocrb_value);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    return ret;
+}
+
+static pwm_error_t configure_timer_16_bit_complementary(pwm_hard_compl_config_t const * const config, const uint32_t * clock_freq)
+{
+    timer_error_t timerr = TIMER_ERROR_OK;
+    pwm_error_t ret = PWM_ERROR_OK;
+
+    uint16_t ocra_value = 0;
+    uint16_t ocrb_value = 0;
+    uint16_t top_value = 0;
+    uint16_t prescaler_value = 1U;
+
+    timer_16_bit_prescaler_selection_t prescaler = TIMER16BIT_CLK_NO_CLOCK;
+    timer_16_bit_waveform_generation_t waveform = TIMER16BIT_WG_NORMAL;
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[config->timer_index];
+
+    // We need to probe the waveform generation mode from Timer driver because complementary PWM
+    // can only be achieved with double slope configurations, where OCRnA and OCRnB both control
+    // the duty cycles of their own hardware units
+    timerr = timer_16_bit_get_waveform_generation(timer_config->timer_index, &waveform);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // Retrieve actual current timer resolution based on current waveform generation mode as per set in timer 16 bit registers
+    timer_generic_resolution_t resolution = derive_16_bit_timer_resolution_from_waveform_selection(waveform);
+
+    // Compute closest prescaler first
+    timerr = timer_16_bit_compute_closest_prescaler(clock_freq, &config->properties.frequency, resolution, &prescaler);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_CONFIG;
+    }
+    timerr = timer_16_bit_set_prescaler(timer_config->timer_index, prescaler);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+    prescaler_value = timer_16_bit_prescaler_to_value(prescaler);
+
+    // Unit A is driven using the requested polarity, whereas unit B outputs the opposite pattern,
+    // so that both signals are alternating around the BOTTOM and TOP values of the counter
+    if(PWM_POLARITY_NORMAL == config->properties.pol)
+    {
+        timerr = timer_16_bit_set_compare_match_A(timer_config->timer_index, TIMER16BIT_CMOD_CLEAR_OCnX);
+        timerr |= timer_16_bit_set_compare_match_B(timer_config->timer_index, TIMER16BIT_CMOD_SET_OCnX);
+    }
+    else
+    {
+        timerr = timer_16_bit_set_compare_match_A(timer_config->timer_index, TIMER16BIT_CMOD_SET_OCnX);
+        timerr |= timer_16_bit_set_compare_match_B(timer_config->timer_index, TIMER16BIT_CMOD_CLEAR_OCnX);
+    }
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // Extract the TOP value of the counter, based on the waveform generation mode
+    switch(waveform)
+    {
+        // TOP value is set to 255
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_8_bit_FULL_RANGE:
+            top_value = COUNTER_MAX_VALUE_8_BIT;
+            break;
+
+        // TOP value is set to 511
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_9_bit_FULL_RANGE:
+            top_value = COUNTER_MAX_VALUE_9_BIT;
+            break;
+
+        // Top value is set to 1023
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_10_bit_FULL_RANGE:
+            top_value = COUNTER_MAX_VALUE_10_BIT;
+            break;
+
+        // TOP value is governed by ICR register, so output frequency can be tuned to match user's expectations
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_ICR_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_ICR_MAX:
+        {
+            top_value = (*clock_freq / (prescaler_value * config->properties.frequency)) - 1U;
+            timerr = timer_16_bit_set_icr_register_value(timer_config->timer_index, top_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+            break;
+        }
+
+        // Misconfigured Timer, could not proceed further
+        // Complementary PWM requires a double slope configuration and cannot sacrifice the
+        // OCRA register to drive the counter's TOP value, so the remaining modes are not valid
+        case TIMER16BIT_WG_NORMAL:
+        case TIMER16BIT_WG_CTC_ICR_MAX:
+        case TIMER16BIT_WG_CTC_OCRA_MAX:
+        case TIMER16BIT_WG_PWM_FAST_ICR_MAX:
+        case TIMER16BIT_WG_PWM_FAST_OCRA_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_OCRA_MAX:
+        default:
+            return PWM_ERROR_CONFIG;
+    }
+
+    // Dead time is expressed in percent of the PWM period and shifts the OCRnB register value,
+    // a positive dead time generates a time slot where both signals are low,
+    // whereas a negative one makes both signals overlap
+    const int16_t ocrb_percent = (int16_t) config->properties.duty_cycle + (int16_t) config->dead_time;
+    if ((ocrb_percent > 100) || (ocrb_percent < 0))
+    {
+        return PWM_ERROR_CONFIG;
+    }
+
+    // OCRA value represents the duty cycle of the A hardware unit
+    ocra_value = (uint16_t) (((uint32_t) config->properties.duty_cycle * top_value) / 100U);
+    // OCRB value represents the duty cycle of the B hardware unit, shifted by the dead time
+    ocrb_value = (uint16_t) (((uint32_t) ocrb_percent * top_value) / 100U);
+
+    timerr = timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocra_value);
+    timerr |= timer_16_bit_set_ocrb_register_value(timer_config->timer_index, &ocrb_value);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    return ret;
+}
+
 
 static inline pwm_error_t process_soft_end_of_period(const uint8_t index)
 {

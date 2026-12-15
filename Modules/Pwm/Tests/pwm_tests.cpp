@@ -1198,6 +1198,278 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_b_behavioral_testing)
 }
 
 
+TEST_F(PwmModule16BitTimerTestSuite, complementary_behavioral_testing)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_16_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    pwm_error_t error = PWM_ERROR_OK;
+
+    // Init the timer_16_bit beforehand
+    timer_16_bit_stub_set_initialised(true);
+    error = pwm_init();
+    ASSERT_EQ(PWM_ERROR_OK, error);
+
+    const uint32_t cpu_freq = 16 MHz;
+
+    // NULL pointers and out of range indexes shall be rejected
+    {
+        error = pwm_hard_config_complementary(nullptr, &cpu_freq);
+        ASSERT_EQ(PWM_ERROR_CONFIG, error);
+
+        pwm_hard_compl_config_t config = { .properties = { .frequency = 1 MHz, .duty_cycle = 40U, .pol = PWM_POLARITY_NORMAL }, .timer_index = 0U, .dead_time = 10 };
+        error = pwm_hard_config_complementary(&config, nullptr);
+        ASSERT_EQ(PWM_ERROR_CONFIG, error);
+
+        config.timer_index = 1U;    // Out of range : only a single hardware pwm instance is registered
+        error = pwm_hard_config_complementary(&config, &cpu_freq);
+        ASSERT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, error);
+    }
+
+    // Checking complementary behavior with ICR driven TOP values
+    {
+        timer_16_bit_waveform_generation_t configs[2U] =
+        {
+            TIMER16BIT_WG_PWM_PHASE_CORRECT_ICR_MAX,
+            TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_ICR_MAX
+        };
+
+        for(const auto config : configs)
+        {
+            (void) timer_16_bit_set_waveform_generation(0U, config);
+            pwm_hard_compl_config_t compl_config = { .properties = { .frequency = 1 MHz, .duty_cycle = 40U, .pol = PWM_POLARITY_NORMAL }, .timer_index = 0U, .dead_time = 10 };
+            error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+            ASSERT_EQ(PWM_ERROR_OK, error);
+            // Unit A is driven using the requested polarity, unit B outputs the opposite pattern
+            ASSERT_EQ(timer_16_bit_stub_get_config()->compA, TIMER16BIT_CMOD_CLEAR_OCnX);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->compB, TIMER16BIT_CMOD_SET_OCnX);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->prescaler, TIMER16BIT_CLK_PRESCALER_1);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 15U);   // 16 MHz / (1 * 1 MHz) - 1
+            ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 6U);   // 40% * 15
+            ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 7U);   // (40% + 10%) * 15, dead time shifts OCRnB
+
+            // A negative dead time makes both signals overlap instead of leaving both pins low
+            compl_config.dead_time = -30;
+            error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+            ASSERT_EQ(PWM_ERROR_OK, error);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 6U);   // unchanged
+            ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 1U);   // (40% - 30%) * 15
+
+            // Dead time shall fit within [ -duty_cycle, (100 - duty_cycle) ]
+            compl_config.dead_time = 61;
+            error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+            ASSERT_EQ(PWM_ERROR_CONFIG, error);
+
+            compl_config.dead_time = -41;
+            error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+            ASSERT_EQ(PWM_ERROR_CONFIG, error);
+
+            // Inverting the polarity swaps the compare output modes of both units
+            compl_config.dead_time = 10;
+            compl_config.properties.pol = PWM_POLARITY_INVERTED;
+            error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+            ASSERT_EQ(PWM_ERROR_OK, error);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->compA, TIMER16BIT_CMOD_SET_OCnX);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->compB, TIMER16BIT_CMOD_CLEAR_OCnX);
+
+            timer_16_bit_stub_reset();
+            timer_16_bit_stub_set_initialised(true);
+        }
+    }
+
+    // Checking complementary behavior with fixed TOP values
+    {
+        struct
+        {
+            timer_16_bit_waveform_generation_t waveform;
+            uint16_t top_value;
+        } configs[3U] =
+        {
+            { TIMER16BIT_WG_PWM_PHASE_CORRECT_8_bit_FULL_RANGE,   COUNTER_MAX_VALUE_8_BIT  },
+            { TIMER16BIT_WG_PWM_PHASE_CORRECT_9_bit_FULL_RANGE,   COUNTER_MAX_VALUE_9_BIT  },
+            { TIMER16BIT_WG_PWM_PHASE_CORRECT_10_bit_FULL_RANGE,  COUNTER_MAX_VALUE_10_BIT },
+        };
+
+        for(const auto config : configs)
+        {
+            (void) timer_16_bit_set_waveform_generation(0U, config.waveform);
+            pwm_hard_compl_config_t compl_config = { .properties = { .frequency = 1 MHz, .duty_cycle = 40U, .pol = PWM_POLARITY_NORMAL }, .timer_index = 0U, .dead_time = 10 };
+            error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+            ASSERT_EQ(PWM_ERROR_OK, error);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->compA, TIMER16BIT_CMOD_CLEAR_OCnX);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->compB, TIMER16BIT_CMOD_SET_OCnX);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->prescaler, TIMER16BIT_CLK_PRESCALER_1);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 0U);    // unchanged
+            ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, (compl_config.properties.duty_cycle * config.top_value) / 100U);
+            ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, ((compl_config.properties.duty_cycle + compl_config.dead_time) * config.top_value) / 100U);
+
+            timer_16_bit_stub_reset();
+            timer_16_bit_stub_set_initialised(true);
+        }
+    }
+
+    // Complementary PWM only works with double slope configurations, all the other modes shall be rejected
+    {
+        timer_16_bit_waveform_generation_t configs[6U] =
+        {
+            TIMER16BIT_WG_NORMAL,
+            TIMER16BIT_WG_CTC_ICR_MAX,
+            TIMER16BIT_WG_CTC_OCRA_MAX,
+            TIMER16BIT_WG_PWM_FAST_ICR_MAX,
+            TIMER16BIT_WG_PWM_FAST_OCRA_MAX,
+            TIMER16BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX
+        };
+
+        for(const auto config : configs)
+        {
+            (void) timer_16_bit_set_waveform_generation(0U, config);
+            pwm_hard_compl_config_t compl_config = { .properties = { .frequency = 1 MHz, .duty_cycle = 40U, .pol = PWM_POLARITY_NORMAL }, .timer_index = 0U, .dead_time = 10 };
+            error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+            ASSERT_EQ(PWM_ERROR_CONFIG, error);
+        }
+    }
+}
+
+TEST_F(PwmModule8BitTimerTestSuite, complementary_behavioral_testing)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    pwm_error_t error = PWM_ERROR_OK;
+
+    // Init the timer_8_bit beforehand
+    timer_8_bit_stub_set_initialised(true);
+    error = pwm_init();
+    ASSERT_EQ(PWM_ERROR_OK, error);
+
+    const uint32_t cpu_freq = 16 MHz;
+
+    // Checking complementary behavior with the fixed TOP value of the counter
+    {
+        (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_PHASE_CORRECT_FULL_RANGE);
+        pwm_hard_compl_config_t compl_config = { .properties = { .frequency = 1 MHz, .duty_cycle = 40U, .pol = PWM_POLARITY_NORMAL }, .timer_index = 0U, .dead_time = 10 };
+        error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+        ASSERT_EQ(PWM_ERROR_OK, error);
+        // Unit A is driven using the requested polarity, unit B outputs the opposite pattern
+        ASSERT_EQ(timer_8_bit_stub_get_config()->compA, TIMER8BIT_CMOD_CLEAR_OCnX);
+        ASSERT_EQ(timer_8_bit_stub_get_config()->compB, TIMER8BIT_CMOD_SET_OCnX);
+        ASSERT_EQ(timer_8_bit_stub_get_config()->prescaler, TIMER8BIT_CLK_PRESCALER_1);
+        ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, 102U);     // 40% * 255
+        ASSERT_EQ(timer_8_bit_stub_get_config()->ocrb, 127U);    // (40% + 10%) * 255, dead time shifts OCRnB
+
+        // A negative dead time makes both signals overlap instead of leaving both pins low
+        compl_config.dead_time = -30;
+        error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+        ASSERT_EQ(PWM_ERROR_OK, error);
+        ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, 102U);    // unchanged
+        ASSERT_EQ(timer_8_bit_stub_get_config()->ocrb, 25U);     // (40% - 30%) * 255
+
+        // Dead time shall fit within [ -duty_cycle, (100 - duty_cycle) ]
+        compl_config.dead_time = 61;
+        error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+        ASSERT_EQ(PWM_ERROR_CONFIG, error);
+
+        // Inverting the polarity swaps the compare output modes of both units
+        compl_config.dead_time = 10;
+        compl_config.properties.pol = PWM_POLARITY_INVERTED;
+        error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+        ASSERT_EQ(PWM_ERROR_OK, error);
+        ASSERT_EQ(timer_8_bit_stub_get_config()->compA, TIMER8BIT_CMOD_SET_OCnX);
+        ASSERT_EQ(timer_8_bit_stub_get_config()->compB, TIMER8BIT_CMOD_CLEAR_OCnX);
+    }
+
+    // Complementary PWM only works with double slope configurations, all the other modes shall be rejected
+    {
+        timer_8_bit_waveform_generation_t configs[4U] =
+        {
+            TIMER8BIT_WG_NORMAL,
+            TIMER8BIT_WG_CTC,
+            TIMER8BIT_WG_PWM_FAST_FULL_RANGE,
+            TIMER8BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX
+        };
+
+        for(const auto config : configs)
+        {
+            (void) timer_8_bit_set_waveform_generation(0U, config);
+            pwm_hard_compl_config_t compl_config = { .properties = { .frequency = 1 MHz, .duty_cycle = 40U, .pol = PWM_POLARITY_NORMAL }, .timer_index = 0U, .dead_time = 10 };
+            error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+            ASSERT_EQ(PWM_ERROR_CONFIG, error);
+        }
+    }
+}
+
+TEST_F(PwmModule8BitAsyncTimerTestSuite, complementary_behavioral_testing)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    pwm_error_t error = PWM_ERROR_OK;
+
+    // Init the timer_8_bit_async beforehand
+    timer_8_bit_async_stub_set_initialised(true);
+    error = pwm_init();
+    ASSERT_EQ(PWM_ERROR_OK, error);
+
+    const uint32_t cpu_freq = 16 MHz;
+
+    // Checking complementary behavior with the fixed TOP value of the counter
+    {
+        (void) timer_8_bit_async_set_waveform_generation(0U, TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_FULL_RANGE);
+        pwm_hard_compl_config_t compl_config = { .properties = { .frequency = 1 MHz, .duty_cycle = 40U, .pol = PWM_POLARITY_NORMAL }, .timer_index = 0U, .dead_time = 10 };
+        error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+        ASSERT_EQ(PWM_ERROR_OK, error);
+        // Unit A is driven using the requested polarity, unit B outputs the opposite pattern
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->compA, TIMER8BIT_ASYNC_CMOD_CLEAR_OCnX);
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->compB, TIMER8BIT_ASYNC_CMOD_SET_OCnX);
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1);
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocra, 102U);   // 40% * 255
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocrb, 127U);  // (40% + 10%) * 255, dead time shifts OCRnB
+
+        // A negative dead time makes both signals overlap instead of leaving both pins low
+        compl_config.dead_time = -30;
+        error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+        ASSERT_EQ(PWM_ERROR_OK, error);
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocra, 102U);  // unchanged
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocrb, 25U);   // (40% - 30%) * 255
+
+        // Dead time shall fit within [ -duty_cycle, (100 - duty_cycle) ]
+        compl_config.dead_time = 61;
+        error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+        ASSERT_EQ(PWM_ERROR_CONFIG, error);
+
+        // Inverting the polarity swaps the compare output modes of both units
+        compl_config.dead_time = 10;
+        compl_config.properties.pol = PWM_POLARITY_INVERTED;
+        error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+        ASSERT_EQ(PWM_ERROR_OK, error);
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->compA, TIMER8BIT_ASYNC_CMOD_SET_OCnX);
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->compB, TIMER8BIT_ASYNC_CMOD_CLEAR_OCnX);
+    }
+
+    // Complementary PWM only works with double slope configurations, all the other modes shall be rejected
+    {
+        timer_8_bit_async_waveform_generation_t configs[4U] =
+        {
+            TIMER8BIT_ASYNC_WG_NORMAL,
+            TIMER8BIT_ASYNC_WG_CTC,
+            TIMER8BIT_ASYNC_WG_PWM_FAST_FULL_RANGE,
+            TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_OCRA_MAX
+        };
+
+        for(const auto config : configs)
+        {
+            (void) timer_8_bit_async_set_waveform_generation(0U, config);
+            pwm_hard_compl_config_t compl_config = { .properties = { .frequency = 1 MHz, .duty_cycle = 40U, .pol = PWM_POLARITY_NORMAL }, .timer_index = 0U, .dead_time = 10 };
+            error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
+            ASSERT_EQ(PWM_ERROR_CONFIG, error);
+        }
+    }
+}
+
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
