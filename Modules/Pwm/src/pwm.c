@@ -500,8 +500,10 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                     // Requested frequency is too high to be achieved using this configuration
                     return PWM_ERROR_CONFIG;
                 }
-                // TODO : consider using the prescaler as well, for instance if ocra is too small, we might be able to use a higher prescaler
-                // E.g : ocra can be divided by 8 (say 248 / 8 => 31) and prescaler = 1 then we can use a prescaler of 8 and have ocra at 31, and vice-versa if needed.
+                // Note : no prescaler arbitration can improve the OCRA resolution here.
+                // The closest prescaler search already selected the lowest prescaler which keeps the OCRA value
+                // within its 8 bit range, so if OCRA still comes out too small, then the requested frequency is
+                // simply out of reach for this mode : a higher prescaler would only lower the output frequency even further.
                 timerr = timer_8_bit_set_ocra_register_value(index, ocr_value);
                 if (TIMER_ERROR_OK != timerr)
                 {
@@ -588,7 +590,28 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                 }
                 else
                 {
-                    ocr_value = (*clock_freq / (prescaler_value * properties->frequency)) - 1;
+                    uint16_t computed_ocra = (uint16_t) ((*clock_freq / ((uint32_t) prescaler_value * properties->frequency)) - 1U);
+                    // The integer division performed by the closest prescaler search can make the computed OCRA value
+                    // slightly too big to fit into the timer's 8 bit register, in which case a higher prescaler is used
+                    // to scale it back into the register's range (at the cost of a coarser frequency resolution)
+                    while (computed_ocra > COUNTER_MAX_VALUE_8_BIT)
+                    {
+                        // Requested frequency is too low to be achieved using this configuration,
+                        // even with the highest available prescaler
+                        if (TIMER8BIT_CLK_PRESCALER_1024 == prescaler)
+                        {
+                            return PWM_ERROR_CONFIG;
+                        }
+                        prescaler = (timer_8_bit_prescaler_selection_t) (prescaler + 1U);
+                        prescaler_value = timer_8_bit_prescaler_to_value(prescaler);
+                        timerr = timer_8_bit_set_prescaler(timer_config->timer_index, prescaler);
+                        if (TIMER_ERROR_OK != timerr)
+                        {
+                            return PWM_ERROR_TIMER_ISSUE;
+                        }
+                        computed_ocra = (uint16_t) ((*clock_freq / ((uint32_t) prescaler_value * properties->frequency)) - 1U);
+                    }
+                    ocr_value = (uint8_t) computed_ocra;
                 }
                 if (0U == ocr_value)
                 {
@@ -739,8 +762,10 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                     // Requested frequency is too high to be achieved using this configuration
                     return PWM_ERROR_CONFIG;
                 }
-                // TODO : consider using the prescaler as well, for instance if ocra is too small, we might be able to use a higher prescaler
-                // E.g : ocra can be divided by 8 (say 248 / 8 => 31) and prescaler = 1 then we can use a prescaler of 8 and have ocra at 31, and vice-versa if needed.
+                // Note : no prescaler arbitration can improve the OCRA resolution here.
+                // The closest prescaler search already selected the lowest prescaler which keeps the OCRA value
+                // within its 8 bit range, so if OCRA still comes out too small, then the requested frequency is
+                // simply out of reach for this mode : a higher prescaler would only lower the output frequency even further.
                 timerr = timer_8_bit_async_set_ocra_register_value(index, ocr_value);
                 if (TIMER_ERROR_OK != timerr)
                 {
@@ -829,7 +854,28 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                 }
                 else
                 {
-                    ocr_value = (*clock_freq / (prescaler_value * properties->frequency)) - 1;
+                    uint16_t computed_ocra = (uint16_t) ((*clock_freq / ((uint32_t) prescaler_value * properties->frequency)) - 1U);
+                    // The integer division performed by the closest prescaler search can make the computed OCRA value
+                    // slightly too big to fit into the timer's 8 bit register, in which case a higher prescaler is used
+                    // to scale it back into the register's range (at the cost of a coarser frequency resolution)
+                    while (computed_ocra > COUNTER_MAX_VALUE_8_BIT)
+                    {
+                        // Requested frequency is too low to be achieved using this configuration,
+                        // even with the highest available prescaler
+                        if (TIMER8BIT_ASYNC_CLK_PRESCALER_1024 == prescaler)
+                        {
+                            return PWM_ERROR_CONFIG;
+                        }
+                        prescaler = (timer_8_bit_async_prescaler_selection_t) (prescaler + 1U);
+                        prescaler_value = timer_8_bit_async_prescaler_to_value(prescaler);
+                        timerr = timer_8_bit_async_set_prescaler(timer_config->timer_index, prescaler);
+                        if (TIMER_ERROR_OK != timerr)
+                        {
+                            return PWM_ERROR_TIMER_ISSUE;
+                        }
+                        computed_ocra = (uint16_t) ((*clock_freq / ((uint32_t) prescaler_value * properties->frequency)) - 1U);
+                    }
+                    ocr_value = (uint8_t) computed_ocra;
                 }
                 if (0U == ocr_value)
                 {

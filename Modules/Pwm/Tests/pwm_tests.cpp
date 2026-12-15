@@ -2091,6 +2091,68 @@ TEST_F(PwmModule16BitTimerTestSuite, test_single_16_bit_probe_config)
     ASSERT_EQ(probed.pol, PWM_POLARITY_NORMAL);
 }
 
+TEST_F(PwmModule8BitTimerTestSuite, test_single_8_bit_ocr_overflow_uses_higher_prescaler)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_B;
+
+    (void) timer_8_bit_stub_set_initialised(true);
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_FAST_OCRA_MAX);
+
+    // A 60kHz target frequency using a 16MHz clock gives a 266 clock cycles period,
+    // which does not fit into the 8 bit OCRA register with a prescaler of 1
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 60 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+
+    const pwm_error_t error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+
+    // The prescaler has been raised one step further to fit OCRA into its register's range
+    ASSERT_EQ(timer_8_bit_stub_get_config()->prescaler, TIMER8BIT_CLK_PRESCALER_8);
+    // OCRA = 16MHz / (8 * 60kHz) - 1 = 32
+    ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, 32U);
+    // OCRB fine tunes the duty cycle : 30% of a 32 ticks period gives 9
+    ASSERT_EQ(timer_8_bit_stub_get_config()->ocrb, 9U);
+    // Actual output frequency differs from the requested one, because of the prescaler granularity
+    // f = 16MHz / (8 * 33) = 60606 Hz
+    ASSERT_EQ(properties.frequency, 60606U);
+
+    // Probing the configuration gives the very same characteristics back
+    pwm_props_t probed = { .frequency = 0U, .duty_cycle = 0U, .pol = PWM_POLARITY_NORMAL };
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(probed.frequency, 60606U);
+    ASSERT_EQ(probed.duty_cycle, 30U);
+    ASSERT_EQ(probed.pol, PWM_POLARITY_NORMAL);
+}
+
+TEST_F(PwmModule8BitAsyncTimerTestSuite, test_single_8_bit_async_ocr_overflow_uses_higher_prescaler)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_B;
+
+    (void) timer_8_bit_async_stub_set_initialised(true);
+    (void) timer_8_bit_async_set_waveform_generation(0U, TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX);
+
+    // A 60kHz target frequency using a 16MHz clock gives a 266 clock cycles period,
+    // which does not fit into the 8 bit OCRA register with a prescaler of 1
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 60 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+
+    const pwm_error_t error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+
+    // The prescaler has been raised one step further to fit OCRA into its register's range
+    ASSERT_EQ(timer_8_bit_async_stub_get_config()->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_8);
+    // OCRA = 16MHz / (8 * 60kHz) - 1 = 32
+    ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocra, 32U);
+    // f = 16MHz / (8 * 33) = 60606 Hz
+    ASSERT_EQ(properties.frequency, 60606U);
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
