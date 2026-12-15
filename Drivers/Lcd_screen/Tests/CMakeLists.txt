@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.0)
+cmake_minimum_required(VERSION 3.20)
 
 project(HD44780_lcd)
 enable_testing()
@@ -13,7 +13,6 @@ target_include_directories(HD44780_lcd_driver PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../inc
     ${CMAKE_CURRENT_SOURCE_DIR}/Stub
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${AVR_INCLUDES}
 )
 
 target_compile_definitions(HD44780_lcd_driver PRIVATE

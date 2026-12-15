@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.0)
+cmake_minimum_required(VERSION 3.20)
 
 project(timer_8_bit_async_driver_test)
 enable_testing()
@@ -27,6 +27,7 @@ target_include_directories(timer_8_bit_async_driver_tests PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/Stub
     ${CMAKE_CURRENT_SOURCE_DIR}/../inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Timer_generic/inc
+    ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
 target_include_directories(timer_8_bit_async_driver_tests SYSTEM PUBLIC
