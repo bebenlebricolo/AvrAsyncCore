@@ -170,6 +170,11 @@ typedef struct
  *                ╵                 ╵
  *      BTM      TOP               TOP      BTM    BTM : timer's counter reached BOTTOM value and starts counting up again (ascending slope)
  *                                                 TOP : timer's counter reached TOP value and starts counting down (descending slope)
+ *
+ * @note The generated dead time is symmetric : both switching edges of the complementary pattern are shifted by the same amount,
+ * because a single OCRnB register drives the whole B unit pattern.
+ * Half-bridge designs usually require an asymmetric dead time, mainly because MOSFETs turn off slower than they turn on
+ * (gate charge storage), so this driver cannot compensate for such asymmetries on its own.
  */
 typedef struct
 {
@@ -180,7 +185,10 @@ typedef struct
                                      Dead time is used to generate complementary PWM that do not overlap
                                      It basically provides a time when none of the PWM is turned ON, which is
                                      useful to counteract inductive/capacitive parasitic coupling and gives
-                                     enough time for a mosfet to fully turn off, for instance               */
+                                     enough time for a mosfet to fully turn off, for instance.
+                                     Note that the generated dead time is symmetric : both switching edges of
+                                     the complementary pattern are shifted by the same amount, so asymmetric
+                                     dead times (often needed by half-bridge designs) are not supported     */
 } pwm_hard_compl_config_t;
 
 // ################################################################################################
@@ -298,6 +306,9 @@ pwm_error_t pwm_probe_config(const uint8_t index, const pwm_type_t type, pwm_pro
  * It uses the Phase correct and phase and frequency correct modes in order to achieve proper dead time generation
  * and symmetrical PWM output signals.
  * @see pwm_hard_compl_config_t structure for more details.
+ * @warning The generated dead time is symmetric : both switching edges of the complementary pattern are equally delayed.
+ *          Half-bridge designs usually require an asymmetric dead time to compensate the slower turn-off of MOSFETs
+ *          (gate charge storage), which this driver cannot generate on its own.
  * @param config        : input configuration structure
  * @param clock_freq      : current CPU frequency, used to calculate timer's configuration parameters
  * @return pwm_error_t:

@@ -32,6 +32,9 @@ Because of hardware limitations, some use cases such as using a 8 bit timer to g
 
 Software is also limited in speed and refresh rate : it needs the main application to call the `process()` function at a high enough rate to cope with the software PWM requirements. In that regard, it is better to keep the software PWM frequency low enough, like at least ***10 times lower than the main `while loop` refresh rate.***
 
+At last, the complementary PWM configuration generates a ***symmetric*** dead time : both switching edges of the complementary pattern are equally delayed, because a single `OCRnB` register drives the whole B unit pattern.
+Real world half-bridge designs usually require an asymmetric dead time, mainly because MOSFETs turn off slower than they turn on (gate charge storage), so this driver cannot compensate for such asymmetries on its own.
+
 # Driving 8 bit timers
 [Back to top](#index)
 
@@ -107,6 +110,9 @@ At best, the A PWM channel can output a 50% duty_cycle PWM with half the frequen
 16 bit timers are a bit more full-featured and allow the generation of accurate, complementary PWM signals out of a single timer.
 Still, both channels share the same base prescaler, counter and `TOP` value, hence the same output frequency.
 However, we can use the `ICR` register in order to provide an external value to the counter which will serve as the new `TOP` value, as well as reducing the counter's resolution using the appropriate WG mode.
+
+Complementary PWM signals are configured through the `pwm_hard_config_complementary()` api, which drives both hardware units of a single timer with alternating patterns and a configurable dead time.
+Note that the generated dead time is symmetric, as explained in the [limitations](#limitations) section, so half-bridge designs requiring asymmetric dead times shall not rely on this driver alone.
 
 # Basic configuration
 This driver uses a static configuration variable which needs to be exposed somewhere in the application code.
