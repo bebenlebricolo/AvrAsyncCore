@@ -408,7 +408,8 @@ TEST_F(PwmModule8BitTimerTestSuite, unit_a_behavioral_testing)
         ASSERT_EQ(timer_8_bit_stub_get_config()->prescaler, TIMER8BIT_CLK_PRESCALER_1);
         ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, (properties.duty_cycle * COUNTER_MAX_VALUE_8_BIT) / 100U);
         ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
-        ASSERT_EQ(properties.frequency, (cpu_freq / (timer_8_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_8_BIT + 1)))); // Actual output frequency is updated accordingly
+        // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+        ASSERT_EQ(properties.frequency, (cpu_freq / (timer_8_bit_stub_get_config()->prescaler * 2U * COUNTER_MAX_VALUE_8_BIT))); // Actual output frequency is updated accordingly
 
         properties.pol = PWM_POLARITY_INVERTED;
         error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
@@ -451,7 +452,9 @@ TEST_F(PwmModule8BitTimerTestSuite, unit_a_behavioral_testing)
         ASSERT_EQ(timer_8_bit_stub_get_config()->compA, TIMER8BIT_CMOD_TOGGLE_OCnX); // Switched to toggling pin, frequency halved (or compensated)
         ASSERT_EQ(timer_8_bit_stub_get_config()->compB, TIMER8BIT_CMOD_NORMAL);      // unchanged
         ASSERT_EQ(timer_8_bit_stub_get_config()->prescaler, TIMER8BIT_CLK_PRESCALER_1);
-        ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, 7U); // 1MHz frequency with 50% duty cycle (pin toggled, so ocra halved)
+        // In Phase correct PWM mode, the counter reaches the OCRA register once per period,
+        // so the toggling output pin needs two full periods to complete a single cycle
+        ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, 4U); // 16 MHz / (2 * 2 * 1 * 1 MHz)
 
         ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
         ASSERT_EQ(properties.frequency, 1 MHz); // Actual output frequency is updated accordingly
@@ -512,7 +515,8 @@ TEST_F(PwmModule8BitTimerTestSuite, unit_b_behavioral_testing)
         ASSERT_EQ(timer_8_bit_stub_get_config()->prescaler, TIMER8BIT_CLK_PRESCALER_1);
         ASSERT_EQ(timer_8_bit_stub_get_config()->ocrb, (properties.duty_cycle * COUNTER_MAX_VALUE_8_BIT) / 100U);
         ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
-        ASSERT_EQ(properties.frequency, (cpu_freq / (timer_8_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_8_BIT + 1)))); // Actual output frequency is updated accordingly
+        // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+        ASSERT_EQ(properties.frequency, (cpu_freq / (timer_8_bit_stub_get_config()->prescaler * 2U * COUNTER_MAX_VALUE_8_BIT))); // Actual output frequency is updated accordingly
 
         properties.pol = PWM_POLARITY_INVERTED;
         error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
@@ -562,7 +566,7 @@ TEST_F(PwmModule8BitTimerTestSuite, unit_b_behavioral_testing)
         ASSERT_EQ(timer_8_bit_stub_get_config()->compA, TIMER8BIT_CMOD_NORMAL);   // unchanged
         ASSERT_EQ(timer_8_bit_stub_get_config()->compB, TIMER8BIT_CMOD_CLEAR_OCnX); // Normal polarity means we want to clear pin when reaching OCR value
         ASSERT_EQ(timer_8_bit_stub_get_config()->prescaler, TIMER8BIT_CLK_PRESCALER_1);
-        ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, 15U);
+        ASSERT_EQ(timer_8_bit_stub_get_config()->ocra, 8U); // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
         ASSERT_EQ(timer_8_bit_stub_get_config()->ocrb, (properties.duty_cycle * timer_8_bit_stub_get_config()->ocra) / 100U);
 
         ASSERT_EQ(properties.duty_cycle, 25U);  // Duty cycle is preserved
@@ -630,7 +634,8 @@ TEST_F(PwmModule8BitAsyncTimerTestSuite, unit_a_behavioral_testing)
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1);
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocra, (properties.duty_cycle * COUNTER_MAX_VALUE_8_BIT) / 100U);
         ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
-        ASSERT_EQ(properties.frequency, (cpu_freq / (timer_8_bit_async_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_8_BIT + 1)))); // Actual output frequency is updated accordingly
+        // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+        ASSERT_EQ(properties.frequency, (cpu_freq / (timer_8_bit_async_stub_get_config()->prescaler * 2U * COUNTER_MAX_VALUE_8_BIT))); // Actual output frequency is updated accordingly
 
         properties.pol = PWM_POLARITY_INVERTED;
         error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
@@ -673,7 +678,9 @@ TEST_F(PwmModule8BitAsyncTimerTestSuite, unit_a_behavioral_testing)
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->compA, TIMER8BIT_ASYNC_CMOD_TOGGLE_OCnX); // Switched to toggling pin, frequency halved (or compensated)
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->compB, TIMER8BIT_ASYNC_CMOD_NORMAL);      // unchanged
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1);
-        ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocra, 7U); // 1MHz frequency with 50% duty cycle (pin toggled, so ocra halved)
+        // In Phase correct PWM mode, the counter reaches the OCRA register once per period,
+        // so the toggling output pin needs two full periods to complete a single cycle
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocra, 4U); // 16 MHz / (2 * 2 * 1 * 1 MHz)
 
         ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
         ASSERT_EQ(properties.frequency, 1 MHz); // Actual output frequency is updated accordingly
@@ -734,7 +741,8 @@ TEST_F(PwmModule8BitAsyncTimerTestSuite, unit_b_behavioral_testing)
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1);
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocrb, (properties.duty_cycle * COUNTER_MAX_VALUE_8_BIT) / 100U);
         ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
-        ASSERT_EQ(properties.frequency, (cpu_freq / (timer_8_bit_async_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_8_BIT + 1)))); // Actual output frequency is updated accordingly
+        // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+        ASSERT_EQ(properties.frequency, (cpu_freq / (timer_8_bit_async_stub_get_config()->prescaler * 2U * COUNTER_MAX_VALUE_8_BIT))); // Actual output frequency is updated accordingly
 
         properties.pol = PWM_POLARITY_INVERTED;
         error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
@@ -784,7 +792,7 @@ TEST_F(PwmModule8BitAsyncTimerTestSuite, unit_b_behavioral_testing)
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->compA, TIMER8BIT_ASYNC_CMOD_NORMAL);   // unchanged
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->compB, TIMER8BIT_ASYNC_CMOD_CLEAR_OCnX); // Normal polarity means we want to clear pin when reaching OCR value
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1);
-        ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocra, 15U);
+        ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocra, 8U); // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
         ASSERT_EQ(timer_8_bit_async_stub_get_config()->ocrb, (properties.duty_cycle * timer_8_bit_async_stub_get_config()->ocra) / 100U);
 
         ASSERT_EQ(properties.duty_cycle, 25U);  // Duty cycle is preserved
@@ -838,7 +846,15 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_a_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 0U);
             ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 0U);
             ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
-            ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_8_BIT + 1)))); // Actual output frequency is updated accordingly
+            // As per datasheet, Fast PWM mode uses a single slope counter, whereas Phase correct PWM mode counts up to TOP then down to BOTTOM
+            if (TIMER16BIT_WG_PWM_PHASE_CORRECT_8_bit_FULL_RANGE == config)
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * 2U * COUNTER_MAX_VALUE_8_BIT)));  // f_OCnx = f_clk_I/O / (2 * N * TOP)
+            }
+            else
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_8_BIT + 1)))); // Actual output frequency is updated accordingly
+            }
 
             properties.pol = PWM_POLARITY_INVERTED;
             error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
@@ -873,7 +889,15 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_a_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 0U);
             ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 0U);
             ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
-            ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_9_BIT + 1)))); // Actual output frequency is updated accordingly
+            // As per datasheet, Fast PWM mode uses a single slope counter, whereas Phase correct PWM mode counts up to TOP then down to BOTTOM
+            if (TIMER16BIT_WG_PWM_PHASE_CORRECT_9_bit_FULL_RANGE == config)
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * 2U * COUNTER_MAX_VALUE_9_BIT)));   // f_OCnx = f_clk_I/O / (2 * N * TOP)
+            }
+            else
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_9_BIT + 1)))); // Actual output frequency is updated accordingly
+            }
 
             properties.pol = PWM_POLARITY_INVERTED;
             error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
@@ -909,7 +933,15 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_a_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 0U);
             ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 0U);
             ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
-            ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_10_BIT + 1)))); // Actual output frequency is updated accordingly
+            // As per datasheet, Fast PWM mode uses a single slope counter, whereas Phase correct PWM mode counts up to TOP then down to BOTTOM
+            if (TIMER16BIT_WG_PWM_PHASE_CORRECT_10_bit_FULL_RANGE == config)
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * 2U * COUNTER_MAX_VALUE_10_BIT)));  // f_OCnx = f_clk_I/O / (2 * N * TOP)
+            }
+            else
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_10_BIT + 1)))); // Actual output frequency is updated accordingly
+            }
 
             properties.pol = PWM_POLARITY_INVERTED;
             error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
@@ -943,8 +975,17 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_a_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->compA, TIMER16BIT_CMOD_CLEAR_OCnX); // Normal polarity means we want to clear pin when reaching OCR value
             ASSERT_EQ(timer_16_bit_stub_get_config()->compB, TIMER16BIT_CMOD_NORMAL);     // unchanged
             ASSERT_EQ(timer_16_bit_stub_get_config()->prescaler, TIMER16BIT_CLK_PRESCALER_1);
-            ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 7U);
-            ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 15U);
+            if (TIMER16BIT_WG_PWM_FAST_ICR_MAX == config)
+            {
+                ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 7U);   // 50% * 15
+                ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 15U);   // 16 MHz / (1 * 1 MHz) - 1
+            }
+            else
+            {
+                // Phase correct PWM modes are based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+                ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 4U);   // 50% * 8
+                ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 8U);     // 16 MHz / (2 * 1 * 1 MHz)
+            }
             ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 0U);
 
             ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
@@ -983,7 +1024,16 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_a_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->compA, TIMER16BIT_CMOD_TOGGLE_OCnX); // Normal polarity means we want to clear pin when reaching OCR value
             ASSERT_EQ(timer_16_bit_stub_get_config()->compB, TIMER16BIT_CMOD_NORMAL);     // unchanged
             ASSERT_EQ(timer_16_bit_stub_get_config()->prescaler, TIMER16BIT_CLK_PRESCALER_1);
-            ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 7U);
+            if (TIMER16BIT_WG_PWM_FAST_OCRA_MAX == config)
+            {
+                ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 7U);  // (16 MHz / (1 * 1 MHz) - 1) / 2
+            }
+            else
+            {
+                // In Phase correct PWM modes, the counter reaches the OCRA register once per period,
+                // so the toggling output pin needs two full periods to complete a single cycle
+                ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 4U); // 16 MHz / (2 * 2 * 1 * 1 MHz)
+            }
             ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 0U);
             ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 0U);
 
@@ -1033,7 +1083,15 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_b_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 0U);
             ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 0U);
             ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
-            ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_8_BIT + 1)))); // Actual output frequency is updated accordingly
+            // As per datasheet, Fast PWM mode uses a single slope counter, whereas Phase correct PWM mode counts up to TOP then down to BOTTOM
+            if (TIMER16BIT_WG_PWM_PHASE_CORRECT_8_bit_FULL_RANGE == config)
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * 2U * COUNTER_MAX_VALUE_8_BIT)));  // f_OCnx = f_clk_I/O / (2 * N * TOP)
+            }
+            else
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_8_BIT + 1)))); // Actual output frequency is updated accordingly
+            }
 
             properties.pol = PWM_POLARITY_INVERTED;
             error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
@@ -1068,7 +1126,15 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_b_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, (properties.duty_cycle * COUNTER_MAX_VALUE_9_BIT) / 100U);
             ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 0U);
             ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
-            ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_9_BIT + 1)))); // Actual output frequency is updated accordingly
+            // As per datasheet, Fast PWM mode uses a single slope counter, whereas Phase correct PWM mode counts up to TOP then down to BOTTOM
+            if (TIMER16BIT_WG_PWM_PHASE_CORRECT_9_bit_FULL_RANGE == config)
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * 2U * COUNTER_MAX_VALUE_9_BIT)));   // f_OCnx = f_clk_I/O / (2 * N * TOP)
+            }
+            else
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_9_BIT + 1)))); // Actual output frequency is updated accordingly
+            }
 
             properties.pol = PWM_POLARITY_INVERTED;
             error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
@@ -1104,7 +1170,15 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_b_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, (properties.duty_cycle * COUNTER_MAX_VALUE_10_BIT) / 100U);
             ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 0U);
             ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
-            ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_10_BIT + 1)))); // Actual output frequency is updated accordingly
+            // As per datasheet, Fast PWM mode uses a single slope counter, whereas Phase correct PWM mode counts up to TOP then down to BOTTOM
+            if (TIMER16BIT_WG_PWM_PHASE_CORRECT_10_bit_FULL_RANGE == config)
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * 2U * COUNTER_MAX_VALUE_10_BIT)));  // f_OCnx = f_clk_I/O / (2 * N * TOP)
+            }
+            else
+            {
+                ASSERT_EQ(properties.frequency, (cpu_freq / (timer_16_bit_stub_get_config()->prescaler * (COUNTER_MAX_VALUE_10_BIT + 1)))); // Actual output frequency is updated accordingly
+            }
 
             properties.pol = PWM_POLARITY_INVERTED;
             error = pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq);
@@ -1138,8 +1212,17 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_b_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->compA, TIMER16BIT_CMOD_NORMAL);     // unchanged
             ASSERT_EQ(timer_16_bit_stub_get_config()->compB, TIMER16BIT_CMOD_CLEAR_OCnX); // Normal polarity means we want to clear pin when reaching OCR value
             ASSERT_EQ(timer_16_bit_stub_get_config()->prescaler, TIMER16BIT_CLK_PRESCALER_1);
-            ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 15U);
-            ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 7U);
+            if (TIMER16BIT_WG_PWM_FAST_ICR_MAX == config)
+            {
+                ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 15U);   // 16 MHz / (1 * 1 MHz) - 1
+                ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 7U);  // 50% * 15
+            }
+            else
+            {
+                // Phase correct PWM modes are based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+                ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 8U);    // 16 MHz / (2 * 1 * 1 MHz)
+                ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 4U);   // 50% * 8
+            }
             ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 0U);
 
             ASSERT_EQ(properties.duty_cycle, 50U);  // Duty cycle is preserved
@@ -1178,9 +1261,18 @@ TEST_F(PwmModule16BitTimerTestSuite, unit_b_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->compA, TIMER16BIT_CMOD_NORMAL); // Normal polarity means we want to clear pin when reaching OCR value
             ASSERT_EQ(timer_16_bit_stub_get_config()->compB, TIMER16BIT_CMOD_CLEAR_OCnX);     // unchanged
             ASSERT_EQ(timer_16_bit_stub_get_config()->prescaler, TIMER16BIT_CLK_PRESCALER_1);
-            ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 15U);
+            if (TIMER16BIT_WG_PWM_FAST_OCRA_MAX == config)
+            {
+                ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 15U); // 16 MHz / (1 * 1 MHz) - 1
+                ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 3U);  // 25% * 15
+            }
+            else
+            {
+                // Phase correct PWM modes are based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+                ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 8U);  // 16 MHz / (2 * 1 * 1 MHz)
+                ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 2U); // 25% * 8
+            }
             ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 0U);
-            ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 3U);
 
             ASSERT_EQ(properties.duty_cycle, 25U);  // Duty cycle is preserved
             ASSERT_EQ(properties.frequency, 1 MHz); // Actual output frequency is updated accordingly
@@ -1245,16 +1337,16 @@ TEST_F(PwmModule16BitTimerTestSuite, complementary_behavioral_testing)
             ASSERT_EQ(timer_16_bit_stub_get_config()->compA, TIMER16BIT_CMOD_CLEAR_OCnX);
             ASSERT_EQ(timer_16_bit_stub_get_config()->compB, TIMER16BIT_CMOD_SET_OCnX);
             ASSERT_EQ(timer_16_bit_stub_get_config()->prescaler, TIMER16BIT_CLK_PRESCALER_1);
-            ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 15U);   // 16 MHz / (1 * 1 MHz) - 1
-            ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 6U);   // 40% * 15
-            ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 7U);   // (40% + 10%) * 15, dead time shifts OCRnB
+            ASSERT_EQ(timer_16_bit_stub_get_config()->icr, 8U);    // 16 MHz / (2 * 1 * 1 MHz), dual slope operation
+            ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 3U);   // 40% * 8
+            ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 4U);   // (40% + 10%) * 8, dead time shifts OCRnB
 
             // A negative dead time makes both signals overlap instead of leaving both pins low
             compl_config.dead_time = -30;
             error = pwm_hard_config_complementary(&compl_config, &cpu_freq);
             ASSERT_EQ(PWM_ERROR_OK, error);
-            ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 6U);   // unchanged
-            ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 1U);   // (40% - 30%) * 15
+            ASSERT_EQ(timer_16_bit_stub_get_config()->ocra, 3U);   // unchanged
+            ASSERT_EQ(timer_16_bit_stub_get_config()->ocrb, 0U);   // (40% - 30%) * 8
 
             // Dead time shall fit within [ -duty_cycle, (100 - duty_cycle) ]
             compl_config.dead_time = 61;
