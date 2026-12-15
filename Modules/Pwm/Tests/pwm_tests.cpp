@@ -1866,6 +1866,231 @@ TEST_F(PwmModuleSoftTestSuite, test_soft_events_no_spurious_edge_at_reset)
 }
 
 
+TEST_F(PwmModuleSoftTestSuite, test_soft_probe)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+
+    // Probing an out of range index shall be rejected
+    ASSERT_EQ(pwm_probe_config(1U, PWM_TYPE_SOFTWARE, &properties, &clock_freq), PWM_ERROR_INDEX_OUT_OF_RANGE);
+
+    timebase_stub_initialised = true;
+    timebase_stub_set_next_duration(100U);   // Software PWM period, in timebase ticks
+    timebase_stub_set_tick_frequency(10000U);    // Software PWM actual frequency shall be 10000 / 100 = 100 Hz
+
+    pwm_error_t error = pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+
+    // Probing the configuration shall give back the actual software pwm characteristics
+    // Safe state being low, the period starts with the inverted polarity
+    properties.frequency = 0U;
+    properties.duty_cycle = 0U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    error = pwm_probe_config(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(properties.frequency, 100U);
+    ASSERT_EQ(properties.duty_cycle, 30U);
+    ASSERT_EQ(properties.pol, PWM_POLARITY_INVERTED);
+
+    // Same goes with a high safe state, which encodes the normal polarity instead
+    pwm_config.soft[0].safe_state = IO_STATE_HIGH;
+    properties.pol = PWM_POLARITY_INVERTED;
+    error = pwm_probe_config(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(properties.pol, PWM_POLARITY_NORMAL);
+}
+
+TEST_F(PwmModule8BitTimerTestSuite, test_single_8_bit_probe_config)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    pwm_props_t probed = { .frequency = 0U, .duty_cycle = 0U, .pol = PWM_POLARITY_NORMAL };
+
+    // Probing an out of range index shall be rejected
+    ASSERT_EQ(pwm_probe_config(1U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_INDEX_OUT_OF_RANGE);
+
+    // Normal and CTC waveform generation modes are not valid PWM configurations
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_NORMAL);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_CONFIG);
+
+    // Timer shall be started for the probe to make sense : a stopped timer cannot output any pwm
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_CONFIG);
+    (void) timer_8_bit_stub_set_initialised(true);
+    (void) timer_8_bit_set_prescaler(0U, TIMER8BIT_CLK_PRESCALER_1);
+
+    // Fast PWM, full range mode : frequency is fixed by the prescaler and TOP value
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_FAST_FULL_RANGE);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // Closest prescaler for a 1kHz frequency using a 16MHz clock is 64 : f = 16MHz / (64 * 256) = 976 Hz
+    ASSERT_EQ(probed.frequency, 976U);
+    // Pin stays high for OCR + 1 ticks out of the 256 of a single period, so a 30% duty cycle is achieved
+    ASSERT_EQ(probed.duty_cycle, 30U);
+    ASSERT_EQ(probed.pol, PWM_POLARITY_NORMAL);
+
+    // Phase correct PWM, full range mode : dual slope operation halves the output frequency
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_PHASE_CORRECT_FULL_RANGE);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // f = 16MHz / (64 * 2 * 255) = 490 Hz
+    ASSERT_EQ(probed.frequency, 490U);
+    // Pin stays high for OCR ticks out of the 255 of a single slope, so the actual duty cycle is slightly below 30%
+    ASSERT_EQ(probed.duty_cycle, 29U);
+    ASSERT_EQ(probed.pol, PWM_POLARITY_NORMAL);
+
+    // Inverting the compare output mode tells the probe that the polarity is inverted as well
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_INVERTED;
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_FAST_FULL_RANGE);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(probed.pol, PWM_POLARITY_INVERTED);
+
+    // Fast PWM, OCRA max mode, unit A : output pin toggles on compare match, so duty cycle is fixed to 50%
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_FAST_OCRA_MAX);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // OCRA is halved to compensate the frequency division by 2 : f = 16MHz / (64 * 125 * 2) = 1000 Hz
+    ASSERT_EQ(probed.frequency, 1000U);
+    ASSERT_EQ(probed.duty_cycle, 50U);
+    ASSERT_EQ(probed.pol, PWM_POLARITY_NORMAL);
+
+    // Phase correct PWM, OCRA max mode, unit A : toggle mode needs two periods to complete a single cycle
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // f = 16MHz / (64 * 4 * 62) = 1008 Hz
+    ASSERT_EQ(probed.frequency, 1008U);
+    ASSERT_EQ(probed.duty_cycle, 50U);
+
+    // Unit B uses OCRA as the TOP value and OCRB to fine tune the duty cycle
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_B;
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_FAST_OCRA_MAX);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // f = 16MHz / (64 * 250) = 1000 Hz
+    ASSERT_EQ(probed.frequency, 1000U);
+    ASSERT_EQ(probed.duty_cycle, 30U);
+    ASSERT_EQ(probed.pol, PWM_POLARITY_NORMAL);
+
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // f = 16MHz / (64 * 2 * 125) = 1000 Hz
+    ASSERT_EQ(probed.frequency, 1000U);
+    // Actual duty cycle is slightly below 30% because of the integer arithmetic
+    ASSERT_EQ(probed.duty_cycle, 29U);
+}
+
+TEST_F(PwmModule8BitAsyncTimerTestSuite, test_single_8_bit_async_probe_config)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    pwm_props_t probed = { .frequency = 0U, .duty_cycle = 0U, .pol = PWM_POLARITY_NORMAL };
+
+    (void) timer_8_bit_async_stub_set_initialised(true);
+
+    // Fast PWM, full range mode
+    (void) timer_8_bit_async_set_waveform_generation(0U, TIMER8BIT_ASYNC_WG_PWM_FAST_FULL_RANGE);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // Closest prescaler for a 1kHz frequency using a 16MHz clock is 64 : f = 16MHz / (64 * 256) = 976 Hz
+    ASSERT_EQ(probed.frequency, 976U);
+    ASSERT_EQ(probed.duty_cycle, 30U);
+    ASSERT_EQ(probed.pol, PWM_POLARITY_NORMAL);
+
+    // Unit B uses OCRA as the TOP value and OCRB to fine tune the duty cycle
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_B;
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    (void) timer_8_bit_async_set_waveform_generation(0U, TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_OCRA_MAX);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // f = 16MHz / (64 * 2 * 125) = 1000 Hz
+    ASSERT_EQ(probed.frequency, 1000U);
+    ASSERT_EQ(probed.duty_cycle, 29U);
+}
+
+TEST_F(PwmModule16BitTimerTestSuite, test_single_16_bit_probe_config)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_16_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    pwm_props_t probed = { .frequency = 0U, .duty_cycle = 0U, .pol = PWM_POLARITY_NORMAL };
+
+    (void) timer_16_bit_stub_set_initialised(true);
+
+    // Fast PWM, full range mode using the reduced 8 bit resolution
+    (void) timer_16_bit_set_waveform_generation(0U, TIMER16BIT_WG_PWM_FAST_8_bit_FULL_RANGE);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // Closest prescaler for a 1kHz frequency using a 16MHz clock is 64 : f = 16MHz / (64 * 256) = 976 Hz
+    ASSERT_EQ(probed.frequency, 976U);
+    ASSERT_EQ(probed.duty_cycle, 30U);
+    ASSERT_EQ(probed.pol, PWM_POLARITY_NORMAL);
+
+    // Phase correct PWM using the ICR register as the TOP value : full control over frequency and duty cycle
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    (void) timer_16_bit_set_waveform_generation(0U, TIMER16BIT_WG_PWM_PHASE_CORRECT_ICR_MAX);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // ICR is computed to achieve the exact requested frequency : f = 16MHz / (2 * 1 * 8000) = 1000 Hz
+    ASSERT_EQ(probed.frequency, 1000U);
+    ASSERT_EQ(probed.duty_cycle, 30U);
+    ASSERT_EQ(probed.pol, PWM_POLARITY_NORMAL);
+
+    // Fast PWM using the OCRA register as the TOP value, unit B : OCRA drives the frequency, OCRB the duty cycle
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_B;
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 30U;
+    properties.pol = PWM_POLARITY_NORMAL;
+    (void) timer_16_bit_set_waveform_generation(0U, TIMER16BIT_WG_PWM_FAST_OCRA_MAX);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq), PWM_ERROR_OK);
+    // OCRA = 16MHz / (1 * 1kHz) - 1 = 15999 : f = 16MHz / (1 * 16000) = 1000 Hz
+    ASSERT_EQ(probed.frequency, 1000U);
+    ASSERT_EQ(probed.duty_cycle, 30U);
+    ASSERT_EQ(probed.pol, PWM_POLARITY_NORMAL);
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

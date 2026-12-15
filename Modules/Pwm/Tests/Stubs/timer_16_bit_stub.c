@@ -459,6 +459,16 @@ timer_error_t timer_16_bit_get_ocrb_register_value(uint8_t id, uint16_t * const 
     return next_error;
 }
 
+timer_error_t timer_16_bit_get_icr_register_value(uint8_t id, uint16_t * const icr)
+{
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    };
+    *icr = configuration.icr;
+    return next_error;
+}
+
 timer_error_t timer_16_bit_init(uint8_t id, timer_16_bit_config_t * const config)
 {
     if (!id_is_valid(id))

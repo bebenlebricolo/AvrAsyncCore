@@ -17,6 +17,7 @@ typedef struct
 
 static stubbed_ticks_t ticks_fifo = {0};
 static uint16_t next_duration = 0;
+static uint32_t tick_frequency = 1000U; /**< Gives the amount of ticks this stubbed timebase generates per second */
 
 /**
  * @brief Pops a single tick from the stubbed FIFO, looping back to the first value when the end of the FIFO is reached
@@ -66,9 +67,26 @@ timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32
     return TIMEBASE_ERROR_OK;
 }
 
+timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const uint16_t * const period, const timebase_frequency_t funit, uint32_t * const frequency)
+{
+    (void) id;
+    if (0 == *period)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
+    }
+    *frequency = (TIMEBASE_FREQUENCY_MILLI_HZ == funit) ? ((tick_frequency * 1000U) / *period)
+                                                        : (tick_frequency / *period);
+    return TIMEBASE_ERROR_OK;
+}
+
 void timebase_stub_set_next_duration(const uint16_t duration)
 {
     next_duration = duration;
+}
+
+void timebase_stub_set_tick_frequency(const uint32_t frequency)
+{
+    tick_frequency = frequency;
 }
 
 void timebase_stub_set_times(uint16_t const * const ticks, const uint8_t len)
@@ -91,5 +109,6 @@ void timebase_stub_reset(void)
     ticks_fifo.index = 0;
     ticks_fifo.length = 0;
     next_duration = 0;
+    tick_frequency = 1000U;
     timebase_stub_initialised = false;
 }

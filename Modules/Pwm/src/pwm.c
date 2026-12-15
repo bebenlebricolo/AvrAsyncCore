@@ -1215,6 +1215,103 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
 }
 
 /**
+ * @brief Probes the actual configuration of a single timer 8 bit instance, without writing into its registers
+ * @param index         : pwm instance index
+ * @param properties    : probed pwm properties, given back to the caller
+ * @param clock_freq    : current CPU frequency
+ * @return pwm_error_t  :
+ *      PWM_ERROR_OK          : operation succeeded
+ *      PWM_ERROR_CONFIG      : PWM configuration error, underlying timer is not configured as a valid PWM
+ *      PWM_ERROR_TIMER_ISSUE : encountered issues when reading underlying timer's registers
+ */
+static pwm_error_t probe_timer_8_bit_single(const uint8_t index, pwm_props_t * const properties, const uint32_t * clock_freq);
+
+/**
+ * @brief Probes the actual configuration of a single timer 8 bit asynchronous instance, without writing into its registers
+ * @param index         : pwm instance index
+ * @param properties    : probed pwm properties, given back to the caller
+ * @param clock_freq    : current CPU frequency
+ * @return pwm_error_t  :
+ *      PWM_ERROR_OK          : operation succeeded
+ *      PWM_ERROR_CONFIG      : PWM configuration error, underlying timer is not configured as a valid PWM
+ *      PWM_ERROR_TIMER_ISSUE : encountered issues when reading underlying timer's registers
+ */
+static pwm_error_t probe_timer_8_bit_async_single(const uint8_t index, pwm_props_t * const properties, const uint32_t * clock_freq);
+
+/**
+ * @brief Probes the actual configuration of a single timer 16 bit instance, without writing into its registers
+ * @param index         : pwm instance index
+ * @param properties    : probed pwm properties, given back to the caller
+ * @param clock_freq    : current CPU frequency
+ * @return pwm_error_t  :
+ *      PWM_ERROR_OK          : operation succeeded
+ *      PWM_ERROR_CONFIG      : PWM configuration error, underlying timer is not configured as a valid PWM
+ *      PWM_ERROR_TIMER_ISSUE : encountered issues when reading underlying timer's registers
+ */
+static pwm_error_t probe_timer_16_bit_single(const uint8_t index, pwm_props_t * const properties, const uint32_t * clock_freq);
+
+pwm_error_t pwm_probe_config(const uint8_t index, const pwm_type_t type, pwm_props_t * const properties, const uint32_t * clock_freq)
+{
+    pwm_error_t ret = PWM_ERROR_OK;
+    if (!index_valid(index, type))
+    {
+        return PWM_ERROR_INDEX_OUT_OF_RANGE;
+    }
+
+    if (PWM_TYPE_HARDWARE == type)
+    {
+        pwm_hard_static_config_t * timer_config = &pwm_config.hard[index];
+        switch(timer_config->arch)
+        {
+            case TIMER_ARCH_8_BIT:
+                ret = probe_timer_8_bit_single(index, properties, clock_freq);
+                break;
+
+            case TIMER_ARCH_8_BIT_ASYNC:
+                ret = probe_timer_8_bit_async_single(index, properties, clock_freq);
+                break;
+
+            case TIMER_ARCH_16_BIT:
+                ret = probe_timer_16_bit_single(index, properties, clock_freq);
+                break;
+
+            default:
+                ret = PWM_ERROR_CONFIG;
+                break;
+        }
+    }
+    // Software based PWM
+    else
+    {
+        // A null period means the software PWM has not been configured yet
+        if (0 == soft_config[index].period)
+        {
+            return PWM_ERROR_CONFIG;
+        }
+
+        pwm_soft_static_config_t * config = &pwm_config.soft[index];
+        uint32_t frequency = 0;
+        timebase_error_t timberr = timebase_compute_frequency_from_period(config->timebase_index,
+                                                                          &soft_config[index].period,
+                                                                          TIMEBASE_FREQUENCY_HZ,
+                                                                          &frequency);
+        if (TIMEBASE_ERROR_OK != timberr)
+        {
+            return PWM_ERROR_TIMEBASE_ISSUE;
+        }
+
+        properties->frequency = frequency;
+        // Duty cycle gives the amount of time the output pin spends at its starting state, which is the safe state
+        properties->duty_cycle = (uint8_t) (((uint32_t) soft_config[index].switch_tick * 100U) / soft_config[index].period);
+        // The period always starts at the safe state of the pin, which encodes the output polarity
+        properties->pol = (IO_STATE_HIGH == config->safe_state) ? PWM_POLARITY_NORMAL : PWM_POLARITY_INVERTED;
+    }
+
+    return ret;
+}
+
+
+/**
  * @brief Configures a single timer 8 bit instance to output complementary PWM signals, based on common parameters
  * @param config       : complementary pwm configuration (holds pwm properties and dead time)
  * @param clock_freq   : current CPU frequency
@@ -1572,6 +1669,631 @@ static pwm_error_t configure_timer_16_bit_complementary(pwm_hard_compl_config_t 
     if (TIMER_ERROR_OK != timerr)
     {
         return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    return ret;
+}
+
+
+static pwm_error_t probe_timer_8_bit_single(const uint8_t index, pwm_props_t * const properties, const uint32_t * clock_freq)
+{
+    pwm_error_t ret = PWM_ERROR_OK;
+    timer_error_t timerr = TIMER_ERROR_OK;
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[index];
+
+    timer_8_bit_prescaler_selection_t prescaler = TIMER8BIT_CLK_NO_CLOCK;
+    timer_8_bit_waveform_generation_t waveform = TIMER8BIT_WG_NORMAL;
+    timer_8_bit_compare_output_mode_t comp_mode = TIMER8BIT_CMOD_NORMAL;
+    uint8_t ocra_value = 0;
+    uint8_t ocrb_value = 0;
+
+    timerr = timer_8_bit_get_prescaler(timer_config->timer_index, &prescaler);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // A stopped timer cannot output any PWM, so probing it makes no sense
+    if (TIMER8BIT_CLK_NO_CLOCK == prescaler)
+    {
+        return PWM_ERROR_CONFIG;
+    }
+    const uint16_t prescaler_value = timer_8_bit_prescaler_to_value(prescaler);
+
+    timerr = timer_8_bit_get_waveform_generation(timer_config->timer_index, &waveform);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    switch(waveform)
+    {
+        // TOP value is set to 255
+        case TIMER8BIT_WG_PWM_FAST_FULL_RANGE:
+        case TIMER8BIT_WG_PWM_PHASE_CORRECT_FULL_RANGE:
+        {
+            // Probe the compare output mode and the OCR value of the targeted hardware unit
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                timerr = timer_8_bit_get_compare_match_A(timer_config->timer_index, &comp_mode);
+                timerr |= timer_8_bit_get_ocra_register_value(timer_config->timer_index, &ocra_value);
+            }
+            else
+            {
+                timerr = timer_8_bit_get_compare_match_B(timer_config->timer_index, &comp_mode);
+                timerr |= timer_8_bit_get_ocrb_register_value(timer_config->timer_index, &ocrb_value);
+            }
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+
+            // The compare output mode encodes the polarity of the generated PWM signal
+            switch(comp_mode)
+            {
+                case TIMER8BIT_CMOD_CLEAR_OCnX:
+                    properties->pol = PWM_POLARITY_NORMAL;
+                    break;
+
+                case TIMER8BIT_CMOD_SET_OCnX:
+                    properties->pol = PWM_POLARITY_INVERTED;
+                    break;
+
+                default:
+                    // Output pin is either toggled or disconnected : this is not a valid single PWM configuration
+                    return PWM_ERROR_CONFIG;
+            }
+
+            const uint8_t ocr_value = (PWM_HARD_TIMER_UNIT_A == timer_config->unit) ? ocra_value : ocrb_value;
+            if (TIMER8BIT_WG_PWM_FAST_FULL_RANGE == waveform)
+            {
+                // Fast PWM mode uses a single slope counter : f_OCnx = f_clk_I/O / (N * (TOP + 1))
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1U));
+                // Pin is set when the counter reaches BOTTOM and cleared on compare match, so it stays high for OCR + 1 ticks
+                properties->duty_cycle = (uint8_t) ((((uint16_t) ocr_value + 1U) * 100U) / (COUNTER_MAX_VALUE_8_BIT + 1U));
+            }
+            else
+            {
+                // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT);
+                properties->duty_cycle = (uint8_t) (((uint16_t) ocr_value * 100U) / COUNTER_MAX_VALUE_8_BIT);
+            }
+            break;
+        }
+
+        // TOP value is controlled by the OCRA register
+        case TIMER8BIT_WG_PWM_FAST_OCRA_MAX:
+        case TIMER8BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX:
+        {
+            timerr = timer_8_bit_get_ocra_register_value(timer_config->timer_index, &ocra_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                // The only glitch free configuration sets the A hardware unit as a toggle output pin
+                timerr = timer_8_bit_get_compare_match_A(timer_config->timer_index, &comp_mode);
+                if (TIMER_ERROR_OK != timerr)
+                {
+                    return PWM_ERROR_TIMER_ISSUE;
+                }
+                if (TIMER8BIT_CMOD_TOGGLE_OCnX != comp_mode)
+                {
+                    return PWM_ERROR_CONFIG;
+                }
+
+                if (TIMER8BIT_WG_PWM_FAST_OCRA_MAX == waveform)
+                {
+                    // Output pin toggles on every compare match, which halves the output frequency : f_OCnx = f_clk_I/O / (2 * N * (1 + TOP))
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint16_t) ocra_value + 1U) * 2U);
+                }
+                else
+                {
+                    // In Phase correct PWM mode, the toggling output pin needs two full periods to complete a single cycle
+                    // f_OCnx = f_clk_I/O / (2 * 2 * N * TOP)
+                    if (0U == ocra_value)
+                    {
+                        return PWM_ERROR_CONFIG;
+                    }
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 4U * ocra_value);
+                }
+                // Toggling output pin is always generating a 50% duty cycle PWM, and polarity does not make sense here
+                properties->duty_cycle = 50U;
+                properties->pol = PWM_POLARITY_NORMAL;
+            }
+            else
+            {
+                timerr = timer_8_bit_get_compare_match_B(timer_config->timer_index, &comp_mode);
+                timerr |= timer_8_bit_get_ocrb_register_value(timer_config->timer_index, &ocrb_value);
+                if (TIMER_ERROR_OK != timerr)
+                {
+                    return PWM_ERROR_TIMER_ISSUE;
+                }
+
+                // The compare output mode encodes the polarity of the generated PWM signal
+                switch(comp_mode)
+                {
+                    case TIMER8BIT_CMOD_CLEAR_OCnX:
+                        properties->pol = PWM_POLARITY_NORMAL;
+                        break;
+
+                    case TIMER8BIT_CMOD_SET_OCnX:
+                        properties->pol = PWM_POLARITY_INVERTED;
+                        break;
+
+                    default:
+                        // Output pin is either toggled or disconnected : this is not a valid single PWM configuration
+                        return PWM_ERROR_CONFIG;
+                }
+
+                if (TIMER8BIT_WG_PWM_FAST_OCRA_MAX == waveform)
+                {
+                    // OCRA value drives the output frequency : f_OCnx = f_clk_I/O / (N * (1 + TOP))
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint16_t) ocra_value + 1U));
+                    properties->duty_cycle = (uint8_t) ((((uint16_t) ocrb_value + 1U) * 100U) / ((uint16_t) ocra_value + 1U));
+                }
+                else
+                {
+                    if (0U == ocra_value)
+                    {
+                        return PWM_ERROR_CONFIG;
+                    }
+                    // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * ocra_value);
+                    properties->duty_cycle = (uint8_t) (((uint16_t) ocrb_value * 100U) / ocra_value);
+                }
+            }
+            break;
+        }
+
+        // Misconfigured Timer, could not proceed further
+        case TIMER8BIT_WG_CTC:
+        case TIMER8BIT_WG_NORMAL:
+        default:
+            return PWM_ERROR_CONFIG;
+    }
+
+    return ret;
+}
+
+static pwm_error_t probe_timer_8_bit_async_single(const uint8_t index, pwm_props_t * const properties, const uint32_t * clock_freq)
+{
+    pwm_error_t ret = PWM_ERROR_OK;
+    timer_error_t timerr = TIMER_ERROR_OK;
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[index];
+
+    timer_8_bit_async_prescaler_selection_t prescaler = TIMER8BIT_ASYNC_CLK_NO_CLOCK;
+    timer_8_bit_async_waveform_generation_t waveform = TIMER8BIT_ASYNC_WG_NORMAL;
+    timer_8_bit_async_compare_output_mode_t comp_mode = TIMER8BIT_ASYNC_CMOD_NORMAL;
+    uint8_t ocra_value = 0;
+    uint8_t ocrb_value = 0;
+
+    timerr = timer_8_bit_async_get_prescaler(timer_config->timer_index, &prescaler);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // A stopped timer cannot output any PWM, so probing it makes no sense
+    if (TIMER8BIT_ASYNC_CLK_NO_CLOCK == prescaler)
+    {
+        return PWM_ERROR_CONFIG;
+    }
+    const uint16_t prescaler_value = timer_8_bit_async_prescaler_to_value(prescaler);
+
+    timerr = timer_8_bit_async_get_waveform_generation(timer_config->timer_index, &waveform);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    switch(waveform)
+    {
+        // TOP value is set to 255
+        case TIMER8BIT_ASYNC_WG_PWM_FAST_FULL_RANGE:
+        case TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_FULL_RANGE:
+        {
+            // Probe the compare output mode and the OCR value of the targeted hardware unit
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                timerr = timer_8_bit_async_get_compare_match_A(timer_config->timer_index, &comp_mode);
+                timerr |= timer_8_bit_async_get_ocra_register_value(timer_config->timer_index, &ocra_value);
+            }
+            else
+            {
+                timerr = timer_8_bit_async_get_compare_match_B(timer_config->timer_index, &comp_mode);
+                timerr |= timer_8_bit_async_get_ocrb_register_value(timer_config->timer_index, &ocrb_value);
+            }
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+
+            // The compare output mode encodes the polarity of the generated PWM signal
+            switch(comp_mode)
+            {
+                case TIMER8BIT_ASYNC_CMOD_CLEAR_OCnX:
+                    properties->pol = PWM_POLARITY_NORMAL;
+                    break;
+
+                case TIMER8BIT_ASYNC_CMOD_SET_OCnX:
+                    properties->pol = PWM_POLARITY_INVERTED;
+                    break;
+
+                default:
+                    // Output pin is either toggled or disconnected : this is not a valid single PWM configuration
+                    return PWM_ERROR_CONFIG;
+            }
+
+            const uint8_t ocr_value = (PWM_HARD_TIMER_UNIT_A == timer_config->unit) ? ocra_value : ocrb_value;
+            if (TIMER8BIT_ASYNC_WG_PWM_FAST_FULL_RANGE == waveform)
+            {
+                // Fast PWM mode uses a single slope counter : f_OCnx = f_clk_I/O / (N * (TOP + 1))
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1U));
+                // Pin is set when the counter reaches BOTTOM and cleared on compare match, so it stays high for OCR + 1 ticks
+                properties->duty_cycle = (uint8_t) ((((uint16_t) ocr_value + 1U) * 100U) / (COUNTER_MAX_VALUE_8_BIT + 1U));
+            }
+            else
+            {
+                // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * COUNTER_MAX_VALUE_8_BIT);
+                properties->duty_cycle = (uint8_t) (((uint16_t) ocr_value * 100U) / COUNTER_MAX_VALUE_8_BIT);
+            }
+            break;
+        }
+
+        // TOP value is controlled by the OCRA register
+        case TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX:
+        case TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_OCRA_MAX:
+        {
+            timerr = timer_8_bit_async_get_ocra_register_value(timer_config->timer_index, &ocra_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                // The only glitch free configuration sets the A hardware unit as a toggle output pin
+                timerr = timer_8_bit_async_get_compare_match_A(timer_config->timer_index, &comp_mode);
+                if (TIMER_ERROR_OK != timerr)
+                {
+                    return PWM_ERROR_TIMER_ISSUE;
+                }
+                if (TIMER8BIT_ASYNC_CMOD_TOGGLE_OCnX != comp_mode)
+                {
+                    return PWM_ERROR_CONFIG;
+                }
+
+                if (TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX == waveform)
+                {
+                    // Output pin toggles on every compare match, which halves the output frequency : f_OCnx = f_clk_I/O / (2 * N * (1 + TOP))
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint16_t) ocra_value + 1U) * 2U);
+                }
+                else
+                {
+                    // In Phase correct PWM mode, the toggling output pin needs two full periods to complete a single cycle
+                    // f_OCnx = f_clk_I/O / (2 * 2 * N * TOP)
+                    if (0U == ocra_value)
+                    {
+                        return PWM_ERROR_CONFIG;
+                    }
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 4U * ocra_value);
+                }
+                // Toggling output pin is always generating a 50% duty cycle PWM, and polarity does not make sense here
+                properties->duty_cycle = 50U;
+                properties->pol = PWM_POLARITY_NORMAL;
+            }
+            else
+            {
+                timerr = timer_8_bit_async_get_compare_match_B(timer_config->timer_index, &comp_mode);
+                timerr |= timer_8_bit_async_get_ocrb_register_value(timer_config->timer_index, &ocrb_value);
+                if (TIMER_ERROR_OK != timerr)
+                {
+                    return PWM_ERROR_TIMER_ISSUE;
+                }
+
+                // The compare output mode encodes the polarity of the generated PWM signal
+                switch(comp_mode)
+                {
+                    case TIMER8BIT_ASYNC_CMOD_CLEAR_OCnX:
+                        properties->pol = PWM_POLARITY_NORMAL;
+                        break;
+
+                    case TIMER8BIT_ASYNC_CMOD_SET_OCnX:
+                        properties->pol = PWM_POLARITY_INVERTED;
+                        break;
+
+                    default:
+                        // Output pin is either toggled or disconnected : this is not a valid single PWM configuration
+                        return PWM_ERROR_CONFIG;
+                }
+
+                if (TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX == waveform)
+                {
+                    // OCRA value drives the output frequency : f_OCnx = f_clk_I/O / (N * (1 + TOP))
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint16_t) ocra_value + 1U));
+                    properties->duty_cycle = (uint8_t) ((((uint16_t) ocrb_value + 1U) * 100U) / ((uint16_t) ocra_value + 1U));
+                }
+                else
+                {
+                    if (0U == ocra_value)
+                    {
+                        return PWM_ERROR_CONFIG;
+                    }
+                    // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * ocra_value);
+                    properties->duty_cycle = (uint8_t) (((uint16_t) ocrb_value * 100U) / ocra_value);
+                }
+            }
+            break;
+        }
+
+        // Misconfigured Timer, could not proceed further
+        case TIMER8BIT_ASYNC_WG_CTC:
+        case TIMER8BIT_ASYNC_WG_NORMAL:
+        default:
+            return PWM_ERROR_CONFIG;
+    }
+
+    return ret;
+}
+
+static pwm_error_t probe_timer_16_bit_single(const uint8_t index, pwm_props_t * const properties, const uint32_t * clock_freq)
+{
+    pwm_error_t ret = PWM_ERROR_OK;
+    timer_error_t timerr = TIMER_ERROR_OK;
+    pwm_hard_static_config_t * timer_config = &pwm_config.hard[index];
+
+    timer_16_bit_prescaler_selection_t prescaler = TIMER16BIT_CLK_NO_CLOCK;
+    timer_16_bit_waveform_generation_t waveform = TIMER16BIT_WG_NORMAL;
+    timer_16_bit_compare_output_mode_t comp_mode = TIMER16BIT_CMOD_NORMAL;
+    uint16_t ocra_value = 0;
+    uint16_t ocrb_value = 0;
+
+    timerr = timer_16_bit_get_prescaler(timer_config->timer_index, &prescaler);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    // A stopped timer cannot output any PWM, so probing it makes no sense
+    if (TIMER16BIT_CLK_NO_CLOCK == prescaler)
+    {
+        return PWM_ERROR_CONFIG;
+    }
+    const uint16_t prescaler_value = timer_16_bit_prescaler_to_value(prescaler);
+
+    timerr = timer_16_bit_get_waveform_generation(timer_config->timer_index, &waveform);
+    if (TIMER_ERROR_OK != timerr)
+    {
+        return PWM_ERROR_TIMER_ISSUE;
+    }
+
+    switch(waveform)
+    {
+        // TOP value is set by the timer resolution, either 255, 511 or 1023
+        case TIMER16BIT_WG_PWM_FAST_8_bit_FULL_RANGE:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_8_bit_FULL_RANGE:
+        case TIMER16BIT_WG_PWM_FAST_9_bit_FULL_RANGE:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_9_bit_FULL_RANGE:
+        case TIMER16BIT_WG_PWM_FAST_10_bit_FULL_RANGE:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_10_bit_FULL_RANGE:
+        {
+            // Probe the compare output mode and the OCR value of the targeted hardware unit
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                timerr = timer_16_bit_get_compare_match_A(timer_config->timer_index, &comp_mode);
+                timerr |= timer_16_bit_get_ocra_register_value(timer_config->timer_index, &ocra_value);
+            }
+            else
+            {
+                timerr = timer_16_bit_get_compare_match_B(timer_config->timer_index, &comp_mode);
+                timerr |= timer_16_bit_get_ocrb_register_value(timer_config->timer_index, &ocrb_value);
+            }
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+
+            // The compare output mode encodes the polarity of the generated PWM signal
+            switch(comp_mode)
+            {
+                case TIMER16BIT_CMOD_CLEAR_OCnX:
+                    properties->pol = PWM_POLARITY_NORMAL;
+                    break;
+
+                case TIMER16BIT_CMOD_SET_OCnX:
+                    properties->pol = PWM_POLARITY_INVERTED;
+                    break;
+
+                default:
+                    // Output pin is either toggled or disconnected : this is not a valid single PWM configuration
+                    return PWM_ERROR_CONFIG;
+            }
+
+            // The timer resolution gives the TOP value of the counter for the reduced span waveform generation modes
+            const uint16_t top_value = timer_generic_resolution_to_top_value(derive_16_bit_timer_resolution_from_waveform_selection(waveform));
+            const uint16_t ocr_value = (PWM_HARD_TIMER_UNIT_A == timer_config->unit) ? ocra_value : ocrb_value;
+            const bool is_fast_mode = ((TIMER16BIT_WG_PWM_FAST_8_bit_FULL_RANGE == waveform) ||
+                                       (TIMER16BIT_WG_PWM_FAST_9_bit_FULL_RANGE == waveform) ||
+                                       (TIMER16BIT_WG_PWM_FAST_10_bit_FULL_RANGE == waveform));
+            if (true == is_fast_mode)
+            {
+                // Fast PWM mode uses a single slope counter : f_OCnx = f_clk_I/O / (N * (TOP + 1))
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) top_value + 1U));
+                // Pin is set when the counter reaches BOTTOM and cleared on compare match, so it stays high for OCR + 1 ticks
+                properties->duty_cycle = (uint8_t) ((((uint32_t) ocr_value + 1U) * 100U) / ((uint32_t) top_value + 1U));
+            }
+            else
+            {
+                // Phase correct PWM mode is based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * top_value);
+                properties->duty_cycle = (uint8_t) (((uint32_t) ocr_value * 100U) / top_value);
+            }
+            break;
+        }
+
+        // TOP value is governed by the ICR register
+        case TIMER16BIT_WG_PWM_FAST_ICR_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_ICR_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_ICR_MAX:
+        {
+            uint16_t top_value = 0;
+            timerr = timer_16_bit_get_icr_register_value(timer_config->timer_index, &top_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+
+            // Probe the compare output mode and the OCR value of the targeted hardware unit
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                timerr = timer_16_bit_get_compare_match_A(timer_config->timer_index, &comp_mode);
+                timerr |= timer_16_bit_get_ocra_register_value(timer_config->timer_index, &ocra_value);
+            }
+            else
+            {
+                timerr = timer_16_bit_get_compare_match_B(timer_config->timer_index, &comp_mode);
+                timerr |= timer_16_bit_get_ocrb_register_value(timer_config->timer_index, &ocrb_value);
+            }
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+
+            // The compare output mode encodes the polarity of the generated PWM signal
+            switch(comp_mode)
+            {
+                case TIMER16BIT_CMOD_CLEAR_OCnX:
+                    properties->pol = PWM_POLARITY_NORMAL;
+                    break;
+
+                case TIMER16BIT_CMOD_SET_OCnX:
+                    properties->pol = PWM_POLARITY_INVERTED;
+                    break;
+
+                default:
+                    // Output pin is either toggled or disconnected : this is not a valid single PWM configuration
+                    return PWM_ERROR_CONFIG;
+            }
+
+            const uint16_t ocr_value = (PWM_HARD_TIMER_UNIT_A == timer_config->unit) ? ocra_value : ocrb_value;
+            if (TIMER16BIT_WG_PWM_FAST_ICR_MAX == waveform)
+            {
+                // Fast PWM mode uses a single slope counter : f_OCnx = f_clk_I/O / (N * (1 + TOP))
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) top_value + 1U));
+                properties->duty_cycle = (uint8_t) ((((uint32_t) ocr_value + 1U) * 100U) / ((uint32_t) top_value + 1U));
+            }
+            else
+            {
+                // Phase correct and phase and frequency correct PWM modes are based on a dual slope operation
+                // f_OCnx = f_clk_I/O / (2 * N * TOP)
+                properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * top_value);
+                properties->duty_cycle = (uint8_t) (((uint32_t) ocr_value * 100U) / top_value);
+            }
+            break;
+        }
+
+        // TOP value is governed by the OCRA register
+        case TIMER16BIT_WG_PWM_FAST_OCRA_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX:
+        case TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_OCRA_MAX:
+        {
+            timerr = timer_16_bit_get_ocra_register_value(timer_config->timer_index, &ocra_value);
+            if (TIMER_ERROR_OK != timerr)
+            {
+                return PWM_ERROR_TIMER_ISSUE;
+            }
+
+            const bool is_fast_mode = (TIMER16BIT_WG_PWM_FAST_OCRA_MAX == waveform);
+
+            if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)
+            {
+                // The only glitch free configuration sets the A hardware unit as a toggle output pin
+                timerr = timer_16_bit_get_compare_match_A(timer_config->timer_index, &comp_mode);
+                if (TIMER_ERROR_OK != timerr)
+                {
+                    return PWM_ERROR_TIMER_ISSUE;
+                }
+                if (TIMER16BIT_CMOD_TOGGLE_OCnX != comp_mode)
+                {
+                    return PWM_ERROR_CONFIG;
+                }
+
+                if (true == is_fast_mode)
+                {
+                    // Output pin toggles on every compare match, which halves the output frequency : f_OCnA = f_clk_I/O / (2 * N * (1 + TOP))
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocra_value + 1U) * 2U);
+                }
+                else
+                {
+                    // In Phase correct PWM modes, the toggling output pin needs two full periods to complete a single cycle
+                    // f_OCnA = f_clk_I/O / (2 * 2 * N * TOP)
+                    if (0U == ocra_value)
+                    {
+                        return PWM_ERROR_CONFIG;
+                    }
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 4U * ocra_value);
+                }
+                // Toggling output pin is always generating a 50% duty cycle PWM, and polarity does not make sense here
+                properties->duty_cycle = 50U;
+                properties->pol = PWM_POLARITY_NORMAL;
+            }
+            else
+            {
+                timerr = timer_16_bit_get_compare_match_B(timer_config->timer_index, &comp_mode);
+                timerr |= timer_16_bit_get_ocrb_register_value(timer_config->timer_index, &ocrb_value);
+                if (TIMER_ERROR_OK != timerr)
+                {
+                    return PWM_ERROR_TIMER_ISSUE;
+                }
+
+                // The compare output mode encodes the polarity of the generated PWM signal
+                switch(comp_mode)
+                {
+                    case TIMER16BIT_CMOD_CLEAR_OCnX:
+                        properties->pol = PWM_POLARITY_NORMAL;
+                        break;
+
+                    case TIMER16BIT_CMOD_SET_OCnX:
+                        properties->pol = PWM_POLARITY_INVERTED;
+                        break;
+
+                    default:
+                        // Output pin is either toggled or disconnected : this is not a valid single PWM configuration
+                        return PWM_ERROR_CONFIG;
+                }
+
+                if (true == is_fast_mode)
+                {
+                    // OCRA value drives the output frequency : f_OCnB = f_clk_I/O / (N * (1 + TOP))
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocra_value + 1U));
+                    properties->duty_cycle = (uint8_t) ((((uint32_t) ocrb_value + 1U) * 100U) / ((uint32_t) ocra_value + 1U));
+                }
+                else
+                {
+                    if (0U == ocra_value)
+                    {
+                        return PWM_ERROR_CONFIG;
+                    }
+                    // Phase correct PWM mode is based on a dual slope operation : f_OCnB = f_clk_I/O / (2 * N * TOP)
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * ocra_value);
+                    properties->duty_cycle = (uint8_t) (((uint32_t) ocrb_value * 100U) / ocra_value);
+                }
+            }
+            break;
+        }
+
+        // Misconfigured Timer, could not proceed further
+        // The following modes are generally used to trigger interrupts and are not used as PWM modes
+        case TIMER16BIT_WG_NORMAL:
+        case TIMER16BIT_WG_CTC_ICR_MAX:
+        case TIMER16BIT_WG_CTC_OCRA_MAX:
+        default:
+            return PWM_ERROR_CONFIG;
     }
 
     return ret;
