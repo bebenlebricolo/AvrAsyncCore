@@ -2153,6 +2153,57 @@ TEST_F(PwmModule8BitAsyncTimerTestSuite, test_single_8_bit_async_ocr_overflow_us
     ASSERT_EQ(properties.frequency, 60606U);
 }
 
+TEST_F(PwmModuleTestSuite, test_start_all_and_stop_all)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+
+    (void) timer_8_bit_stub_set_initialised(true);
+    timebase_stub_initialised = true;
+
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    timebase_stub_set_next_duration(100U);
+    ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq), PWM_ERROR_OK);
+
+    // Starting all instances starts both software and hardware based PWMs
+    pwm_error_t error = pwm_start_all();
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_TRUE(timer_8_bit_stub_get_config()->started);
+
+    // Stopping all instances stops both software and hardware based PWMs
+    error = pwm_stop_all();
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_FALSE(timer_8_bit_stub_get_config()->started);
+
+    // Errors do not stop the whole process : a broken hardware configuration still lets the
+    // software based instances start, and the first encountered error is reported back
+    const timer_arch_t saved_arch = pwm_config.hard[0].arch;
+    pwm_config.hard[0].arch = (timer_arch_t) 0xFFU;
+    error = pwm_start_all();
+    ASSERT_EQ(PWM_ERROR_CONFIG, error);
+    ASSERT_FALSE(timer_8_bit_stub_get_config()->started);
+
+    // Software based instances are processed before hardware based ones, so the software pwm has been started
+    ASSERT_TRUE(io_stub_get_config()->write_count >= 1U);
+
+    pwm_config.hard[0].arch = saved_arch;
+    error = pwm_stop_all();
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_FALSE(timer_8_bit_stub_get_config()->started);
+
+    // Clean up stubbed timebase and io modules so that they don't interfere with other test suites
+    timebase_stub_reset();
+    io_stub_reset();
+}
+
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

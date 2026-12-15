@@ -318,6 +318,62 @@ pwm_error_t pwm_stop(const uint8_t index, const pwm_type_t type)
     return ret;
 }
 
+pwm_error_t pwm_start_all(void)
+{
+    pwm_error_t ret = PWM_ERROR_OK;
+
+    // Software based PWM instances are processed first, then hardware based ones.
+    // Errors do not stop the whole process : every single PWM instance is started no matter what,
+    // and the first encountered error is brought back to the caller for diagnosis purposes
+    for (uint8_t i = 0 ; i < PWM_MAX_SOFT_INSTANCES ; i++)
+    {
+        const pwm_error_t err = pwm_start(i, PWM_TYPE_SOFTWARE);
+        if ((PWM_ERROR_OK != err) && (PWM_ERROR_OK == ret))
+        {
+            ret = err;
+        }
+    }
+
+    for (uint8_t i = 0 ; i < PWM_MAX_HARD_INSTANCES ; i++)
+    {
+        const pwm_error_t err = pwm_start(i, PWM_TYPE_HARDWARE);
+        if ((PWM_ERROR_OK != err) && (PWM_ERROR_OK == ret))
+        {
+            ret = err;
+        }
+    }
+
+    return ret;
+}
+
+pwm_error_t pwm_stop_all(void)
+{
+    pwm_error_t ret = PWM_ERROR_OK;
+
+    // Software based PWM instances are processed first, then hardware based ones.
+    // Errors do not stop the whole process : every single PWM instance is stopped no matter what,
+    // and the first encountered error is brought back to the caller for diagnosis purposes
+    for (uint8_t i = 0 ; i < PWM_MAX_SOFT_INSTANCES ; i++)
+    {
+        const pwm_error_t err = pwm_stop(i, PWM_TYPE_SOFTWARE);
+        if ((PWM_ERROR_OK != err) && (PWM_ERROR_OK == ret))
+        {
+            ret = err;
+        }
+    }
+
+    for (uint8_t i = 0 ; i < PWM_MAX_HARD_INSTANCES ; i++)
+    {
+        const pwm_error_t err = pwm_stop(i, PWM_TYPE_HARDWARE);
+        if ((PWM_ERROR_OK != err) && (PWM_ERROR_OK == ret))
+        {
+            ret = err;
+        }
+    }
+
+    return ret;
+}
+
 pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_props_t * const properties, const uint32_t * clock_freq)
 {
     pwm_error_t ret = PWM_ERROR_OK;
