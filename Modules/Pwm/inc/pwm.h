@@ -41,7 +41,6 @@ typedef enum
     PWM_ERROR_TIMER_ISSUE,          /**< Timer drivers encountered some errors          */
     PWM_ERROR_TIMEBASE_ISSUE,       /**< Software timebase has encountered some errors  */
     PWM_ERROR_INDEX_OUT_OF_RANGE,   /**< Given pwm instance index is out of range       */
-    PWM_ERROR_NOT_IMPLEMENTED       /**< Specific function is not implemented (yet)     */
 } pwm_error_t;
 
 /**
@@ -98,7 +97,9 @@ typedef struct
 
 /**
  * @brief Packs the two kinds of PWM configurations (either software or hardware configs)
- */
+ * Note that both configurations are exposed as separate arrays, so software and hardware based
+ * PWM instances are addressed using their own index space.
+*/
 typedef struct
 {
     pwm_hard_static_config_t hard[PWM_MAX_HARD_INSTANCES];  /**< Encodes the hardware static configuration */
@@ -180,7 +181,7 @@ typedef struct
 {
     pwm_props_t properties;     /**< PWM intrinsic properties                                               */
     uint8_t timer_index;        /**< Timer index as registered in pwm config structure                      */
-    int8_t dead_time;           /**< Dead time generation feature, ranging from [ -100, (100 - duty_cycle) ]
+    int8_t dead_time;           /**< Dead time generation feature, ranging from [ -duty_cycle, (100 - duty_cycle) ]
                                      Note : dead time can be negative (we want some overlap).
                                      Dead time is used to generate complementary PWM that do not overlap
                                      It basically provides a time when none of the PWM is turned ON, which is
@@ -234,10 +235,12 @@ pwm_error_t pwm_start(const uint8_t index, const pwm_type_t type);
 
 /**
  * @brief Starts all registered PWMs in a row
+ * @note Every single PWM instance is processed, even if some of them fail to start.
+ * The first encountered error is then brought back to the caller for diagnosis purposes.
  * @return pwm_error_t:
  *      PWM_ERR_OK              : operation succeeded
  *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_TIMER_ISSUE   : operation did not succeed because of timer drivers errors
 */
 pwm_error_t pwm_start_all(void);
 
@@ -253,10 +256,12 @@ pwm_error_t pwm_stop(const uint8_t index, const pwm_type_t type);
 
 /**
  * @brief Stops all registered PWM instances in a row.
+ * @note Every single PWM instance is processed, even if some of them fail to stop.
+ * The first encountered error is then brought back to the caller for diagnosis purposes.
  * @return pwm_error_t:
  *      PWM_ERR_OK              : operation succeeded
  *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_TIMER_ISSUE   : operation did not succeed because of timer drivers errors
 */
 pwm_error_t pwm_stop_all(void);
 
@@ -294,10 +299,21 @@ pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_pr
  * Its functionality is already covered by the @see pwm_config_single function, which returns the actual current properties of a targeted PWM instance,
  * but this one is read-only and does not write into Timer's registers.
  *
- * @param[in]  index
- * @param[in]  type
- * @param[out] properties
- * @return pwm_error_t
+ * @note The reported duty cycle gives the amount of time the output signal spends at its starting state within a single period,
+ * whereas the reported polarity tells which state the period starts from (either the safe state for software based PWMs,
+ * or the state driven by the compare output mode for hardware based ones).
+ * Those probed properties can then be fed back to @see pwm_config_single to reproduce the very same configuration.
+ *
+ * @param[in]  index        : index of the targeted PWM instance within the configuration structure @see pwm_config
+ * @param[in]  type         : kind of PWM driver used (either software based or hardware based)
+ * @param[out] properties   : actual properties of the targeted PWM instance, as per currently configured in Timer's registers
+ * @param[in]  clock_freq   : current CPU frequency
+ * @return pwm_error_t:
+ *      PWM_ERROR_OK                   : operation succeeded
+ *      PWM_ERROR_INDEX_OUT_OF_RANGE   : given index is out of range
+ *      PWM_ERROR_CONFIG               : targeted instance is not configured as a valid PWM
+ *      PWM_ERROR_TIMER_ISSUE          : encountered issues when reading underlying timer's registers
+ *      PWM_ERROR_TIMEBASE_ISSUE       : encountered issues when interacting with the timebase module (software PWMs)
  */
 pwm_error_t pwm_probe_config(const uint8_t index, const pwm_type_t type, pwm_props_t * const properties, const uint32_t * clock_freq);
 

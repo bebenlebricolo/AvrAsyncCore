@@ -120,5 +120,34 @@ This is usually done by implementing the external symbol `pwm_config` in a `conf
 Both Hardware and Software PWMs configurations are mixed in this array, so one might need to retain the indices of each PWM instance in order to access them later on when using the PWM driver.
 
 ```C
+#include "config.h"
+#include "pwm.h"
 
+pwm_static_config_t pwm_config =
+{
+    .hard =
+    {
+        // Hardware based PWM configuration block
+        [MOTOR_1_HARD_PWM_IDX] =
+        {
+            .arch = TIMER_ARCH_16_BIT,
+            .unit = PWM_HARD_TIMER_UNIT_A,
+            .timer_index = MOTOR_1_TIMER_IDX
+        }
+    },
+    .soft =
+    {
+        // Software based PWM configuration block
+        [FAN_1_SOFT_PWM_IDX] =
+        {
+            .io_index = FAN_1_IO_IDX,
+            .timebase_index = FAN_1_TIMEBASE_IDX,
+            .safe_state = IO_STATE_LOW
+        }
+    }
+};
 ```
+
+Each hardware based PWM instance references a timer driver instance (selected by its architecture and index) along with the timer hardware unit (either A or B) which drives the output pin.
+Software based PWM instances rather reference an IO driver pin and a timebase instance, which provide the tick the driver uses to toggle the output pin.
+The `safe_state` property gives the state the output pin is driven to whenever the software PWM is stopped, reset, or not started yet.

@@ -24,17 +24,19 @@ static bool driver_init(void)
         config.handle.TIMSK = TIMSK0;
         config.timing_config.prescaler = TIMER8BIT_CLK_PRESCALER_1;
         config.timing_config.waveform_mode = TIMER8BIT_WG_PWM_FAST_FULL_RANGE;
-        config.timing_config.comp_match_a = TIMER8BIT_CMOD_NORMAL;
-        config.timing_config.comp_match_a = TIMER8BIT_CMOD_NORMAL;
-        // TODO : properly setup the config object before initialising the timer itself
+        // Unit A generates the PWM output, so its compare output mode shall drive the output pin
+        config.timing_config.comp_match_a = TIMER8BIT_CMOD_CLEAR_OCnX;
+        // Unit B is left unused, so its output pin stays disconnected
+        config.timing_config.comp_match_b = TIMER8BIT_CMOD_NORMAL;
         err = timer_8_bit_init(MOTOR_1_TIMER_IDX, &config);
         ret &= TIMER_ERROR_OK == err;
     }
     {
         pwm_error_t err = pwm_init();
-        ret &= PWM_ERR_OK == err;
+        ret &= PWM_ERROR_OK == err;
     }
 
+    return ret;
 }
 
 int main(void)
