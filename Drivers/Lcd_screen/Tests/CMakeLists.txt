@@ -13,7 +13,6 @@ target_include_directories(HD44780_lcd_driver PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../inc
     ${CMAKE_CURRENT_SOURCE_DIR}/Stub
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${AVR_INCLUDES}
 )
 
 target_compile_definitions(HD44780_lcd_driver PRIVATE
