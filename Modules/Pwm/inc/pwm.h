@@ -281,6 +281,9 @@ pwm_error_t pwm_stop_all(void);
  *
  * @note This function might not, under some circumstances, achieve the desired output frequency or desired duty cycle, because of underlying hardware timers limitations.
  * The properties parameters is used as an output and will reflect the 'real' achieved PWM characteristics, as per configured in Timer's hardware registers.
+ * @warning Reconfiguring a running PWM is not glitch free : timer's registers are not double buffered as a whole, so the currently
+ * running period might be truncated or stretched. It is recommended to stop the targeted PWM before reconfiguring it, then start it over.
+ * Only the duty cycle can be updated on the fly using @see pwm_hard_update_duty, which is glitch free on 16 bit timers.
  * @param[in]       index        : pwm instance index as per given in config.c file
  * @param[in]       type         : kind of PWM driver used (either software based or hardware based)
  * @param[in]       clock_freq   : current CPU frequency (note that if CPU frequency changes, output PWM will be off as well)
