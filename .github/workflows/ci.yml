@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # Build and run the host-side unit test suite (x86_64, GoogleTest + register stubs)
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup environment (host compiler, GoogleTest, AVR libc headers)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libgtest-dev gcc-avr avr-libc
+
+      - name: Configure host tests
+        run: cmake -S Tests -B Tests/build -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build host tests
+        run: cmake --build Tests/build --parallel
+
+      - name: Run unit tests
+        run: cd Tests && ./run_all_tests.sh
+
+      - name: Export unit test results (GoogleTest JUnit XML)
+        run: |
+          mkdir -p Tests/build/test-results
+          find Tests/build/bin -type f -executable | while read -r f; do
+            name=$(basename "$f")
+            "$f" --gtest_output="xml:Tests/build/test-results/${name}.xml" > /dev/null || true
+          done
+
+      - name: Write test results to workflow summary
+        run: |
+          {
+            echo "## Unit test results"
+            echo ""
+            echo "| Test binary | Tests | Failures | Disabled |"
+            echo "|---|---|---|---|"
+            for xml in Tests/build/test-results/*.xml; do
+              name=$(basename "$xml" .xml)
+              header=$(grep -o '<testsuites[^>]*' "$xml" | head -1)
+              t=$(echo "$header" | grep -o ' tests="[0-9]*"' | grep -o '[0-9]*')
+              f=$(echo "$header" | grep -o ' failures="[0-9]*"' | grep -o '[0-9]*')
+              d=$(echo "$header" | grep -o ' disabled="[0-9]*"' | grep -o '[0-9]*')
+              echo "| $name | ${t:-?} | ${f:-?} | ${d:-?} |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Archive unit test results
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-results
+          path: Tests/build/test-results/
+          retention-days: 30
+
+  # Cross-compile all firmware targets for AVR with avr-gcc (build only, no execution)
+  avr-cross-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup environment (AVR GCC toolchain)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake gcc-avr avr-libc
+
+      - name: Configure firmware (AVR cross-compilation)
+        env:
+          AVR_FIND_ROOT_PATH: /usr/avr
+        run: cmake -B build -DCMAKE_BUILD_TYPE=MinSizeRel
+
+      - name: Build firmware
+        run: cmake --build build --parallel
+
+      - name: Firmware size report
+        run: cmake --build build --target size || true
