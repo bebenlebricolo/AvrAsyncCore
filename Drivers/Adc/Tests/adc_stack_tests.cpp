@@ -4,11 +4,11 @@
 @<FreeMyCode>
 FreeMyCode version : 1.0 RC alpha
     Author : bebenlebricolo
-    License : 
+    License :
         name : GPLv3
         url : https://www.gnu.org/licenses/quick-guide-gplv3.html
     Date : 12/02/2021
-    Project : LabBenchPowerSupply
+    Project : AvrAsyncCore
     Description : The Lab Bench Power Supply provides a simple design based around an Arduino Nano board to convert AC main voltage into
  smaller ones, ranging from 0V to 16V, with voltage and current regulations
 <FreeMyCode>@
@@ -31,7 +31,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include "gtest/gtest.h"
 #include "adc_stack.h"
 
-static adc_mux_t mux_lookup_table[ADC_MUX_COUNT] = 
+static adc_mux_t mux_lookup_table[ADC_MUX_COUNT] =
 {
     ADC_MUX_ADC0,
     ADC_MUX_ADC1,
@@ -65,7 +65,7 @@ TEST(adc_stack_tests, remove_channels_from_the_end_until_empty)
     volatile adc_stack_t registered_channels;
     const auto clear_result = adc_stack_reset(&registered_channels);
     ASSERT_EQ(clear_result, ADC_STACK_ERROR_OK);
-    // First fill in registered_channels 
+    // First fill in registered_channels
     for (uint8_t i = 0 ; i < ADC_MUX_COUNT ; i++)
     {
         adc_stack_register_channel(&registered_channels, mux_lookup_table[i]);
@@ -88,7 +88,7 @@ TEST(adc_stack_tests, remove_channels_in_the_middle)
     volatile adc_stack_t registered_channels;
     const auto clear_result = adc_stack_reset(&registered_channels);
     ASSERT_EQ(clear_result, ADC_STACK_ERROR_OK);
-    // First fill in registered_channels 
+    // First fill in registered_channels
     for (uint8_t i = 0 ; i < ADC_MUX_COUNT ; i++)
     {
         adc_stack_register_channel(&registered_channels, mux_lookup_table[i]);
@@ -141,7 +141,7 @@ TEST(adc_stack_tests, get_next)
     const auto empty_next_result = adc_stack_get_next(&registered_channels, &pair);
     ASSERT_EQ(empty_next_result, ADC_STACK_ERROR_EMPTY);
 
-    // First fill in registered_channels 
+    // First fill in registered_channels
     for (uint8_t i = 0 ; i < max_registered_values ; i++)
     {
         adc_stack_register_channel(&registered_channels, mux_lookup_table[i]);
@@ -155,7 +155,7 @@ TEST(adc_stack_tests, get_next)
         {
             EXPECT_EQ(pair, &registered_channels.channels_pair[ (i % max_registered_values) + 1]);
         }
-        else 
+        else
         {
             EXPECT_EQ(pair, &registered_channels.channels_pair[0]);
         }
@@ -173,7 +173,7 @@ TEST(adc_stack_tests, get_current)
     const auto empty_next_result = adc_stack_get_next(&registered_channels, &next_pair);
     ASSERT_EQ(empty_next_result, ADC_STACK_ERROR_EMPTY);
 
-    // First fill in registered_channels 
+    // First fill in registered_channels
     for (uint8_t i = 0 ; i < max_registered_values ; i++)
     {
         adc_stack_register_channel(&registered_channels, mux_lookup_table[i]);

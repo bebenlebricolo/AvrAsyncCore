@@ -8,7 +8,7 @@ FreeMyCode version : 1.0 RC alpha
         name : GPLv3
         url : https://www.gnu.org/licenses/quick-guide-gplv3.html
     Date : 12/02/2021
-    Project : LabBenchPowerSupply
+    Project : AvrAsyncCore
     Description : The Lab Bench Power Supply provides a simple design based around an Arduino Nano board to convert AC main voltage into
  smaller ones, ranging from 0V to 16V, with voltage and current regulations
 <FreeMyCode>@
