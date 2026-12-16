@@ -33,8 +33,9 @@ and squeezing real performance out of humble hardware — you're in the right pl
 ## What it is
 
 AvrAsyncCore is a layered, **non-blocking** Hardware Abstraction Layer and a
-cooperative "async core" for AVR microcontrollers (primary target: the
-ATmega328P, i.e. the Arduino UNO / Nano, at 16 MHz). Instead of an RTOS (often too
+cooperative "async core" for AVR microcontrollers (primary targets: the
+ATmega328P / 328PB, i.e. the Arduino UNO / Nano, at 16 MHz, and the ATtiny88).
+Instead of an RTOS (often too
 heavy and too much overhead for tiny parts) or the Arduino stack (easy, but
 leaving most performance and determinism on the table), it occupies the middle
 ground:
@@ -77,13 +78,13 @@ other way around.
 Drivers don't hard-code register addresses; they receive them through a handle:
 
 ```c
-config.handle.TWCR = &TWCR;
-config.handle.TWBR = &TWBR;
+config.handle._TWCR = &TWCR0;   /* ATmega328PB names TWI0 registers with a 0 suffix */
+config.handle._TWBR = &TWBR0;
 /* ... */
 ```
 
-This is what enables both **multiple peripheral instances** (e.g. several TWI
-units on an ATmega328PB driven by a single driver) **and** host-side testing
+This is what enables both **multiple peripheral instances** (e.g. the two TWI
+units and two USARTs on an ATmega328PB driven by a single driver) **and** host-side testing
 (inject pointers to fake registers).
 
 ### Consistent, defensive API
@@ -103,13 +104,13 @@ host.
 The codebase is organised in clear layers:
 
 ```
-Drivers/    Hardware-facing peripheral drivers (touch registers directly)
-Modules/    Higher-level features built on top of drivers (no direct HW access)
-Sensors/    Sensor logic built on drivers/modules
-Utils/      Small shared helpers (e.g. memutils)
-App/        Reference application wiring it all together
-Tests/      Host-side GoogleTest build aggregating every component's tests
-Toolchain/  AVR8 GCC CMake toolchain file
+Drivers/     Hardware-facing peripheral drivers (touch registers directly)
+Modules/     Higher-level features built on top of drivers (no direct HW access)
+Utils/       Small shared helpers (e.g. memutils)
+ExampleApp/  Reference application wiring it all together
+Tests/       Host-side GoogleTest build aggregating every component's tests
+Toolchain/   AVR8 GCC CMake toolchain file
+Docs/        Research notes, methods, post-mortems (not code documentation)
 ```
 
 The distinction is principled: **drivers** speak to hardware; **modules**
@@ -122,11 +123,11 @@ on a hardware timer).
 |----------|------|--------|
 | ADC | Driver | Implemented + tested |
 | I2C / TWI (master & slave, async) | Driver | Implemented + tested (with bus simulator) |
+| UART / USART (USART0 & USART1, async TX + RX ring buffer, polling or interrupt) | Driver | Implemented + tested (#10) |
 | IO (GPIO) | Driver | Implemented + tested |
 | HD44780 LCD | Driver | Implemented + tested |
 | Timer 8-bit / 16-bit / 8-bit async / generic | Driver | Implemented + tested |
 | Timebase | Module | Implemented + tested |
-| Thermistor | Sensor | Implemented + tested |
 | PWM (software + hardware, complementary outputs & dead time) | Module | Implemented + tested (PR #6) |
 
 ## Origins: LabBenchPowerSupply
@@ -135,9 +136,7 @@ AvrAsyncCore grew out of the **LabBenchPowerSupply** idea: a bench power supply
 built around an Arduino Nano, converting mains-derived voltage down to a
 regulated 0-16 V with voltage and current control. That project has not (yet)
 seen the light of day: the child outgrew the parent, and AvrAsyncCore became
-the project in its own right. One historical trace remains, the firmware CMake
-project is still named `LabBenchPowerSupply_Firmware`, a leftover that will be
-renamed someday.
+the project in its own right.
 
 ## Getting started
 
@@ -150,8 +149,9 @@ renamed someday.
 
 ### Build the firmware (cross-compiled for AVR)
 
-The root build is configured for the ATmega328P at 16 MHz and selects the AVR
-toolchain automatically.
+The root build is configured for the ATmega328PB at 16 MHz and selects the AVR
+toolchain automatically (the same drivers compile unchanged for the ATmega328P
+and the ATtiny88 — see the multi-MCU rules in [AGENTS.md](AGENTS.md)).
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=MinSizeRel
@@ -184,13 +184,18 @@ that's the point.
 
 ## Roadmap
 
-- Drivers for the remaining ATmega328PB peripherals: UART (#10), EEPROM (#12),
+- Drivers for the remaining ATmega328PB peripherals: EEPROM (#12),
   Watchdog, SPI, sleep modes & power management, external interrupts, clock
   system (CCP), analog comparator, capacitive touch (PTC), output compare
-  modulator (OCM), and the Timer3/Timer4 instances.
-- Continuous Integration: build pipelines and test runs on every push (#3),
-  Doxygen documentation published automatically (#4), and code coverage for all
-  targets (#5).
+  modulator (OCM), and the Timer3/Timer4 instances. (UART is done: #10.)
+- CI/CD: build pipelines and test runs on every push are in place (#3);
+  still open: Doxygen documentation published automatically (#4) and code
+  coverage for all targets (#5).
+- An `Examples/` folder and a `Readme.md` in each driver/module, explaining
+  what it does and how to use it (#14) — including a minimal UART echo example.
+- Keep the HAL portable across AVR8 MCUs (ATmega328P/328PB, ATtiny88, …):
+  instance counts as config macros, handle-based register access, compile-time
+  profiles to strip unused code on small parts (rules in [AGENTS.md](AGENTS.md)).
 - Formalise the cooperative **"core"** into a proper, reusable scheduler so the
   name fully earns itself.
 - Explore portability of the architecture beyond AVR (the testable, async,
