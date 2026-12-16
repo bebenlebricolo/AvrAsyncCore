@@ -82,6 +82,7 @@ typedef struct
     uart_tx_complete_callback_t tx_complete_callback; /**< Application callback fired when a transmission completes  */
 #ifdef UART_IMPLEM_RX
     uart_rx_ring_buffer_t rx_buffer;    /**< Receive ring buffer                                           */
+    volatile bool rx_overflow;          /**< Set when a received byte was dropped because the ring was full */
 #endif
 #ifdef UART_IMPLEM_TX
     uart_tx_ring_buffer_t tx_buffer;    /**< Transmit ring buffer                                          */

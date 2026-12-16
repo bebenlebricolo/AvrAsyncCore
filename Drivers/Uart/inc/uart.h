@@ -176,7 +176,9 @@ typedef struct
     uart_parity_t parity;       /**< Parity mode                                                               */
     uart_stop_bits_t stop_bits; /**< Number of stop bits                                                       */
     bool double_speed;          /**< Sets U2Xn : doubles the baud rate for a given UBRR (async mode only)      */
-    bool interrupt_enabled;     /**< Use the interrupt-based workflow (RX/UDRE ISR) or polling via uart_process() */
+    bool interrupt_enabled;     /**< Use the interrupt-based workflow (RX ISR always, UDRE ISR while transmitting)
+                                     or polling via uart_process(). UDRIE is managed dynamically by the driver
+                                     and only enabled while a transmission is ongoing */
     uart_handle_t handle;       /**< Handle which will be used to effectively interact with peripheral         */
 } uart_config_t;
 
@@ -440,8 +442,8 @@ uart_error_t uart_set_tx_complete_callback(const uint8_t id, uart_tx_complete_ca
 
 /**
  * @brief advances the selected instance state machine by one step. To be called regularly in the main loop
- * when the polling workflow is used (interrupt_enabled = false). Drains the internal TX buffer into UDRn
- * whenever UDRE is set and/or pulls received bytes from UDRn into the RX ring buffer whenever RXC is set.
+ * when the polling workflow is used (interrupt_enabled = false). Pushes at most one pending TX byte into
+ * UDRn when UDRE is set and/or pulls one received byte from UDRn into the RX ring buffer when RXC is set.
  * In interrupt-based workflow this function is a no-op (ISR handlers do the job) but stays safe to call.
  * @param[in]   id  : selected UART driver instance
  * @return uart_error_t :
