@@ -251,3 +251,11 @@ sources and its own tests.
 - Keep functions non-blocking; if an ISR is added, it must call a short internal
   handler, never long logic.
 - After any change, build the host tests and run `Tests/run_all_tests.sh`.
+
+## Git commit strategy
+
+- When committing, always use **`git commit -s`** to add a `Signed-off-by:` trailer
+  (Developer Certificate of Origin).
+- Keep commit messages short and imperative ("Add pwm_hard_update_duty api", not
+  "Added..."); one logical change per commit.
+- Do not commit build artifacts (`build/` directories are not source).
