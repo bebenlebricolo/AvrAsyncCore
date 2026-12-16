@@ -127,16 +127,17 @@ on a hardware timer).
 | Timer 8-bit / 16-bit / 8-bit async / generic | Driver | Implemented + tested |
 | Timebase | Module | Implemented + tested |
 | Thermistor | Sensor | Implemented + tested |
-| PWM (software + hardware) | Module | **In progress** — see the `pwm_driver` branch / PR #6 |
+| PWM (software + hardware, complementary outputs & dead time) | Module | Implemented + tested (PR #6) |
 
-## The flagship: LabBenchPowerSupply
+## Origins: LabBenchPowerSupply
 
-AvrAsyncCore grew out of the **LabBenchPowerSupply** project — a bench power
-supply built around an Arduino Nano, converting mains-derived voltage down to a
-regulated 0–16 V with voltage and current control. It is the intended embodiment
-of this project's philosophy: a real, useful piece of power electronics driven
-by a humble 8-bit part pushed to its potential. (The firmware CMake project is
-still named `LabBenchPowerSupply_Firmware` for this reason.)
+AvrAsyncCore grew out of the **LabBenchPowerSupply** idea: a bench power supply
+built around an Arduino Nano, converting mains-derived voltage down to a
+regulated 0-16 V with voltage and current control. That project has not (yet)
+seen the light of day: the child outgrew the parent, and AvrAsyncCore became
+the project in its own right. One historical trace remains, the firmware CMake
+project is still named `LabBenchPowerSupply_Firmware`, a leftover that will be
+renamed someday.
 
 ## Getting started
 
@@ -183,16 +184,17 @@ that's the point.
 
 ## Roadmap
 
-- Finish the **PWM module** (software-generated PWM with user callbacks, and
-  hardware PWM exploiting the timers' full waveform-generation capability,
-  including complementary outputs with dead-time generation). Work in progress on
-  the `pwm_driver` branch.
+- Drivers for the remaining ATmega328PB peripherals: UART (#10), EEPROM (#12),
+  Watchdog, SPI, sleep modes & power management, external interrupts, clock
+  system (CCP), analog comparator, capacitive touch (PTC), output compare
+  modulator (OCM), and the Timer3/Timer4 instances.
+- Continuous Integration: build pipelines and test runs on every push (#3),
+  Doxygen documentation published automatically (#4), and code coverage for all
+  targets (#5).
 - Formalise the cooperative **"core"** into a proper, reusable scheduler so the
   name fully earns itself.
-- Continuous Integration to build and run the full test suite on every push.
 - Explore portability of the architecture beyond AVR (the testable, async,
   dependency-injected design is largely silicon-agnostic).
-
 ## Status & philosophy of "done"
 
 This is a long-running, lovingly built personal project, intentionally
