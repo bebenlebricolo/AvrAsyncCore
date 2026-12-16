@@ -68,6 +68,11 @@ add_subdirectory( ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/I2c/Tests
     ${CMAKE_CURRENT_BINARY_DIR}/Tests/Drivers/I2c
 )
 
+# UART driver
+add_subdirectory( ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/Uart/Tests
+    ${CMAKE_CURRENT_BINARY_DIR}/Tests/Drivers/Uart
+)
+
 # LCD Screen HD44780 driver
 add_subdirectory( ${CMAKE_CURRENT_SOURCE_DIR}/../Drivers/Lcd_screen/Tests
     ${CMAKE_CURRENT_BINARY_DIR}/Tests/Drivers/Lcd_screen
