@@ -13,6 +13,12 @@
 #define I2C_DRIVER_NUMBER        (0U)
 #define I2C_SLAVE_ADDRESS        (0x28)
 
+/* The driver exposes the handler, the application wires the interrupt vector */
+ISR(TWI_vect)
+{
+    i2c_twi_isr_handler();
+}
+
 /**
  * @brief Simple enum that wraps driver errors
 */

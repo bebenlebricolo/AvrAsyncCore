@@ -641,6 +641,20 @@ i2c_error_t i2c_read(const uint8_t id, const uint8_t target_address, uint8_t * c
 */
 bool i2c_is_master_buffer_locked(const uint8_t id);
 
+/**
+ * @brief TWI interrupt handler, to be called from the application's ISR(TWI_vect) when the
+ * interrupt-based workflow is used (interrupt_enabled = true).
+ * Per project convention the driver does not define the ISR vector itself : the application
+ * wires it, which keeps the driver portable across AVR8 MCUs whose vector names differ.
+ * Never blocks : advances the internal state machine by one step.
+ * Usage :
+ *   ISR(TWI_vect)
+ *   {
+ *       i2c_twi_isr_handler();
+ *   }
+*/
+void i2c_twi_isr_handler(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1543,8 +1543,10 @@ bool i2c_is_master_buffer_locked(const uint8_t id)
     return master_buffer[id].i2c_buffer.locked;
 }
 
-ISR(TWI_vect)
+void i2c_twi_isr_handler(void)
 {
+    /* The ISR vector itself is wired by the application (see i2c.h), keeping the driver
+       portable across MCUs ; this handler only advances the internal state machine */
     process_helper();
 }
 
