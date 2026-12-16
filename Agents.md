@@ -6,6 +6,23 @@ AvrAsyncCore is an **asynchronous, cooperative HAL for 8-bit AVR microcontroller
 Primary targets: **ATmega328P / 328PB** (Arduino UNO/Nano, 16 MHz) and **ATtiny88**
 (less powerful: every byte and every cycle counts even more).
 
+The HAL is meant to stay valid for a **wide variety of AVR8-based microcontrollers**, not just
+the primary targets. Consequences at design time:
+
+- Peripheral **instance counts are compile-time config macros** (`UART_DEVICES_COUNT`,
+  `I2C_DEVICES_COUNT`, ...) so single-instance chips (e.g. ATtiny88 has one USART, no USART1)
+  are supported by configuration, not by code changes.
+- Driver code **never references MCU-specific register symbols** directly: it goes through
+  handle pointers wired once by the application (`config.c`), so the same driver compiles for
+  any AVR8 core through `-mmcu`.
+- **Preprocessor directives select whole code sections** (`UART_IMPLEM_FULL_DRIVER/TX/RX`,
+  `I2C_IMPLEM_*`, ...): public APIs must be designed flexible enough to run on small vs
+  powerful chips, and compile-time profiles strip what a given target does not need.
+- MCU identification must rely on the **compiler-provided `__AVR_<MCU>__` macro** (defined by
+  avr-gcc from `-mmcu`). Never force a `__AVR_*__` macro manually in CMake: hardcoding e.g.
+  `__AVR_ATmega328P__` while targeting `atmega328pb` makes the wrong macro true on 328PB
+  builds (see `Docs/post-mortem/avr-libc-headers-shadowing-host-builds.md`).
+
 Guiding principles:
 
 - **Bare-metal, no OS.** This is a HAL designed to run **without any operating
@@ -175,6 +192,14 @@ Practical rules:
 - Each component has a `Tests/` directory compiled on the host with `UNIT_TESTING`
   defined, using register stubs (`*_registers_stub.c`) and, where relevant, a full
   simulator (e.g. the virtual I2C bus with fake devices).
+- **Never add the AVR sysroot (`AVR_INCLUDES`, e.g. `/usr/avr/include`) to a host test
+  target.** For `#include <stdint.h>`, `-I` dirs are searched before the system ones, so
+  avr-libc's `stdint.h` would shadow the host one — and avr-libc defines `uint32_t` as
+  `unsigned long` (8 bytes on x86-64), silently breaking the C/C++ ABI of every shared
+  struct. Under `UNIT_TESTING` a driver must not include `<avr/*>` headers at all: register
+  stub headers provide the bit definitions instead (see the `adc_reg.h` / `uart_reg.h`
+  `#ifdef UNIT_TESTING` pattern). Full story in
+  `Docs/post-mortem/avr-libc-headers-shadowing-host-builds.md`.
 - **Stubs may be modified, within two rules.**
   1. A stub that represents a hardware component (e.g. an SPI peripheral) must encode
      a **realistic hardware behavior**, as described in the datasheet. If a test

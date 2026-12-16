@@ -14,6 +14,7 @@ Docs/
 ├── research/       # research notes, datasheet excerpts analysis, experiments
 ├── design/         # architecture decisions, diagrams, drawings, schematics
 ├── methods/        # development methods, test benches, measurement setups
+├── post-mortem/    # incident reports: symptom, root cause, fix, lessons learned
 └── media/          # oscilloscope captures, datalogger reports, photos, plots
 ```
 
