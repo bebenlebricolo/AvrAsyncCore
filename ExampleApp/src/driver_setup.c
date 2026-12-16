@@ -211,12 +211,24 @@ driver_setup_error_t driver_init_i2c(void)
     config.prescaler = I2C_PRESCALER_4;
     config.slave.address = (0x32);
     config.slave.enable = false;
+    /* On ATmega328PB avr-libc names the TWI0 registers with a 0 suffix (TWCR0, TWAMR0, ...)
+       while ATmega328P/ATtiny88 use the bare names (TWCR, TWAMR, ...). Select with the
+       compiler-provided __AVR_ATmega328PB__ macro (defined from -mmcu). */
+#if defined(__AVR_ATmega328PB__)
+    config.handle._TWAMR = &TWAMR0;
+    config.handle._TWAR  = &TWAR0;
+    config.handle._TWBR  = &TWBR0;
+    config.handle._TWCR  = &TWCR0;
+    config.handle._TWDR  = &TWDR0;
+    config.handle._TWSR  = &TWSR0;
+#else
     config.handle._TWAMR = &TWAMR;
-    config.handle._TWAR = &TWAR;
-    config.handle._TWBR = &TWBR;
-    config.handle._TWCR = &TWCR;
-    config.handle._TWDR = &TWDR;
-    config.handle._TWSR = &TWSR;
+    config.handle._TWAR  = &TWAR;
+    config.handle._TWBR  = &TWBR;
+    config.handle._TWCR  = &TWCR;
+    config.handle._TWDR  = &TWDR;
+    config.handle._TWSR  = &TWSR;
+#endif
 
     err = i2c_init(0U, &config);
     if (I2C_ERROR_OK != err)

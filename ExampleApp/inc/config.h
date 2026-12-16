@@ -45,6 +45,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #define I2C_IMPLEM_MASTER_TX
 //#define I2C_IMPLEM_FULL_DRIVER
 
+// Implement the whole UART driver (tx + rx)
+#define UART_IMPLEM_FULL_DRIVER
+
 #define IO_MAX_PINS 6U
 
 #endif /* CONFIG_HEADER */
