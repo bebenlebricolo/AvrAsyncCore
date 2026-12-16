@@ -35,6 +35,8 @@ Utils/       Small shared helpers (memutils)
 ExampleApp/  Reference application wiring drivers + modules together (config, setup, main)
 Tests/       Host-side GoogleTest suite aggregating every component's tests
 Toolchain/   AVR8 GCC CMake toolchain file
+Docs/        Project-level docs that are not code documentation: research notes,
+             methods, designs, diagrams, schematics, measurements (see Docs/Readme.md)
 ```
 
 Each driver/module also has its own `Tests/` (register stubs, I2C bus simulator) and
