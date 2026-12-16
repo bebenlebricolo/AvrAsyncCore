@@ -18,6 +18,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake libgtest-dev gcc-avr avr-libc
+          # On ubuntu runners avr-libc headers live in /usr/lib/avr/include,
+          # while Tests/CMakeLists.txt expects /usr/avr/include
+          sudo mkdir -p /usr/avr
+          sudo ln -s /usr/lib/avr/include /usr/avr/include
 
       - name: Configure host tests
         run: cmake -S Tests -B Tests/build -DCMAKE_BUILD_TYPE=Debug
@@ -73,8 +77,7 @@ jobs:
           sudo apt-get install -y build-essential cmake gcc-avr avr-libc
 
       - name: Configure firmware (AVR cross-compilation)
-        env:
-          AVR_FIND_ROOT_PATH: /usr/avr
+        # The toolchain file auto-detects /usr/lib/avr on ubuntu runners
         run: cmake -B build -DCMAKE_BUILD_TYPE=MinSizeRel
 
       - name: Build firmware
