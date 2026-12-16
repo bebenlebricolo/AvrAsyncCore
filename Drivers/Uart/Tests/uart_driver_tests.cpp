@@ -1,0 +1,538 @@
+/*
+
+------------------
+@<FreeMyCode>
+FreeMyCode version : 1.0 RC alpha
+    Author : bebenlebricolo
+    License :
+        name : GPLv3
+        url : https://www.gnu.org/licenses/quick-guide-gplv3.html
+    Date : 12/02/2021
+    Project : AvrAsyncCore
+    Description : The Avr Async Core provides a complete Hardware Abstraction Layer (HAL), in pure C, supporting cooperative multitasking patterns.
+<FreeMyCode>@
+------------------
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#include "gtest/gtest.h"
+#include "uart.h"
+#include "uart_private.h"
+#include "uart_register_stub.h"
+
+/* Tests run with F_CPU = 16 MHz (see Tests/CMakeLists.txt compile definitions) */
+
+class UartTestFixture : public ::testing::Test
+{
+public:
+    static constexpr uint8_t INSTANCE_0 = 0U;
+    static constexpr uint8_t INSTANCE_1 = 1U;
+    static constexpr uint8_t INVALID_ID = UART_DEVICES_COUNT;
+
+    uart_config_t config;
+    uart_handle_t handle;
+
+protected:
+    void SetUp() override
+    {
+        uart_driver_reset_memory();
+        for (uint8_t i = 0U; i < UART_DEVICES_COUNT; i++)
+        {
+            uart_register_stub_erase(i);
+        }
+        /* by default, tests target USART0 (instance 0) */
+        uart_register_stub_init_handle(INSTANCE_0, &handle);
+        ASSERT_EQ(uart_get_default_config(&config), UART_ERROR_OK);
+        config.handle = handle;
+    }
+};
+
+TEST_F(UartTestFixture, DefaultConfigIs9600_8N1_NormalSpeed_Polling)
+{
+    uart_config_t def;
+    ASSERT_EQ(uart_get_default_config(&def), UART_ERROR_OK);
+    EXPECT_EQ(def.baudrate, 9600UL);
+    EXPECT_EQ(def.char_size, UART_CHAR_SIZE_8_BIT);
+    EXPECT_EQ(def.parity, UART_PARITY_NONE);
+    EXPECT_EQ(def.stop_bits, UART_STOP_BITS_1);
+    EXPECT_FALSE(def.double_speed);
+    EXPECT_FALSE(def.interrupt_enabled);
+}
+
+TEST_F(UartTestFixture, DefaultConfigRejectsNullPointer)
+{
+    EXPECT_EQ(uart_get_default_config(nullptr), UART_ERROR_NULL_POINTER);
+}
+
+TEST_F(UartTestFixture, SetHandleGuards)
+{
+    EXPECT_EQ(uart_set_handle(INSTANCE_0, &handle), UART_ERROR_OK);
+    EXPECT_EQ(uart_set_handle(INSTANCE_0, nullptr), UART_ERROR_NULL_POINTER);
+    EXPECT_EQ(uart_set_handle(INVALID_ID, &handle), UART_ERROR_DEVICE_NOT_FOUND);
+
+    uart_handle_t zeroed = {};
+    EXPECT_EQ(uart_set_handle(INSTANCE_0, &zeroed), UART_ERROR_NULL_HANDLE);
+}
+
+TEST_F(UartTestFixture, GetHandleRoundTripsWhatWasSet)
+{
+    ASSERT_EQ(uart_set_handle(INSTANCE_1, &handle), UART_ERROR_OK);
+
+    uart_handle_t out = {};
+    EXPECT_EQ(uart_get_handle(INSTANCE_1, &out), UART_ERROR_OK);
+    EXPECT_EQ(out.UCSRA, handle.UCSRA);
+    EXPECT_EQ(out.UCSRB, handle.UCSRB);
+    EXPECT_EQ(out.UCSRC, handle.UCSRC);
+    EXPECT_EQ(out.UBRRH, handle.UBRRH);
+    EXPECT_EQ(out.UBRRL, handle.UBRRL);
+    EXPECT_EQ(out.UDR, handle.UDR);
+
+    EXPECT_EQ(uart_get_handle(INSTANCE_1, nullptr), UART_ERROR_NULL_POINTER);
+    EXPECT_EQ(uart_get_handle(INVALID_ID, &out), UART_ERROR_DEVICE_NOT_FOUND);
+}
+
+TEST_F(UartTestFixture, Init9600_8N1_WritesExpectedRegisters)
+{
+    /* 16 MHz, normal speed : UBRR = 16000000 / (16 * 9600) - 1 = 103 */
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+
+    const uart_register_stub_t & regs = uart_register_stub[INSTANCE_0];
+    EXPECT_EQ(regs.ubrrh_reg, 0U);
+    EXPECT_EQ(regs.ubrrl_reg, 103U);
+    EXPECT_EQ(regs.ucsrc_reg, 0x06U);                       /* async, 8 data bits, no parity, 1 stop */
+    EXPECT_EQ(regs.ucsrb_reg, RXEN_MSK | TXEN_MSK);          /* RX + TX enabled, no interrupt        */
+    EXPECT_EQ(regs.ucsra_reg, 0U);                          /* U2X off                             */
+
+    uart_state_t state = UART_STATE_NOT_INITIALISED;
+    ASSERT_EQ(uart_get_state(INSTANCE_0, &state), UART_ERROR_OK);
+    EXPECT_EQ(state, UART_STATE_READY);
+}
+
+TEST_F(UartTestFixture, InitTwiceIsRejected)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    EXPECT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_ALREADY_INITIALISED);
+}
+
+TEST_F(UartTestFixture, InitGuards)
+{
+    EXPECT_EQ(uart_init(INVALID_ID, &config), UART_ERROR_DEVICE_NOT_FOUND);
+    EXPECT_EQ(uart_init(INSTANCE_0, nullptr), UART_ERROR_NULL_POINTER);
+
+    uart_config_t no_handle;
+    ASSERT_EQ(uart_get_default_config(&no_handle), UART_ERROR_OK);
+    EXPECT_EQ(uart_init(INSTANCE_0, &no_handle), UART_ERROR_NULL_HANDLE);
+}
+
+TEST_F(UartTestFixture, BaudrateGuards)
+{
+    ASSERT_EQ(uart_set_handle(INSTANCE_0, &handle), UART_ERROR_OK);
+    EXPECT_EQ(uart_set_baudrate(INSTANCE_0, 0UL), UART_ERROR_INVALID_CONFIG);
+    /* higher than what a 12-bit UBRR can generate at 16 MHz in normal mode */
+    EXPECT_EQ(uart_set_baudrate(INSTANCE_0, 2000000UL), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_set_baudrate(INVALID_ID, 9600UL), UART_ERROR_DEVICE_NOT_FOUND);
+}
+
+TEST_F(UartTestFixture, GetBaudrateRecomputesFromRegisters)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+
+    uint32_t baud = 0U;
+    ASSERT_EQ(uart_get_baudrate(INSTANCE_0, &baud), UART_ERROR_OK);
+    /* effective baud rate with UBRR = 103 : 16 MHz / (16 * 104) = 9615 bps */
+    EXPECT_EQ(baud, 9615UL);
+
+    EXPECT_EQ(uart_get_baudrate(INSTANCE_0, nullptr), UART_ERROR_NULL_POINTER);
+    EXPECT_EQ(uart_get_baudrate(INVALID_ID, &baud), UART_ERROR_DEVICE_NOT_FOUND);
+}
+
+TEST_F(UartTestFixture, DoubleSpeed115200WritesU2XAndUbrr16)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_double_speed(INSTANCE_0, true), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_baudrate(INSTANCE_0, 115200UL), UART_ERROR_OK);
+
+    const uart_register_stub_t & regs = uart_register_stub[INSTANCE_0];
+    EXPECT_NE(regs.ucsra_reg & U2X_MSK, 0U);
+    /* 16 MHz, double speed : UBRR = 16000000 / (8 * 115200) - 1 = 16 */
+    EXPECT_EQ(regs.ubrrh_reg, 0U);
+    EXPECT_EQ(regs.ubrrl_reg, 16U);
+
+    bool double_speed = false;
+    ASSERT_EQ(uart_get_double_speed(INSTANCE_0, &double_speed), UART_ERROR_OK);
+    EXPECT_TRUE(double_speed);
+}
+
+TEST_F(UartTestFixture, FrameFormat9E2IsWrittenAndReadBack)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_character_size(INSTANCE_0, UART_CHAR_SIZE_9_BIT), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_parity(INSTANCE_0, UART_PARITY_EVEN), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_stop_bits(INSTANCE_0, UART_STOP_BITS_2), UART_ERROR_OK);
+
+    const uart_register_stub_t & regs = uart_register_stub[INSTANCE_0];
+    /* async (UMSEL=00) | UCSZ[1:0]=11 | UPM=10 | USBS=1 -> 0x2E, UCSZ2 set in UCSRnB */
+    EXPECT_EQ(regs.ucsrc_reg, 0x2EU);
+    EXPECT_NE(regs.ucsrb_reg & UCSZ2_MSK, 0U);
+
+    uart_char_size_t char_size = UART_CHAR_SIZE_5_BIT;
+    uart_parity_t parity = UART_PARITY_NONE;
+    uart_stop_bits_t stop_bits = UART_STOP_BITS_1;
+    ASSERT_EQ(uart_get_character_size(INSTANCE_0, &char_size), UART_ERROR_OK);
+    ASSERT_EQ(uart_get_parity(INSTANCE_0, &parity), UART_ERROR_OK);
+    ASSERT_EQ(uart_get_stop_bits(INSTANCE_0, &stop_bits), UART_ERROR_OK);
+    EXPECT_EQ(char_size, UART_CHAR_SIZE_9_BIT);
+    EXPECT_EQ(parity, UART_PARITY_EVEN);
+    EXPECT_EQ(stop_bits, UART_STOP_BITS_2);
+}
+
+TEST_F(UartTestFixture, InterruptModeEnablesRxInterruptOnly)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_interrupt_mode(INSTANCE_0, true), UART_ERROR_OK);
+
+    const uart_register_stub_t & regs = uart_register_stub[INSTANCE_0];
+    /* RXCIE is set ; UDRIE is managed dynamically by the TX state machine and stays off while idle */
+    EXPECT_EQ(regs.ucsrb_reg & RXCIE_MSK, RXCIE_MSK);
+    EXPECT_EQ(regs.ucsrb_reg & (UDRIE_MSK | TXCIE_MSK), 0U);
+
+    bool use_interrupts = false;
+    ASSERT_EQ(uart_get_interrupt_mode(INSTANCE_0, &use_interrupts), UART_ERROR_OK);
+    EXPECT_TRUE(use_interrupts);
+
+    ASSERT_EQ(uart_set_interrupt_mode(INSTANCE_0, false), UART_ERROR_OK);
+    EXPECT_EQ(regs.ucsrb_reg & (RXCIE_MSK | UDRIE_MSK | TXCIE_MSK), 0U);
+}
+
+TEST_F(UartTestFixture, ReconfigureAppliesNewConfigOnInitialisedInstance)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+
+    uart_config_t reconfigured = config;
+    reconfigured.baudrate = 115200UL;
+    reconfigured.double_speed = true;
+    reconfigured.parity = UART_PARITY_ODD;
+    ASSERT_EQ(uart_reconfigure(INSTANCE_0, &reconfigured), UART_ERROR_OK);
+
+    const uart_register_stub_t & regs = uart_register_stub[INSTANCE_0];
+    EXPECT_EQ(regs.ubrrl_reg, 16U);                 /* 115200 in double speed mode */
+    EXPECT_NE(regs.ucsra_reg & U2X_MSK, 0U);
+    EXPECT_EQ(regs.ucsrc_reg & UPM_MSK, UART_PARITY_ODD << UPM0_BIT);
+}
+
+TEST_F(UartTestFixture, ReconfigureRequiresInitFirst)
+{
+    EXPECT_EQ(uart_reconfigure(INSTANCE_0, &config), UART_ERROR_NOT_INITIALISED);
+    EXPECT_EQ(uart_reconfigure(INVALID_ID, &config), UART_ERROR_DEVICE_NOT_FOUND);
+    EXPECT_EQ(uart_reconfigure(INSTANCE_0, nullptr), UART_ERROR_NULL_POINTER);
+}
+
+TEST_F(UartTestFixture, DeinitClearsRegistersAndState)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    ASSERT_EQ(uart_deinit(INSTANCE_0), UART_ERROR_OK);
+
+    const uart_register_stub_t & regs = uart_register_stub[INSTANCE_0];
+    EXPECT_EQ(regs.ucsrb_reg, 0U);
+    EXPECT_EQ(regs.ucsra_reg, 0U);
+
+    uart_state_t state = UART_STATE_READY;
+    ASSERT_EQ(uart_get_state(INSTANCE_0, &state), UART_ERROR_OK);
+    EXPECT_EQ(state, UART_STATE_NOT_INITIALISED);
+
+    /* instance can be initialised again after a deinit */
+    EXPECT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+}
+
+TEST_F(UartTestFixture, BothInstancesAreIndependent)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+
+    uart_config_t config_1 = config;
+    uart_handle_t handle_1 = {};
+    uart_register_stub_init_handle(INSTANCE_1, &handle_1);
+    config_1.handle = handle_1;
+    config_1.baudrate = 19200UL;
+    ASSERT_EQ(uart_init(INSTANCE_1, &config_1), UART_ERROR_OK);
+
+    /* instance 0 untouched : still 9600 (UBRR = 103), instance 1 : UBRR = 16000000/(16*19200)-1 = 51 */
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ubrrl_reg, 103U);
+    EXPECT_EQ(uart_register_stub[INSTANCE_1].ubrrl_reg, 51U);
+}
+
+/* #############################################################################################
+   ######################################## Transfer tests #####################################
+   ############################################################################################# */
+
+static int g_tx_callback_count = 0;
+static void test_tx_complete_callback(void) { g_tx_callback_count++; }
+
+class UartTransferTestFixture : public UartTestFixture
+{
+protected:
+    void SetUp() override
+    {
+        UartTestFixture::SetUp();
+        g_tx_callback_count = 0;
+        ASSERT_EQ(uart_set_tx_complete_callback(INSTANCE_0, test_tx_complete_callback), UART_ERROR_OK);
+    }
+
+    /* Simulate the hardware : data register empty and ready for the next byte */
+    static void stub_set_udre(const uint8_t id) { uart_register_stub[id].ucsra_reg |= UDRE_MSK; }
+    /* Simulate the hardware : one frame received (RXC set, reading UDR clears it on real HW) */
+    static void stub_push_rx_byte(const uint8_t id, const uint8_t byte, const uint8_t error_bits)
+    {
+        uart_register_stub[id].ucsra_reg |= RXC_MSK | error_bits;
+        uart_register_stub[id].udr_reg = byte;
+    }
+    static void stub_clear_rxc(const uint8_t id) { uart_register_stub[id].ucsra_reg &= (uint8_t)~RXC_MSK; }
+};
+
+TEST_F(UartTransferTestFixture, TxPollingWriteDrainsBufferAndFiresCallback)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    stub_set_udre(INSTANCE_0);
+
+    const uint8_t payload[] = { 'H', 'i' };
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 2U), UART_ERROR_OK);
+
+    /* First byte is kicked immediately since UDRE was already set */
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].udr_reg, 'H');
+    uart_state_t state = UART_STATE_READY;
+    ASSERT_EQ(uart_get_state(INSTANCE_0, &state), UART_ERROR_OK);
+    EXPECT_EQ(state, UART_STATE_TX_BUSY);
+    bool busy = false;
+    ASSERT_EQ(uart_is_tx_busy(INSTANCE_0, &busy), UART_ERROR_OK);
+    EXPECT_TRUE(busy);
+
+    /* Polling process pushes the second byte and completes the transfer */
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].udr_reg, 'i');
+    ASSERT_EQ(uart_get_state(INSTANCE_0, &state), UART_ERROR_OK);
+    EXPECT_EQ(state, UART_STATE_READY);
+    EXPECT_EQ(g_tx_callback_count, 1);
+
+    /* Buffer drained : nothing more to do, callback not fired again */
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(g_tx_callback_count, 1);
+}
+
+TEST_F(UartTransferTestFixture, TxWriteIsBusyWhileTransferOngoing)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    /* UDRE not set : nothing is kicked, transfer stays pending */
+    const uint8_t payload[] = { 'A' };
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
+    EXPECT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_BUSY);
+
+    /* Once UDRE is set, polling drains the pending byte */
+    stub_set_udre(INSTANCE_0);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].udr_reg, 'A');
+    EXPECT_EQ(g_tx_callback_count, 1);
+    EXPECT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
+}
+
+TEST_F(UartTransferTestFixture, TxWriteGuards)
+{
+    const uint8_t payload[] = { 'A' };
+    EXPECT_EQ(uart_write(INVALID_ID, payload, 1U), UART_ERROR_DEVICE_NOT_FOUND);
+    EXPECT_EQ(uart_write(INSTANCE_1, payload, 1U), UART_ERROR_NOT_INITIALISED); /* instance 1 not initialised */
+
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    EXPECT_EQ(uart_write(INSTANCE_0, nullptr, 1U), UART_ERROR_NULL_POINTER);
+    EXPECT_EQ(uart_write(INSTANCE_0, payload, 0U), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_write(INSTANCE_0, payload, UART_TX_BUFFER_SIZE + 1U), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_write(INSTANCE_0, payload, UART_TX_BUFFER_SIZE), UART_ERROR_OK); /* max size accepted */
+}
+
+TEST_F(UartTransferTestFixture, TxUdreInterruptDrainsBuffer)
+{
+    config.interrupt_enabled = true;
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    uart_register_stub_t & regs = uart_register_stub[INSTANCE_0];
+    EXPECT_EQ(regs.ucsrb_reg & RXCIE_MSK, RXCIE_MSK);
+    EXPECT_EQ(regs.ucsrb_reg & UDRIE_MSK, 0U); /* UDRIE off while idle */
+
+    stub_set_udre(INSTANCE_0);
+    const uint8_t payload[] = { 0x01U, 0x02U };
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 2U), UART_ERROR_OK);
+    EXPECT_EQ(regs.ucsrb_reg & UDRIE_MSK, UDRIE_MSK);   /* enabled while transmitting */
+    EXPECT_EQ(regs.udr_reg, 0x01U);                    /* first byte kicked */
+
+    /* UDRE ISR with UDRE cleared : nothing happens */
+    regs.ucsra_reg &= (uint8_t)~UDRE_MSK;
+    uart_isr_udre_handler(INSTANCE_0);
+    EXPECT_EQ(regs.udr_reg, 0x01U);
+
+    /* UDRE set again : ISR pushes the last byte, completes, disables UDRIE, fires callback */
+    stub_set_udre(INSTANCE_0);
+    uart_isr_udre_handler(INSTANCE_0);
+    EXPECT_EQ(regs.udr_reg, 0x02U);
+    EXPECT_EQ(regs.ucsrb_reg & UDRIE_MSK, 0U);
+    EXPECT_EQ(g_tx_callback_count, 1);
+    bool busy = true;
+    ASSERT_EQ(uart_is_tx_busy(INSTANCE_0, &busy), UART_ERROR_OK);
+    EXPECT_FALSE(busy);
+}
+
+TEST_F(UartTransferTestFixture, RxIsrHandlerFillsRingAndLatchesErrorFlags)
+{
+    config.interrupt_enabled = true;
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+
+    stub_push_rx_byte(INSTANCE_0, 'x', FE_MSK);
+    uart_isr_rx_handler(INSTANCE_0);
+    stub_clear_rxc(INSTANCE_0); /* on real hardware, reading UDR clears RXC */
+
+    uint16_t available = 0U;
+    ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
+    EXPECT_EQ(available, 1U);
+
+    uart_rx_error_flags_t flags = {};
+    ASSERT_EQ(uart_get_rx_error_flags(INSTANCE_0, &flags), UART_ERROR_OK);
+    EXPECT_TRUE(flags.frame_error);
+    EXPECT_FALSE(flags.data_overrun);
+    EXPECT_FALSE(flags.parity_error);
+
+    uint8_t byte = 0U;
+    ASSERT_EQ(uart_read_byte(INSTANCE_0, &byte), UART_ERROR_OK);
+    EXPECT_EQ(byte, 'x');
+    EXPECT_EQ(uart_read_byte(INSTANCE_0, &byte), UART_ERROR_NO_DATA);
+    EXPECT_EQ(uart_get_rx_error_flags(INSTANCE_0, &flags), UART_ERROR_NO_DATA);
+}
+
+TEST_F(UartTransferTestFixture, RxPollingProcessFillsRingInOrder)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK); /* polling mode by default */
+
+    stub_push_rx_byte(INSTANCE_0, 'h', 0U);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    stub_clear_rxc(INSTANCE_0);
+    stub_push_rx_byte(INSTANCE_0, 'i', UPE_MSK);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    stub_clear_rxc(INSTANCE_0);
+
+    uint16_t available = 0U;
+    ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
+    EXPECT_EQ(available, 2U);
+
+    uint8_t buffer[2] = {0U, 0U};
+    uint16_t read_count = 0U;
+    ASSERT_EQ(uart_read(INSTANCE_0, buffer, 2U, &read_count), UART_ERROR_OK);
+    EXPECT_EQ(read_count, 2U);
+    EXPECT_EQ(buffer[0], 'h');
+    EXPECT_EQ(buffer[1], 'i');
+
+    /* error flags of the oldest remaining byte (none left here) */
+    uart_rx_error_flags_t flags = {};
+    EXPECT_EQ(uart_get_rx_error_flags(INSTANCE_0, &flags), UART_ERROR_NO_DATA);
+}
+
+TEST_F(UartTransferTestFixture, RxRingOverflowDropsByteAndWrapsAround)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+
+    for (uint16_t i = 0U; i < UART_RX_BUFFER_SIZE; i++)
+    {
+        stub_push_rx_byte(INSTANCE_0, (uint8_t)i, 0U);
+        uart_isr_rx_handler(INSTANCE_0);
+        stub_clear_rxc(INSTANCE_0);
+    }
+    uint16_t available = 0U;
+    ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
+    EXPECT_EQ(available, UART_RX_BUFFER_SIZE);
+
+    /* one more byte : ring full, byte dropped, overflow flagged */
+    stub_push_rx_byte(INSTANCE_0, 0xFFU, 0U);
+    uart_isr_rx_handler(INSTANCE_0);
+    stub_clear_rxc(INSTANCE_0);
+    ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
+    EXPECT_EQ(available, UART_RX_BUFFER_SIZE);
+    EXPECT_TRUE(uart_internal_state[INSTANCE_0].rx_overflow);
+
+    /* all bytes come out in order despite the head wrap-around */
+    for (uint16_t i = 0U; i < UART_RX_BUFFER_SIZE; i++)
+    {
+        uint8_t byte = 0U;
+        ASSERT_EQ(uart_read_byte(INSTANCE_0, &byte), UART_ERROR_OK);
+        EXPECT_EQ(byte, (uint8_t)i);
+    }
+
+    ASSERT_EQ(uart_flush_rx(INSTANCE_0), UART_ERROR_OK);
+    ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
+    EXPECT_EQ(available, 0U);
+    EXPECT_FALSE(uart_internal_state[INSTANCE_0].rx_overflow);
+}
+
+TEST_F(UartTransferTestFixture, RxReadHonoursMaxLength)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    for (uint8_t i = 0U; i < 3U; i++)
+    {
+        stub_push_rx_byte(INSTANCE_0, (uint8_t)('a' + i), 0U);
+        ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+        stub_clear_rxc(INSTANCE_0);
+    }
+
+    uint8_t buffer[4] = {0U};
+    uint16_t read_count = 0U;
+    ASSERT_EQ(uart_read(INSTANCE_0, buffer, 2U, &read_count), UART_ERROR_OK);
+    EXPECT_EQ(read_count, 2U);
+    EXPECT_EQ(buffer[0], 'a');
+    EXPECT_EQ(buffer[1], 'b');
+
+    uint8_t byte = 0U;
+    ASSERT_EQ(uart_read_byte(INSTANCE_0, &byte), UART_ERROR_OK);
+    EXPECT_EQ(byte, 'c');
+}
+
+TEST_F(UartTransferTestFixture, ProcessAndReadGuards)
+{
+    const uint8_t payload[] = { 'A' };
+    uint8_t byte = 0U;
+    uint8_t buffer[1] = {0U};
+    uint16_t count = 0U;
+
+    EXPECT_EQ(uart_process(INVALID_ID), UART_ERROR_DEVICE_NOT_FOUND);
+    EXPECT_EQ(uart_process(INSTANCE_1), UART_ERROR_NOT_INITIALISED); /* instance 1 not initialised */
+    EXPECT_EQ(uart_read(INSTANCE_1, buffer, 1U, &count), UART_ERROR_NOT_INITIALISED);
+    EXPECT_EQ(uart_read_byte(INSTANCE_1, &byte), UART_ERROR_NOT_INITIALISED);
+    EXPECT_EQ(uart_write(INSTANCE_1, payload, 1U), UART_ERROR_NOT_INITIALISED);
+    EXPECT_EQ(uart_is_tx_busy(INSTANCE_0, nullptr), UART_ERROR_NULL_POINTER);
+    EXPECT_EQ(uart_rx_available(INVALID_ID, &count), UART_ERROR_DEVICE_NOT_FOUND);
+}
+
+TEST_F(UartTransferTestFixture, ProcessIsNoOpInInterruptMode)
+{
+    config.interrupt_enabled = true;
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+
+    stub_push_rx_byte(INSTANCE_0, 'z', 0U);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK); /* no-op : RXC left for the ISR */
+    uint16_t available = 1U;
+    ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
+    EXPECT_EQ(available, 0U);
+
+    uart_isr_rx_handler(INSTANCE_0); /* the ISR does the job */
+    ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
+    EXPECT_EQ(available, 1U);
+}
+
+int main(int argc, char **argv)
+{
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}

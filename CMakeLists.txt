@@ -29,12 +29,14 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set (CONFIG_FILE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/ExampleApp/inc)
     set(AVR_MCU atmega328pb)
     set(AVR_MCU_SPEED 16000000)
-    set(AVR_MCU_HEADER_DEFINITION __AVR_ATmega328P__)
 
     # Global definitions for avr-gcc
+    # Note : the MCU identification macro (e.g. __AVR_ATmega328PB__) is defined by avr-gcc
+    # itself from -mmcu. Do NOT force AVR_MCU_HEADER_DEFINITION manually here : hardcoding a
+    # wrong one (e.g. __AVR_ATmega328P__ while targeting atmega328pb) would make
+    # #ifdef __AVR_ATmega328P__ true on 328PB builds. See Docs/post-mortem/.
     add_compile_definitions(
         F_CPU=${AVR_MCU_SPEED}
-        ${AVR_MCU_HEADER_DEFINITION}
     )
     add_compile_options(-mmcu=${AVR_MCU})
 
@@ -58,8 +60,11 @@ if (NOT DEFINED AVR_MCU_SPEED)
     message(WARNING " AVR_MCU_SPEED was not found at this point, drivers need that variable in order to handle the right CPU clock speed !")
 endif()
 
-if (NOT DEFINED AVR_MCU_HEADER_DEFINITION)
-    message(WARNING " AVR_MCU_HEADER_DEFINITION was not found at this point, drivers need that variable in order to consume the right files in atmel's lib !")
+# AVR_MCU_HEADER_DEFINITION is intentionally NOT set nor required anymore : avr-gcc defines
+# the correct __AVR_<MCU>__ macro automatically from -mmcu. Forcing one manually risks
+# defining a macro that does not match the targeted MCU (see Docs/post-mortem/).
+if (DEFINED AVR_MCU_HEADER_DEFINITION)
+    message(WARNING " AVR_MCU_HEADER_DEFINITION is set but ignored : avr-gcc already defines the real __AVR_<MCU>__ macro from -mmcu. Remove it to avoid MCU-macro mismatches !")
 endif()
 
 ############################################################################################################################################
