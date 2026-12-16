@@ -9,8 +9,7 @@ FreeMyCode version : 1.0 RC alpha
         url : https://www.gnu.org/licenses/quick-guide-gplv3.html
     Date : 12/02/2021
     Project : AvrAsyncCore
-    Description : The Lab Bench Power Supply provides a simple design based around an Arduino Nano board to convert AC main voltage into
- smaller ones, ranging from 0V to 16V, with voltage and current regulations
+    Description : The Avr Async Core provides a complete Hardware Abstraction Layer (HAL), in pure C, supporting cooperative multitasking patterns.
 <FreeMyCode>@
 ------------------
 
