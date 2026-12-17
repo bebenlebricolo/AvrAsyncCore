@@ -1,6 +1,8 @@
 # AGENTS.md — AvrAsyncCore
 
-## Project identity
+This document describes the hard rules set for autonomous/AI agents and serves as a "set in stone" reference to guide implementation.
+
+# Project identity
 
 AvrAsyncCore is an **asynchronous, cooperative HAL for 8-bit AVR microcontrollers**.
 Primary targets: **ATmega328P / 328PB** (Arduino UNO/Nano, 16 MHz) and **ATtiny88**
@@ -41,7 +43,7 @@ Guiding principles:
   useless indirection. The constraint (~2 KB of RAM on a 328P) must give meaning to
   every architectural decision.
 
-## Repository structure
+# Repository structure
 
 ```
 Drivers/     Strict hardware-facing drivers: touch registers directly
@@ -60,7 +62,7 @@ Each driver/module also has its own `Tests/` (register stubs, I2C bus simulator)
 sometimes its own `Examples/` (client firmware, e.g. `Drivers/I2c/Examples/`).
 Layering rule: **a driver talks to the hardware, a module composes drivers**.
 
-## Anatomy of a component
+# Anatomy of a component
 
 Every driver/module follows the same file layout:
 
@@ -87,9 +89,9 @@ When adding a new driver/module:
    it (bus state machine, async transfers, interrupt handling), so read it before
    writing those.
 
-## Implementation style
+# Implementation style
 
-### API and error handling
+## API and error handling
 
 - Every public function returns an **explicit error enum** (`*_error_t` with
   `XXX_ERROR_OK` as the first value) — never `void` for an operation that can fail.
@@ -100,7 +102,7 @@ When adding a new driver/module:
   and a lifecycle of `init` / `reconfigure` / `deinit` + `start` / `stop`.
 - Naming is `snake_case`, prefixed by component (`timer_8_bit_*`, `pwm_*`, `io_*`).
 
-### Public vs private API
+## Public vs private API
 
 Each component exposes two kinds of headers:
 
@@ -114,7 +116,7 @@ value is **enhanced (even exhaustive) testability** of drivers down to the regis
 level: in a unit-test context they expose the internal data structures of interest so
 the internal layer can be tested deeply.
 
-### "Static first" — configuration encoded at compile time
+## "Static first" — configuration encoded at compile time
 
 We shift as much of the load as possible to compile time, so the compiler and linker
 can optimize well, and so drivers can be **re-cut (repartitioned) if needed**:
@@ -150,7 +152,7 @@ can optimize well, and so drivers can be **re-cut (repartitioned) if needed**:
   available in C. Prefer them wherever a configuration or lookup is encoded
   statically.
 
-### Non-blocking / cooperative
+## Non-blocking / cooperative
 
 - Any long operation is a **state machine**: `xxx_process(id)` advances by one step and
   immediately returns an error code or a state (`XXX_STATE_BUSY`, `READY`...).
@@ -169,7 +171,7 @@ can optimize well, and so drivers can be **re-cut (repartitioned) if needed**:
   `ISR(xxx_vect)` may call the internal handler (e.g. `adc_isr_handler()`,
   `timebase_interrupt_callback(0U)`) for better performance. Never block inside an ISR.
 
-### Host testing
+# Host testing
 
 Testing in this repo means two things:
 
@@ -213,7 +215,7 @@ Practical rules:
 - Debug functions reserved for tests stay behind `#ifdef UNIT_TESTING`.
 - Test build: `cd Tests && cmake -B build && cmake --build build && ./run_all_tests.sh`.
 
-## Documentation style
+# Documentation style
 
 - **APIs are thoroughly documented and must stay that way.** Every public function has
   a Doxygen block: `@brief` (one behavioral sentence, with `Note:` where relevant),
@@ -242,7 +244,7 @@ Practical rules:
 - Large visual sections of the code use comment banners (`####...####`) to structure
   headers and `.c` files.
 
-## Build — dual CMake tree
+# Build — dual CMake tree
 
 The project uses **two separate CMake build trees**, never mixed:
 
@@ -265,7 +267,7 @@ The project uses **two separate CMake build trees**, never mixed:
 In both trees, each driver/module is an **independent CMake target** with its own
 sources and its own tests.
 
-## Working rules for agents
+# Working rules for agents
 
 - Always read a component's public header and its existing tests before modifying its
   implementation; never break the documented API.
@@ -277,10 +279,30 @@ sources and its own tests.
   handler, never long logic.
 - After any change, build the host tests and run `Tests/run_all_tests.sh`.
 
-## Git commit strategy
+# Git commit strategy
 
 - When committing, always use **`git commit -s`** to add a `Signed-off-by:` trailer
   (Developer Certificate of Origin).
 - Keep commit messages short and imperative ("Add pwm_hard_update_duty api", not
   "Added..."); one logical change per commit.
 - Do not commit build artifacts (`build/` directories are not source).
+
+# Remote repository access and reference (publicly available)
+
+The repository is hosted on Github at: https://github.com/bebenlebricolo/AvrAsyncCore.
+You may use the repository link to inspect the public project: https://github.com/users/bebenlebricolo/projects/1 and see what's left in the backlog, when you're reading roadmaps, etc.
+Note for agents: always ask (for each new session) before fetching the remote urls.
+Optional: on certain host machines, the github cli can be installed on the systems. This can be used to manage the projects, issues and PRs. Agents: always ask for permission before attempting anything with gh cli !
+
+# Hard references
+
+This whole project relies on an exact match and implementation of hardware registers abstractions.
+Any contributor (and specifically AI agents) need to produce code that is 100% compliant with the hardware specifications of the AVR cores used.
+See the following documents (this list is not exhaustive and further datasheets, documentation and errata might be further researched):
+* [Microchip Atmega328PB datasheet](https://ww1.microchip.com/downloads/en/DeviceDoc/40001906C.pdf)
+* [Microchip ATtiny88 datasheet](https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-9157-Automotive-Microcontrollers-ATtiny88_Datasheet.pdf)
+* [Microchip ATmega48A/PA/88/PA/168A/PA/328/P errata document](https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega48APA88APA168APA328P-SiliConErrataClarif-DS80000855A.pdf)
+
+Remember: Datasheets are the only golden source of truth when working with hardware. When writing code that talks to hardware peripherals and register, **ALWAYS** look up the hardware specifications (registers, errata documents if available, etc.)
+
+Whenever applicable, reference sections of datasheets and documents as source (relevant in source code, comments, headers, github issues, project tracking, etc.).
