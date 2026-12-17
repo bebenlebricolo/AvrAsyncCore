@@ -294,6 +294,32 @@ You may use the repository link to inspect the public project: https://github.co
 Note for agents: always ask (for each new session) before fetching the remote urls.
 Optional: on certain host machines, the github cli can be installed on the systems. This can be used to manage the projects, issues and PRs. Agents: always ask for permission before attempting anything with gh cli !
 
+## GitHub issues standard
+
+Issue titles follow the pattern:
+"[topic/category] short and meaningful description"
+
+Suggested categories: `driver/<name>`, `module/<name>`, `docs`, `ci`, `test`.
+For well rounded features and/or well scoped issues, the topic can appear instead of the category (like [SDK] for an issue that addresses the creation of a PlatformIO library).
+The bug/feature nature is carried by the GitHub labels, not by the title category.
+Examples:
+
+- Bug: `[driver/I2C] Critical undefined behavior in [somewhere], when [condition]`
+  (bracketed parts are placeholders to replace — the example itself is artificial, don't copy it verbatim).
+  For findings coming from a static review, embed the stable finding ID, e.g.
+  `[driver/I2C] Unbounded OOB write in i2c_read with opcode + length=1 (I2C-C2)`.
+- Feature: `[Filters] Add a monotonic hysteresis window filter on discrete data`
+  (component-scoped feature example: `[driver/PTC] Peripheral Touch Controller (capacitive touch, ATmega328PB only)`).
+
+Issues raised from a static review (see `Docs/analysis/`) must reference the finding's
+stable ID (e.g. `I2C-C2`) in the title or body, so the issue traces back to the report.
+
+The description should embed:
+* **Context**: a few lines on where this item is relevant, how it was discovered, and how it links to other topics/issues.
+* **Description**: the full body of the issue. A "feature" issue showcases the new functionality or improvement; a "bug" issue describes the bug's behavior and why that behavior is not desirable (sometimes self-explanatory, sometimes worth detailing).
+* **Severity** (bugs coming from a review): CRITICAL / MAJOR / MINOR, per the review's severity legend.
+* **Sources**: datasheet/errata sections (see the Hard references section below) and `file:line` references in the repo.
+
 # Hard references
 
 This whole project relies on an exact match and implementation of hardware registers abstractions.
