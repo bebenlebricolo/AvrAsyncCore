@@ -5,6 +5,23 @@ Read-only static analysis of every driver and module of AvrAsyncCore, performed 
 was judged against the ATmega328P/328PB and ATtiny88 datasheets (see
 `AGENTS.md` → *Hard references*).
 
+## Amendment — 2026-12-17 (second independent pass merged)
+
+This report was amended on 2026-12-17 after a second, fully independent static review
+(performed blind, without reading this report) was cross-checked against it:
+
+- Findings unique to the second pass were merged in with the next free IDs (e.g.
+  `I2C-C2`, `LCD-C1`, `UART-C1`, `ADC-M8`). Every point on which the two passes
+  diverged was re-verified directly in the source before merging.
+- Severities were recalibrated to the current legend: NULL dereference or OOB write
+  reachable from application code/config is **CRITICAL**; a bounded
+  wrong-hardware-setting (e.g. inverted PUD bit) is **MAJOR**; when unsure, the higher
+  level is kept. Recalibrated findings keep their stable ID and are marked
+  "(recalibrated ...)" — the C/M/N letter in an ID reflects its original class.
+- Known correction: `09-uart.md` UART-N5 claimed full UBRR datasheet conformance — the
+  read order in `uart_get_baudrate` (`uart.c:293`, high byte first) is wrong; see the
+  new `UART-M3`.
+
 ## Purpose
 
 This review serves two goals:
@@ -65,17 +82,17 @@ For each component, four axes were analyzed:
 
 | Component | CRITICAL | MAJOR | MINOR | Detail file |
 |---|---|---|---|---|
-| Io | 1 | 2 | 4 | [01-io.md](01-io.md) |
-| Adc | 0 | 7 | 5 | [02-adc.md](02-adc.md) |
-| I2c | 1 | 10 | 9 | [03-i2c.md](03-i2c.md) |
-| Lcd_screen | 0 | 5 | 4 | [04-lcd-screen.md](04-lcd-screen.md) |
-| Timer_8_bit | 1 | 3 | 3 | [05-timer-8-bit.md](05-timer-8-bit.md) |
-| Timer_8_bit_async | 1 | 4 | 1 | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
-| Timer_16_bit | 0 | 5 | 1 | [07-timer-16-bit.md](07-timer-16-bit.md) |
+| Io | 2 | 1 | 6 | [01-io.md](01-io.md) |
+| Adc | 1 | 8 | 6 | [02-adc.md](02-adc.md) |
+| I2c | 2 | 16 | 5 | [03-i2c.md](03-i2c.md) |
+| Lcd_screen | 1 | 7 | 7 | [04-lcd-screen.md](04-lcd-screen.md) |
+| Timer_8_bit | 2 | 4 | 3 | [05-timer-8-bit.md](05-timer-8-bit.md) |
+| Timer_8_bit_async | 2 | 4 | 1 | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
+| Timer_16_bit | 1 | 5 | 1 | [07-timer-16-bit.md](07-timer-16-bit.md) |
 | Timer_generic | 0 | 1 | 4 | [08-timer-generic.md](08-timer-generic.md) |
-| Uart | 0 | 2 | 5 | [09-uart.md](09-uart.md) |
-| Pwm | 0 | 4 | 2 | [10-pwm.md](10-pwm.md) |
-| Timebase | 0 | 7 | 1 | [11-timebase.md](11-timebase.md) |
+| Uart | 1 | 4 | 5 | [09-uart.md](09-uart.md) |
+| Pwm | 1 | 4 | 2 | [10-pwm.md](10-pwm.md) |
+| Timebase | 1 | 7 | 2 | [11-timebase.md](11-timebase.md) |
 | Cross-cutting | — | — | — | [00-cross-cutting.md](00-cross-cutting.md) |
 
 ## How to use these files

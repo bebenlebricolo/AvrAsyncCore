@@ -13,7 +13,7 @@ Findings sorted by severity.
   from the wired timer index (`pwm_config.hard[i].timer_index`), the module writes into
   the **wrong timer**.
 
-### PWM-M2 — No `PWM_ERROR_NULL_POINTER`; two public functions dereference unchecked pointers
+### PWM-M2 — No `PWM_ERROR_NULL_POINTER`; two public functions dereference unchecked pointers (recalibrated MAJOR → CRITICAL: NULL deref reachable from an app call)
 - **Refs**: `inc/pwm.h:44-52` (enum lacks it), `pwm.c:380` (`pwm_config_single`),
   `:1358` (`pwm_probe_config`) — `properties`/`clock_freq` dereferenced without NULL
   check. Only `pwm_hard_config_complementary` (`:1453`) checks.
@@ -25,6 +25,14 @@ Findings sorted by severity.
   `compute_closest_prescaler` ignored (`:464`, `:726`) → on failure prescaler stays
   NO_CLOCK → value 0 → division by zero downstream. Neither `duty_cycle <= 100` nor
   `frequency != 0` is validated.
+
+### PWM-M5 — Unachievable-high frequency underflows OCR to 0xFF/0xFFFF and returns OK (new, second pass)
+- **Refs**: `src/pwm.c:547, 809, 1204, 1249, 1289` —
+  `ocr_value = (*clock_freq / (prescaler_value * properties->frequency)) - 1` underflows
+  when the division yields 0 (wraps to 0xFFFFFFFF, truncated to 0xFF/0xFFFF), so the
+  `if (0U == ocr_value) return PWM_ERROR_CONFIG` guards (`:553, :815`) never catch the
+  too-high case: OK is returned with a wrong OCRA/ICR programmed.
+- **Suggested fix**: check the division result *before* subtracting 1.
 
 ### PWM-M4 — Software PWM can be started before configuration
 - **Refs**: `src/pwm.c:~230` (`pwm_start`), `:443` (`switch_tick = duty*period/100`)

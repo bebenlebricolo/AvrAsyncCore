@@ -3,13 +3,16 @@
 Systemic patterns observed across several components. See the Readme for context and
 the severity legend. These are candidates for project-wide rules or shared fixes.
 
-## X-M1 — Handle pointers are never NULL-checked (except I2C)
+## X-M1 — Handle pointers are never NULL-checked (except I2C) — recalibrated to CRITICAL
 
 All drivers except I2C dereference the register handle pointers (wired once in the
 application `config.c`) without verifying they are non-NULL. Several drivers even declare
-a `*_ERROR_NULL_HANDLE` code that is never returned.
+a `*_ERROR_NULL_HANDLE` code that is never returned. Recalibrated from MAJOR to
+**CRITICAL** per the current legend: a NULL deref reachable from application config is
+always CRITICAL.
 
-- Affected: `Adc` (`adc.c:171-185`, `ADC_ERROR_NULL_HANDLE` at `adc.h:67` never used),
+- Affected: `Adc` (`adc.c:171-185`, `ADC_ERROR_NULL_HANDLE` at `adc.h:67` never used;
+  reachable from the shipped `ExampleApp`, which never wires `config.handle`),
   `Timer_8_bit`, `Timer_8_bit_async`, `Timer_16_bit` (`TIMER_ERROR_NULL_HANDLE` documented
   but never returned).
 - Impact: guaranteed NULL dereference if the application forgets to wire a handle field.
@@ -28,6 +31,8 @@ on incidental `|=` writes that clear the flag unintentionally:
 - `i2c.c:887-891` and the READY-state fall-through in `process_helper_single`: ISR/process
   paths return without ever writing 1 to TWINT → on real hardware the TWI ISR re-fires
   immediately (TWINT is not auto-cleared on ISR entry) → infinite ISR loop.
+- `adc.c:310-314`: the ADIF clear is commented out on target builds (only the
+  `UNIT_TESTING` branch clears it) → stale ADIF + ADIE=1 risks an interrupt storm.
 - Note: in `UNIT_TESTING`, `clear_twint` (`i2c.c:104-111`) is inverted
   (`&= ~TWINT_MSK`), so host tests validate the opposite semantics of the real hardware.
 
@@ -65,10 +70,13 @@ on incidental `|=` writes that clear the flag unintentionally:
 ## X-N2 — Host test stubs cannot detect hardware access-order/semantics bugs
 
 Register stubs are flat memory: they cannot detect 16-bit access order through the TEMP
-register (e.g. `timer_16_bit.c:699-700` writes TCNT low byte first) nor write-1-to-clear
-semantics (TIFR=0 writes). Several MAJOR/CRITICAL findings are of exactly this kind and
-pass all host tests. Consider enriching stubs to emulate these behaviors, per the
-AGENTS.md stub rules (realistic hardware behavior).
+register (e.g. `timer_16_bit.c:699-700` writes TCNT low byte first; `uart.c:293` reads
+UBRR high byte first) nor write-1-to-clear semantics (TIFR=0 writes). Several
+MAJOR/CRITICAL findings are of exactly this kind and pass all host tests. Consider
+enriching stubs to emulate these behaviors, per the AGENTS.md stub rules (realistic
+hardware behavior). Since drivers perform direct stores into the stub cells, the value
+written is observable after each call — a test-side W1C shadow
+(`hw = old & ~written`) needs no write interception.
 
 ## X-N3 — Test coverage gaps (global)
 

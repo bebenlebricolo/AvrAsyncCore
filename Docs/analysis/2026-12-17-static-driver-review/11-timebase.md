@@ -3,6 +3,15 @@
 Static review of `inc/timebase.h`, `inc/timebase_internal.h`, `src/timebase.c` and
 `Tests/` (401 lines). Findings sorted by severity.
 
+## CRITICAL
+
+### TB-C1 — `timebase_compute_period_from_frequency` NULL-derefs `frequency` and never validates `id` (new, second pass)
+- **Refs**: `src/timebase.c:370-399` — no NULL check on `frequency`/`period`
+  (dereferenced at `:387-399`) and no `is_index_valid(id)` although the doc promises
+  `TIMEBASE_ERROR_INVALID_INDEX`. NULL `frequency` → NULL deref from an app call
+  (CRITICAL per legend); bad `id` → OOB read of `timebase_static_config[id]` (see TB-M5).
+- **Suggested fix**: add both checks first (pattern already used at `timebase.c:444`).
+
 ## MAJOR
 
 ### TB-M1 — `tick` shared between ISR and main, neither `volatile` nor atomic
@@ -48,6 +57,10 @@ Static review of `inc/timebase.h`, `inc/timebase_internal.h`, `src/timebase.c` a
 
 - **TB-N1** `timebase_get_duration` assumes a single wrap between two reads — wrong if
   the main loop is blocked for more than 65536 ticks; not documented as a limitation.
+- **TB-N2** (new, second pass) `timebase_deinit` (`timebase.c:418-431`) only resets
+  internal state: it never stops the underlying timer nor disables its compare
+  interrupt, so the hardware keeps running and `timebase_interrupt_callback` keeps
+  incrementing a "deinitialised" module's tick.
 
 ## Untested areas
 - Init-failure-then-get_tick (M3); the 65535→0 wrap with the correct value (M2 — the

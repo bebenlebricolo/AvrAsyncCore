@@ -4,6 +4,17 @@ Static review of `inc/HD44780_lcd.h`, `inc/HD44780_lcd_private.h`,
 `src/HD44780_lcd.c` (1216 lines, I2C backpack PCF8574, 4-bit mode) and `Tests/`.
 Findings sorted by severity.
 
+## CRITICAL
+
+### LCD-C1 — `hd44780_lcd_print` never NULL-checks `buffer` (new, second pass; verified)
+- **Refs**: `src/HD44780_lcd.c:480-501` (no NULL check; `HD44780_LCD_ERROR_NULL_POINTER`
+  exists in the enum but is never returned by this function), dereferenced at `:1200`
+  on the first `process()` call.
+- **Impact**: NULL deref → crash/corruption on target, reachable directly from
+  application code. Recalibrated to CRITICAL per the current legend. (The missing
+  `length` validation of the same call stays in `LCD-M3`.)
+- **Suggested fix**: return `HD44780_LCD_ERROR_NULL_POINTER` when `buffer == NULL`.
+
 ## MAJOR
 
 ### LCD-M1 — `hd44780_lcd_shift_display(LEFT)` sends the wrong command
@@ -35,6 +46,24 @@ Findings sorted by severity.
 - **Refs**: `src/HD44780_lcd.c:511-517`
 - After a failed init, the driver accepts commands on a non-initialized display.
 
+### LCD-M6 — `hd44780_lcd_shift_display` parameters wiped before use (new, second pass; verified)
+- **Refs**: `src/HD44780_lcd.c:470-474` — `command_sequencer.parameters.shift = shift;`
+  is assigned **before** `reset_command_sequencer(true)` (`:473`), which memsets
+  `parameters` to 0 (`:92-101`). The requested shift is always wiped to
+  `HD44780_LCD_DISPLAY_SHIFT_RIGHT` (0). Compare `hd44780_lcd_print` (`:431-454`),
+  which assigns after the reset.
+- **Impact**: `shift_display(LEFT)` always shifts right. No test covers
+  `shift_display` at all.
+- **Suggested fix**: move the assignment after `reset_command_sequencer(true)`.
+
+### LCD-M7 — init ignores the configured `display_enabled` (new, second pass)
+- **Refs**: `src/HD44780_lcd.c:995-997` — init case 5 hardcodes
+  `internal_configuration.display.enabled = false;` and no later init step applies
+  `config->display_controls.display_enabled`. With the default config
+  (`display_enabled = true`) the panel stays dark until the app explicitly calls
+  `hd44780_lcd_set_display_on_off(true)`.
+- **Suggested fix**: apply the configured display state as the final init step.
+
 ## MINOR
 
 - **LCD-N1** Public API typo: `hd44780_lcd_confgure_display` (`inc/HD44780_lcd.h:359`,
@@ -47,6 +76,16 @@ Findings sorted by severity.
 - **LCD-N4** The caller's `buffer` pointer is stored and read across several `process()`
   calls (`src:493`, read at `:1190`): a stack buffer reused before printing ends yields
   corrupted output — not documented as forbidden.
+- **LCD-N5** (new, second pass) Sticky-error accounting counts `process()` calls, not
+  failed transactions (`src:506-534`): one failed write is counted on every call — 10
+  calls abort the command even if the bus recovered in between; after
+  `MAX_ERROR_COUNT_HIT` every further `process()` re-enters the abort branch.
+- **LCD-N6** (new, second pass) `hd44780_lcd_set_entry_mode` stores any value without
+  validation (`src:393-410`); the `UNSUPPORTED_VALUE` path of
+  `hd44780_lcd_confgure_display` returns without setting `last_error` (`src:337-341`).
+- **LCD-N7** (new, second pass) `hd44780_lcd_process()` returns `DEVICE_WRONG_STATE`
+  when NOT_INITIALISED without updating `last_error` (`src:526-529`), so
+  `hd44780_lcd_get_last_error()` can report a stale OK.
 
 ## Hardware alignment notes (OK)
 - 4-bit init sequence follows the Hitachi procedure (3 × 0x30 with 40/5/1 ms spacing,

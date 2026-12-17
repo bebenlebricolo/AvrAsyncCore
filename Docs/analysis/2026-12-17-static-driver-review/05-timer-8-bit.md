@@ -18,6 +18,14 @@ and `Tests/`. Findings sorted by severity.
   so it passes despite the bug.
 - **Suggested fix**: parenthesize as `((waveform & (1U << 2U)) << 1U)`.
 
+### T8-C2 — No NULL checks on handle pointers (recalibrated from T8-M3, second pass)
+- **Refs**: handle fields dereferenced throughout `src/timer_8_bit.c` (e.g. `:419, 657,
+  661, 667, 819, 839`); `TIMER_ERROR_NULL_HANDLE` documented in `timer_8_bit.h` but
+  never returned. An app `config.c` leaving any handle field NULL → deref of address 0.
+- **Impact**: CRITICAL per the current legend (NULL deref reachable from app config).
+- **Suggested fix**: validate all handle pointers in every public function; add and
+  return `TIMER_ERROR_NULL_HANDLE`.
+
 ## MAJOR
 
 ### T8-M1 — Interrupt flags cleared by writing 0 to TIFR
@@ -32,11 +40,23 @@ and `Tests/`. Findings sorted by severity.
   immediately overwritten by `ret = timer_8_bit_reconfigure(id, config)` which returns
   OK. The documented guard is inoperative.
 
-### T8-M3 — No NULL checks on handle pointers; compute helpers dereference unchecked pointers
-- **Refs**: handle fields dereferenced throughout the `.c`; `TIMER_ERROR_NULL_HANDLE`
-  documented (`timer_8_bit.h`) but never returned; `timer_8_bit_compute_matching_parameters`
-  / `compute_closest_prescaler` (`~:100-160`) dereference all pointer args without
-  checks, unlike the rest of the driver.
+### T8-M3 — Compute helpers dereference unchecked pointer args; `target_freq == 0` divides by zero (handle-pointer part moved to T8-C2)
+- **Refs**: `timer_8_bit_compute_matching_parameters` / `compute_closest_prescaler`
+  (`timer_8_bit.c:~100-160`) dereference all pointer args without NULL checks, unlike the
+  rest of the driver; `timer_generic.c:64,134` compute `clock_freq / target_frequency`
+  with no zero guard (SIGFPE on host, garbage on AVR).
+- **Suggested fix**: NULL-check all pointer params (`TIMER_ERROR_NULL_POINTER`), reject
+  `target_freq == 0` / `clock_freq == 0` with `TIMER_ERROR_CONFIG`.
+
+### T8-M4 — `write_config` does not clear the CS bits, so "timer does not start yet" is not guaranteed (new, second pass)
+- **Refs**: `src/timer_8_bit.c:678-700` — TCCRB is only modified for WGM2/FOC; CS bits
+  are left untouched. On a chip where the timer is already clocked before `init()` (e.g.
+  an Arduino bootloader leaves Timer0 running), `init()` leaves the counter running
+  with the bootloader's prescaler until `start()` — contradicting the header contract
+  "Timer does not start yet, but will be fully configured". Confidence: PROBABLE —
+  requires a pre-clocked timer at init.
+- **Suggested fix**: explicitly clear CS bits in `timer_8_bit_write_config()`:
+  `*(handle->TCCRB) &= ~CS_MSK;`.
 
 ## MINOR
 

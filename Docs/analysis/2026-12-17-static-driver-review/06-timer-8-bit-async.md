@@ -12,6 +12,13 @@ by severity.
   setter; modes 5/7 broken. `write_config` (`:768`) uses the correct form.
   Test (`Tests/timer_8_bit_async_tests.cpp:415-419`) only uses a mode with bit 2 clear.
 
+### T8A-C2 — No NULL checks on handle pointers, ASSR included (recalibrated from T8A-M4, second pass)
+- **Refs**: handle fields dereferenced throughout `src/timer_8_bit_async.c` (e.g.
+  `:146, 204, 279`); `check_reg_busy` dereferences `ASSR_REG` before any validation;
+  `TIMER_ERROR_NULL_HANDLE` documented but never returned. CRITICAL per the current
+  legend (NULL deref reachable from app config).
+- **Suggested fix**: validate all handle pointers in every public function.
+
 ## MAJOR
 
 ### T8A-M1 — TIFR cleared by writing 0

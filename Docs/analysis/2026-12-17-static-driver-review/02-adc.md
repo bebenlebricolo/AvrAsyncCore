@@ -46,7 +46,7 @@ Static review of `inc/adc.h`, `inc/adc_reg.h`, `private_inc/adc_stack.h`, `src/a
 - An ISR between the read and the write can corrupt the state (transient `index >=
   count`, modulo by a half-updated `count`).
 
-### ADC-M7 — Handle dereferenced without NULL check; `ADC_ERROR_NULL_HANDLE` never raised
+### ADC-M7 — Handle dereferenced without NULL check; `ADC_ERROR_NULL_HANDLE` never raised (recalibrated MAJOR → CRITICAL: reachable from the shipped ExampleApp, which never wires `config.handle`)
 - **Refs**: `src/adc.c:171-185` (init writes registers through the handle),
   `inc/adc.h:67` (error code declared, never used), `src/adc.c:146-154`
   (`adc_config_hal_reset` sets handle pointers to NULL)
@@ -54,6 +54,26 @@ Static review of `inc/adc.h`, `inc/adc_reg.h`, `private_inc/adc_stack.h`, `src/a
   NULL dereference. Also a race window in `adc_base_deinit` (`adc.c:193-215`): handle
   set to NULL while an ADC interrupt can still fire; and the real (non-UNIT_TESTING)
   ISR `adc.c:395-399` has no guard at all (does not check ADIF/ADIE/initialised).
+
+### ADC-M8 — Voltage-reference enum values swapped vs datasheet (new, second pass)
+- **Refs**: `inc/adc_reg.h:88-92` — `ADC_VOLTAGE_REF_INTERNAL_1V1 = 0x00`,
+  `ADC_VOLTAGE_REF_AREF_PIN = 0x03`, applied at `src/adc.c:171` via
+  `(config->ref << REFS0)` with `REF_MSK 0xC0`. Datasheet ADMUX REFS1:0 table:
+  `00` = external AREF pin, `01` = AVCC, `11` = internal 1.1 V. The enum therefore
+  selects the AREF pin when 1.1 V is requested and vice versa; the default config
+  computes `adc_read_millivolt` with 1100 mV while the hardware uses AREF.
+- **Impact**: wrong reference voltage on target — all millivolt readings are wrong.
+  Host tests cannot catch it (`adc_driver_tests.cpp:130` round-trips the enum value).
+- **Suggested fix**: swap the two values (`INTERNAL_1V1 = 0x03`, `AREF_PIN = 0x00`).
+
+### ADC-M9 — ADIF clear commented out on target builds (new, second pass)
+- **Refs**: `src/adc.c:305-315` — the `#else` (target) branch has the ADIF clear
+  commented out; only the `UNIT_TESTING` branch clears it. ADIF is write-1-to-clear and
+  is auto-cleared only by the genuine ADC conversion-complete vector. If
+  `adc_isr_handler` is ever called from another context with ADIE=1, or a stale ADIF
+  remains when interrupt mode is enabled, the result is an interrupt storm (firmware
+  livelock). Confidence: PROBABLE — depends on app ISR wiring.
+- **Suggested fix**: unconditionally write 1 to ADIF in the shared helper.
 
 ## MINOR
 
@@ -68,6 +88,10 @@ Static review of `inc/adc.h`, `inc/adc_reg.h`, `private_inc/adc_stack.h`, `src/a
   (`adc.c:117`).
 - **ADC-N5** `adc_digital_in_t` enum / DIDR0 declared but never wired in the handle
   (`adc_reg.h:143-153`, `adc.h:95-108`).
+- **ADC-N6** (new, second pass) `adc_stack_unregister_channel` fixes up `stack->index`
+  only when the removed element *is* the current index; when it is before the current
+  index, `index` is not decremented → the scan pointer skips/shifts one channel until
+  the next wrap (`adc_stack.c:157-160`).
 
 ## Untested areas
 - `adc_start`/`adc_stop`, `adc_base_deinit` (register clearing), re-init with a

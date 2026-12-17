@@ -3,6 +3,15 @@
 Static review of `inc/timer_16_bit.h`, `inc/timer_16_bit_reg.h`, `src/timer_16_bit.c`
 and `Tests/`. Findings sorted by severity.
 
+## CRITICAL
+
+### T16-C1 — No NULL checks on the 12 handle pointers (recalibrated from T16-M5, second pass)
+- **Refs**: handle fields dereferenced throughout `src/timer_16_bit.c` (e.g. `:186,
+  261, 449`); `TIMER_ERROR_NULL_HANDLE` documented in `timer_16_bit.h` but never
+  returned. A NULL field in the app `config.c` → deref of address 0. CRITICAL per the
+  current legend.
+- **Suggested fix**: validate all handle pointers in every public function.
+
 ## MAJOR
 
 ### T16-M1 — `get_input_capture_value` reads TCNT instead of ICR
