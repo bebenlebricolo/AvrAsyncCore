@@ -49,8 +49,23 @@ cross-component architectural divergences are caught.
 
 ## Severity legend (use exactly these levels)
 
-- **CRITICAL** — wrong hardware behavior on target, or possible memory corruption
-  (OOB write). Fix before any on-hardware use.
+Severity measures the **worst-case consequence of the failure in the deployed system**,
+not just the defect class. Calibrate with these anchors:
+
+- A failure that can **deadlock/block the MCU** (e.g. infinite ISR loop, livelock,
+  stuck state machine) on a system that must react in time to prevent material damage
+  or personal harm outranks a misconfiguration that is merely hard to debug.
+- **Memory corruption** (OOB write, NULL deref reachable from app config) is always
+  CRITICAL regardless of how unlikely the trigger seems.
+- A wrong-but-bounded hardware setting (e.g. an inverted pull-up bit) that cannot
+  escalate beyond "feature broken, debug annoying" is typically MAJOR.
+
+When unsure between two levels, pick the **higher** one and record the reasoning plus
+the trigger conditions in the finding (see confidence levels below).
+
+- **CRITICAL** — possible memory corruption (OOB write), or a failure mode that can
+  hang/livelock the firmware or break real-time reaction on target (e.g. infinite ISR
+  loop). Fix before any on-hardware use.
 - **MAJOR** — incorrect behavior in real conditions (inverted logic, races, missing
   flag handling) or violation of a documented API contract.
 - **MINOR** — style, doc, dead code, limited-impact edge cases.
@@ -73,6 +88,19 @@ Docs/analysis/<date>-static-driver-review/
 - Every finding gets a stable ID `<COMPONENT>-<C|M|N><n>` (e.g. `I2C-C1`, `T8-M2`)
   so it can be referenced from GitHub issues, plus `file:line` references, a short
   description, the impact, and a suggested fix direction.
+- Every finding also carries a **confidence level** and what would refute it:
+  - `CONFIRMED` — verified by direct reading of the code and the datasheet (state the
+    datasheet section);
+  - `PROBABLE` — very likely, but depends on a configuration or a call pattern (state
+    which);
+  - `HYPOTHESIS` — needs on-hardware or ISR-context validation to confirm (state the
+    experiment that would refute it);
+  - `STYLE` — architectural/documentation improvement, not a defect.
+  Severity is intrinsic gravity only; record trigger conditions and application impact
+  separately from the severity label.
+- For ISR↔main shared-data fixes, prefer `ATOMIC_BLOCK` / SREG save-restore over raw
+  `cli()/sei()`, keep critical sections short, and don't introduce cross-module
+  dependencies in the fix.
 - Each component file ends with an **Untested areas** section.
 - The Readme ends with a **Limitations** section (static only, stub blind spots,
   single-threaded tests).
