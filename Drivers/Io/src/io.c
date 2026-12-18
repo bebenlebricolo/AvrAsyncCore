@@ -1,8 +1,7 @@
 #include "io.h"
+#include "io_reg.h"
 
 #include <stddef.h>
-
-#define PUD_MSK (0x10)
 
 static bool initialised = false;
 
