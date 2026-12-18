@@ -49,7 +49,7 @@ timer_8_bit_async_handle_t timer_8_bit_async_static_handle[TIMER_8_BIT_ASYNC_COU
         .TIMSK = &timer_8_bit_async_registers_stub.TIMSK,
         .TIFR = &timer_8_bit_async_registers_stub.TIFR,
         .ASSR_REG = &timer_8_bit_async_registers_stub.ASSR_REG,
-        .GTCCR = &timer_8_bit_async_registers_stub.GTCCR
+        .GTCCR_REG = &timer_8_bit_async_registers_stub.GTCCR_REG
     }
 };
 

@@ -50,7 +50,7 @@ typedef struct
     volatile uint8_t TIMSK; /**< Timer Interrupt Mask register          */
     volatile uint8_t TIFR;  /**< Timer Interrupt Flags register         */
     volatile uint8_t ASSR_REG;  /**< Asynchronous status register           */
-    volatile uint8_t GTCCR; /**< General Timer/Counter Control register */
+    volatile uint8_t GTCCR_REG; /**< General Timer/Counter Control register */
 } timer_8_bit_async_registers_stub_t;
 
 extern timer_8_bit_async_registers_stub_t timer_8_bit_async_registers_stub;

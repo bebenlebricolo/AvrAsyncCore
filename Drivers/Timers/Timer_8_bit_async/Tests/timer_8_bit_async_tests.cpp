@@ -718,7 +718,7 @@ TEST_F(Timer8BitAsyncFixture, test_clock_source_selection)
     ret = timer_8_bit_async_reconfigure(DT_ID, &config);
     ASSERT_EQ(TIMER_ERROR_OK, ret);
     ASSERT_EQ(timer_8_bit_async_registers_stub.ASSR_REG & (AS2_MSK | EXCLK_MSK), AS2_MSK | EXCLK_MSK);
-    ASSERT_EQ(timer_8_bit_async_registers_stub.GTCCR & PSRASY_MSK, PSRASY_MSK);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.GTCCR_REG & PSRASY_MSK, PSRASY_MSK);
 
     // Switching back to the internal clock must clear EXCLK and AS2
     config.timing_config.clock_source = TIMER8BIT_ASYNC_CLK_SOURCE_INTERNAL;

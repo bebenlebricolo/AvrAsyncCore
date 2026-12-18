@@ -1067,10 +1067,10 @@ timer_error_t timer_8_bit_async_reconfigure(uint8_t id, timer_8_bit_async_config
 		}
 	}
 
-	/* Reset the asynchronous prescaler so the new configuration applies from a clean state (GTCCR is optional) */
-	if (NULL != timer_8_bit_async_static_handle[id].GTCCR)
+	/* Reset the asynchronous prescaler so the new configuration applies from a clean state (GTCCR_REG is optional) */
+	if (NULL != timer_8_bit_async_static_handle[id].GTCCR_REG)
 	{
-		*(timer_8_bit_async_static_handle[id].GTCCR) = PSRASY_MSK;
+		*(timer_8_bit_async_static_handle[id].GTCCR_REG) = PSRASY_MSK;
 	}
 
 	/* Then rewrite its configuration */
