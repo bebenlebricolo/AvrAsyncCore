@@ -548,6 +548,16 @@ TEST_F(Timer8BitFixture, test_interrupt_enable_flags)
     ASSERT_EQ(0, memcmp(&config.interrupt_config, &received_interrupt_config, sizeof(timer_8_bit_interrupt_config_t)));
 }
 
+TEST_F(Timer8BitFixture, test_init_clears_interrupt_flags)
+{
+    // TIFR flags are write-1-to-clear on hardware : init must write the flag masks,
+    // not 0. The flat-memory stub records the written value, so we can assert on it.
+    timer_8_bit_registers_stub.TIFR = 0x00U;
+    timer_error_t ret = timer_8_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_registers_stub.TIFR, TOV_MSK | OCFA_MSK | OCFB_MSK);
+}
+
 TEST_F(Timer8BitFixture, test_initialisation_deinitialisation)
 {
     timer_error_t ret = TIMER_ERROR_OK;
