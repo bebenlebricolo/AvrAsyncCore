@@ -89,6 +89,23 @@ typedef struct
 } i2c_master_buffer_t;
 static i2c_master_buffer_t master_buffer[I2C_DEVICES_COUNT] = {0};
 
+/* Per-instance retry / progress counters used by the process helpers below.
+   These used to be function-local statics, which would be shared between all
+   instances when I2C_DEVICES_COUNT > 1 */
+#ifdef I2C_IMPLEM_MASTER_TX
+static uint8_t master_tx_retries[I2C_DEVICES_COUNT] = {0};
+#endif
+#ifdef I2C_IMPLEM_MASTER_RX
+static uint8_t master_rx_retries[I2C_DEVICES_COUNT] = {0};
+#endif
+#ifdef I2C_IMPLEM_SLAVE_TX
+static uint8_t slave_tx_retries[I2C_DEVICES_COUNT] = {0};
+#endif
+#if defined(I2C_IMPLEM_SLAVE_RX)
+static uint8_t slave_rx_retries[I2C_DEVICES_COUNT] = {0};
+static uint8_t slave_rx_processed_bytes[I2C_DEVICES_COUNT] = {0};
+#endif
+
 #if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
 static uint8_t slave_received_bytes[I2C_DEVICES_COUNT] = {0};
 #endif
@@ -228,6 +245,19 @@ void i2c_driver_reset_memory(void)
     {
         volatile_memset(&internal_configuration[i], 0, sizeof(i2c_internal_config_t));
         volatile_memset(&master_buffer[i], 0, sizeof(i2c_master_buffer_t));
+        #ifdef I2C_IMPLEM_MASTER_TX
+        master_tx_retries[i] = 0;
+        #endif
+        #ifdef I2C_IMPLEM_MASTER_RX
+        master_rx_retries[i] = 0;
+        #endif
+        #ifdef I2C_IMPLEM_SLAVE_TX
+        slave_tx_retries[i] = 0;
+        #endif
+        #if defined(I2C_IMPLEM_SLAVE_RX)
+        slave_rx_retries[i] = 0;
+        slave_rx_processed_bytes[i] = 0;
+        #endif
     }
 }
 
@@ -782,7 +812,6 @@ static i2c_error_t i2c_master_tx_process(const uint8_t id)
 }
 #else
 {
-    static uint8_t retries = 0;
     i2c_error_t ret = I2C_ERROR_OK;
 
     const volatile uint8_t status = *internal_configuration[id].handle._TWSR & TWS_MSK;
@@ -804,14 +833,14 @@ static i2c_error_t i2c_master_tx_process(const uint8_t id)
             set_TWCR_register(id, *internal_configuration[id].handle._TWCR & ~TWSTA_MSK);
             //*internal_configuration[id].handle._TWCR &= ~TWSTA_MSK;
 
-            retries = 0;
+            master_tx_retries[id] = 0;
             break;
 
         case MAS_TX_SLAVE_WRITE_NACK:
             // Slave did not reply correctly to its address, or some issue were encountered on I2C line
             // Resend Slave + write command
             *internal_configuration[id].handle._TWDR = master_buffer[id].command;
-            retries++;
+            master_tx_retries[id]++;
             break;
 
         case MAS_TX_DATA_TRANSMITTED_ACK:
@@ -850,13 +879,13 @@ static i2c_error_t i2c_master_tx_process(const uint8_t id)
                     internal_configuration[id].state = I2C_STATE_MASTER_TX_FINISHED;
                 }
             }
-            retries = 0;
+            master_tx_retries[id] = 0;
             break;
 
         case MAS_TX_DATA_TRANSMITTED_NACK:
             // Resend last byte of data
             *internal_configuration[id].handle._TWDR = *get_current_master_buffer_byte(id) ;
-            retries++;
+            master_tx_retries[id]++;
             break;
 
         case MAS_TX_ARBITRATION_LOST:
@@ -864,7 +893,7 @@ static i2c_error_t i2c_master_tx_process(const uint8_t id)
             // Restore peripheral to its original state
             reset_i2c_master_buffer(id);
             internal_configuration[id].state = I2C_STATE_READY;
-            retries = 0;
+            master_tx_retries[id] = 0;
             break;
     }
 
@@ -872,7 +901,7 @@ static i2c_error_t i2c_master_tx_process(const uint8_t id)
        end the transmission by writing a Stop condition
        Note : if maximum available retries is set to 0, it means we don't want to use the retry feature at all */
     if ((0 != master_buffer[id].retries)
-        && (master_buffer[id].retries < retries))
+        && (master_buffer[id].retries < master_tx_retries[id]))
     {
         reset_i2c_master_buffer(id);
         internal_configuration[id].state = I2C_STATE_READY;
@@ -881,7 +910,7 @@ static i2c_error_t i2c_master_tx_process(const uint8_t id)
 
         //*internal_configuration[id].handle._TWCR ((= (*internal_configuration[id].handle._TWCR& )~TWINT_MSK) | TWSTO_MSK;
         //*internal_configuration[id].handle._TWCR &= ~(TWSTA_MSK | TWEA_MSK);
-        retries = 0;
+        master_tx_retries[id] = 0;
         ret = I2C_ERROR_MAX_RETRIES_HIT;
     }
 
@@ -898,7 +927,6 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
 }
 #else
 {
-    static uint8_t retries = 0;
     i2c_error_t ret = I2C_ERROR_OK;
 
 
@@ -930,13 +958,13 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
             /* The slave being read from recognized its address and is ready to transmit data over the bus
              * Send an acknowledge bit 'ACK' to tell that we are ready to accept data                       */
             *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~(TWINT_MSK | TWSTA_MSK)) | TWEA_MSK;
-            retries = 0;
+            master_rx_retries[id] = 0;
             break;
 
         case MAS_RX_SLAVE_READ_NACK:
             /* Slave did not reply correctly to its address, or some issue were encountered on I2C line
                TWI hardware will resend a Start condition automatically, which will switch back to the MAS_RX_REPEATED_START case above */
-            retries++;
+            master_rx_retries[id]++;
             break;
 
         case MAS_RX_DATA_RECEIVED_ACK:
@@ -971,7 +999,7 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
                 *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~(TWINT_MSK)) | (TWEA_MSK);
             }
 
-            retries = 0;
+            master_rx_retries[id] = 0;
             break;
 
         case MAS_RX_DATA_RECEIVED_NACK:
@@ -988,7 +1016,7 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
                 master_buffer[id].index = 1U;
 
                 *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWEA_MSK;
-                retries++;
+                master_rx_retries[id]++;
             }
             break;
 
@@ -997,21 +1025,21 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
             // Restore peripheral to its original state
             reset_i2c_master_buffer(id);
             internal_configuration[id].state = I2C_STATE_READY;
-            retries = 0;
+            master_rx_retries[id] = 0;
             break;
     }
 
     // If maximum retries count was hit, reset peripheral back to its default state and
     // end the transmission by writing a Stop condition
     if ((0 != master_buffer[id].retries)
-        && (master_buffer[id].retries < retries))
+        && (master_buffer[id].retries < master_rx_retries[id]))
     {
         reset_i2c_master_buffer(id);
         internal_configuration[id].state = I2C_STATE_READY;
         internal_configuration[id].request_type = I2C_REQUEST_IDLE;
         *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWSTO_MSK;
         *internal_configuration[id].handle._TWCR &= ~(TWSTA_MSK | TWEA_MSK);
-        retries = 0;
+        master_rx_retries[id] = 0;
         ret = I2C_ERROR_MAX_RETRIES_HIT;
     }
 
@@ -1027,7 +1055,6 @@ static i2c_error_t i2c_slave_tx_process(const uint8_t id)
 }
 #else
 {
-    static uint8_t retries = 0;
     i2c_error_t ret = I2C_ERROR_OK;
     i2c_slave_handler_error_t sla_err = I2C_SLAVE_HANDLER_ERROR_OK;
 
@@ -1069,7 +1096,7 @@ static i2c_error_t i2c_slave_tx_process(const uint8_t id)
             {
                 // Send back an "error" code in the form of a NACK
                 *internal_configuration[id].handle._TWCR &= ~TWEA_MSK;
-                retries++;
+                slave_tx_retries[id]++;
             }
             break;
 
@@ -1094,7 +1121,7 @@ static i2c_error_t i2c_slave_tx_process(const uint8_t id)
                 // Slave shall send back a NACK command and switch to the next statement (DATA transmitted and NACK received)
                 *internal_configuration[id].handle._TWDR = 0;
                 *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~(TWINT_MSK | TWEA_MSK));
-                retries++;
+                slave_tx_retries[id]++;
             }
             break;
 
@@ -1115,7 +1142,7 @@ static i2c_error_t i2c_slave_tx_process(const uint8_t id)
                be needed to reinitiate a transmission) */
             *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWEA_MSK ;
             internal_configuration[id].state = I2C_STATE_READY;
-            retries = 0;
+            slave_tx_retries[id] = 0;
             break;
     }
 
@@ -1123,7 +1150,7 @@ static i2c_error_t i2c_slave_tx_process(const uint8_t id)
     // If maximum retries count was hit, reset peripheral back to its default state and
     // end the transmission by writing a Stop condition
     if ((0 != slave_buffer[id].retries)
-        && (slave_buffer[id].retries < retries))
+        && (slave_buffer[id].retries < slave_tx_retries[id]))
     {
         internal_configuration[id].state = I2C_STATE_READY;
         reset_i2c_slave_buffer(id);
@@ -1132,7 +1159,7 @@ static i2c_error_t i2c_slave_tx_process(const uint8_t id)
         *internal_configuration[id].handle._TWCR &= ~TWIE_MSK;
 
         *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWIE_MSK;
-        retries = 0;
+        slave_tx_retries[id] = 0;
         ret = I2C_ERROR_MAX_RETRIES_HIT;
     }
 #endif
@@ -1149,8 +1176,6 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
 }
 #else
 {
-    static uint8_t retries = 0;
-    static uint8_t processed_bytes = 0;
     i2c_error_t ret = I2C_ERROR_OK;
     i2c_slave_handler_error_t sla_err = I2C_SLAVE_HANDLER_ERROR_OK;
 
@@ -1176,10 +1201,10 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
         case SLA_RX_ARBITRATION_LOST_OWN_ADDR_RECEIVED_ACK :
         case SLA_RX_GENERAL_CALL_RECEIVED_ACK :
         case SLA_RX_ARBITRATION_LOST_GENERAL_CALL_RECEIVED_ACK :
-            if (processed_bytes == 0)
+            if (slave_rx_processed_bytes[id] == 0)
             {
                 // Drop this byte as it only contains Slave device's address in TWDR
-                processed_bytes++;
+                slave_rx_processed_bytes[id]++;
                 break;
             }
             // Lock buffer in order to tell to the caller data is being used
@@ -1190,13 +1215,13 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
             {
                 /* Command handler has initialised data structures and buffer pointers */
                 *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWEA_MSK;
-                ++processed_bytes;
+                ++slave_rx_processed_bytes[id];
             }
             else
             {
                 // An error was encountered inside command handler
                 *internal_configuration[id].handle._TWCR &= ~TWEA_MSK;
-                retries++;
+                slave_rx_retries[id]++;
             }
             break;
 
@@ -1209,14 +1234,14 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
             if (I2C_SLAVE_HANDLER_ERROR_OK == sla_err)
             {
                 *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWEA_MSK;
-                ++processed_bytes;
+                ++slave_rx_processed_bytes[id];
             }
             else
             {
                 // Forbidden access : master tries to write past the end of the allocated buffer
                 // Slave shall send back a NACK command and switch to the next statement (DATA received and NACK sent)
                 *internal_configuration[id].handle._TWCR &= ~TWEA_MSK;
-                retries++;
+                slave_rx_retries[id]++;
             }
             break;
 
@@ -1235,7 +1260,7 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
             /* Only one byte processed : we have just consumed the opcode, ready to switch to the not addressed Slave mode
                And allow this slave to recognize its own address (or general call, if enabled) */
             *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWEA_MSK;
-            processed_bytes = 0;
+            slave_rx_processed_bytes[id] = 0;
             internal_configuration[id].state = I2C_STATE_READY;
             break;
 
@@ -1248,8 +1273,8 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
         default:
             *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWEA_MSK;
             internal_configuration[id].state = I2C_STATE_READY;
-            processed_bytes = 0;
-            retries = 0;
+            slave_rx_processed_bytes[id] = 0;
+            slave_rx_retries[id] = 0;
             break;
     }
 
@@ -1257,14 +1282,14 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
     // If maximum retries count was hit, reset peripheral back to its default state and
     // end the transmission by writing a Stop condition
     if ((0 != slave_buffer[id].retries)
-        && (slave_buffer[id].retries < retries))
+        && (slave_buffer[id].retries < slave_rx_retries[id]))
     {
         internal_configuration[id].state = I2C_STATE_READY;
         reset_i2c_slave_buffer(id);
         // Force TWI to stop any transmission (hard reset by toggling it off and back on)
         *internal_configuration[id].handle._TWCR &= ~TWIE_MSK;
         *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWIE_MSK;
-        retries = 0;
+        slave_rx_retries[id] = 0;
         ret = I2C_ERROR_MAX_RETRIES_HIT;
     }
 #endif
