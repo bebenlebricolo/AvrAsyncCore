@@ -1054,7 +1054,7 @@ static i2c_error_t i2c_slave_tx_process(const uint8_t id)
             // Copy data to buffer, now this is a read!
 
             // A previous write command was issued and i2c handling buffers shall have been initialised
-            sla_err = internal_configuration->slave.data_handler(&slave_received_bytes[id], I2C_REQUEST_WRITE);
+            sla_err = internal_configuration->slave.data_handler(&slave_received_bytes[id], I2C_REQUEST_READ);
             if (I2C_SLAVE_HANDLER_ERROR_OK == sla_err)
             {
                 *internal_configuration[id].handle._TWDR = slave_received_bytes[id];
@@ -1077,7 +1077,7 @@ static i2c_error_t i2c_slave_tx_process(const uint8_t id)
             // Previous data read from master was successful (received 'ACK'), now we assume that
             // our buffer has been correctly initialised by i2c read command handler and we can proceed
             // Note : if i2c command handler sets the buffer to point to a wrong place, this will either : 1) crash or 2) read from unwanted memory locations
-            sla_err = internal_configuration->slave.data_handler(&slave_received_bytes[id], I2C_REQUEST_WRITE);
+            sla_err = internal_configuration->slave.data_handler(&slave_received_bytes[id], I2C_REQUEST_READ);
             if (I2C_SLAVE_HANDLER_ERROR_OK == sla_err)
             {
                 *internal_configuration[id].handle._TWDR = slave_received_bytes[id];
@@ -1185,7 +1185,7 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
             // Lock buffer in order to tell to the caller data is being used
             /* Receiving I2C data, consumes it (application will know how to process it) */
             slave_received_bytes[id] = *internal_configuration[id].handle._TWDR;
-            sla_err = internal_configuration[id].slave.data_handler(&slave_received_bytes[id], I2C_REQUEST_READ);
+            sla_err = internal_configuration[id].slave.data_handler(&slave_received_bytes[id], I2C_REQUEST_WRITE);
             if (I2C_SLAVE_HANDLER_ERROR_OK == sla_err)
             {
                 /* Command handler has initialised data structures and buffer pointers */
@@ -1205,7 +1205,7 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
             // First byte of data contains the command code
             /* Write is accepted because we are still well inside the targeted buffer boundaries */
             slave_received_bytes[id] = *internal_configuration[id].handle._TWDR;
-            sla_err = internal_configuration[id].slave.data_handler(&slave_received_bytes[id], I2C_REQUEST_READ);
+            sla_err = internal_configuration[id].slave.data_handler(&slave_received_bytes[id], I2C_REQUEST_WRITE);
             if (I2C_SLAVE_HANDLER_ERROR_OK == sla_err)
             {
                 *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWEA_MSK;
