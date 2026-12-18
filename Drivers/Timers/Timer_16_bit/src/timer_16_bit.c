@@ -85,6 +85,16 @@ timer_error_t timer_16_bit_compute_matching_parameters(const uint32_t * const cl
                                                        uint16_t * const ocr,
                                                        uint16_t * const accumulator)
 {
+    if ((NULL == clock_freq) || (NULL == target_freq) || (NULL == prescaler) ||
+        (NULL == ocr) || (NULL == accumulator))
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    if ((0U == *clock_freq) || (0U == *target_freq))
+    {
+        return TIMER_ERROR_CONFIG;
+    }
+
     timer_generic_parameters_t parameters =
     {
         .input =
@@ -114,6 +124,15 @@ timer_error_t timer_16_bit_compute_closest_prescaler(const uint32_t * const cloc
                                             const timer_generic_resolution_t resolution,
                                             timer_16_bit_prescaler_selection_t * const prescaler)
 {
+    if ((NULL == clock_freq) || (NULL == target_freq) || (NULL == prescaler))
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    if ((0U == *clock_freq) || (0U == *target_freq))
+    {
+        return TIMER_ERROR_CONFIG;
+    }
+
     timer_generic_parameters_t parameters =
     {
         .input =
@@ -141,6 +160,20 @@ static inline timer_error_t check_id(uint8_t id)
     if (id >= TIMER_16_BIT_COUNT)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    return TIMER_ERROR_OK;
+}
+
+static inline timer_error_t check_handle(const timer_16_bit_handle_t * const handle)
+{
+    if ((NULL == handle->TCCRA) || (NULL == handle->TCCRB) || (NULL == handle->TCCRC) ||
+        (NULL == handle->TCNT_H) || (NULL == handle->TCNT_L) ||
+        (NULL == handle->OCRA_H) || (NULL == handle->OCRA_L) ||
+        (NULL == handle->OCRB_H) || (NULL == handle->OCRB_L) ||
+        (NULL == handle->ICR_H)  || (NULL == handle->ICR_L)  ||
+        (NULL == handle->TIMSK) || (NULL == handle->TIFR))
+    {
+        return TIMER_ERROR_NULL_HANDLE;
     }
     return TIMER_ERROR_OK;
 }
@@ -189,6 +222,11 @@ timer_error_t timer_16_bit_set_force_compare_config(uint8_t id, timer_16_bit_for
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
     if (NULL == force_comp_config)
     {
         return TIMER_ERROR_NULL_POINTER;
@@ -221,6 +259,11 @@ timer_error_t timer_16_bit_get_force_compare_config(uint8_t id, timer_16_bit_for
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -258,6 +301,11 @@ timer_error_t timer_16_bit_set_interrupt_config(uint8_t id, timer_16_bit_interru
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -322,6 +370,11 @@ timer_error_t timer_16_bit_get_interrupt_config(uint8_t id, timer_16_bit_interru
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     if (NULL == it_config)
     {
@@ -378,6 +431,11 @@ timer_error_t timer_16_bit_get_interrupt_flags(uint8_t id, timer_16_bit_interrup
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -453,8 +511,11 @@ timer_error_t timer_16_bit_set_prescaler(uint8_t id, const timer_16_bit_prescale
     {
         return ret;
     }
-
-
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     *(handle->TCCRB) = (*(handle->TCCRB) & ~CS_MSK) | prescaler;
     return ret;
@@ -465,6 +526,11 @@ timer_error_t timer_16_bit_get_prescaler(uint8_t id, timer_16_bit_prescaler_sele
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -488,6 +554,11 @@ timer_error_t timer_16_bit_set_compare_match_A(uint8_t id, const timer_16_bit_co
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     *(handle->TCCRA) = (*(handle->TCCRA) & ~COMA_MSK) | (compA << COMA0_BIT);
     return ret;
@@ -498,6 +569,11 @@ timer_error_t timer_16_bit_get_compare_match_A(uint8_t id, timer_16_bit_compare_
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -521,6 +597,11 @@ timer_error_t timer_16_bit_set_compare_match_B(uint8_t id, timer_16_bit_compare_
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     *(handle->TCCRA) = (*(handle->TCCRA) & ~COMB_MSK) | (compB << COMB0_BIT);
     return ret;
@@ -531,6 +612,11 @@ timer_error_t timer_16_bit_get_compare_match_B(uint8_t id, timer_16_bit_compare_
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -554,6 +640,11 @@ timer_error_t timer_16_bit_set_waveform_generation(uint8_t id, const timer_16_bi
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     *(handle->TCCRA) = (*(handle->TCCRA) & ~(WGM0_MSK | WGM1_MSK)) | (waveform & (WGM0_MSK | WGM1_MSK));
     /* Select bit index 2 and 3 (0x3 -> 0b11) of waveform mode (matches datasheet bit mapping) and store it to bit index 3 of TCCRB with one more bitshift */
@@ -567,6 +658,11 @@ timer_error_t timer_16_bit_set_input_compare_noise_canceler(uint8_t id, const bo
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -593,6 +689,11 @@ timer_error_t timer_16_bit_get_input_compare_noise_canceler(uint8_t id, bool * c
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     if (NULL == enabled)
     {
@@ -612,6 +713,11 @@ timer_error_t timer_16_bit_set_input_compare_edge_select(uint8_t id, const timer
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     *(handle->TCCRB) =  (*(handle->TCCRB) & ~ICES_MSK) | (edge << ICES_BIT);
     return ret;
@@ -622,6 +728,11 @@ timer_error_t timer_16_bit_get_input_compare_edge_select(uint8_t id, timer_16_bi
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -652,6 +763,11 @@ timer_error_t timer_16_bit_get_input_capture_value(uint8_t id, uint16_t * ticks)
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     if (NULL == ticks)
     {
@@ -669,6 +785,11 @@ timer_error_t timer_16_bit_get_waveform_generation(uint8_t id, timer_16_bit_wave
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -694,6 +815,11 @@ timer_error_t timer_16_bit_set_counter_value(uint8_t id, const uint16_t * const 
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     /* Write new value to internal timer/counter register */
     *(handle->TCNT_L) = *ticks & 0xFF;
@@ -707,6 +833,11 @@ timer_error_t timer_16_bit_get_counter_value(uint8_t id, uint16_t * const ticks)
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -732,6 +863,11 @@ timer_error_t timer_16_bit_set_ocra_register_value(uint8_t id, const uint16_t * 
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     *(handle->OCRA_H) = (*ocra & 0xFF00) >> 8U;
     *(handle->OCRA_L) = (*ocra & 0xFF);
@@ -743,6 +879,11 @@ timer_error_t timer_16_bit_get_ocra_register_value(uint8_t id, uint16_t * const 
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -767,6 +908,11 @@ timer_error_t timer_16_bit_set_ocrb_register_value(uint8_t id, const uint16_t * 
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     *handle->OCRB_H = (*ocrb & 0xFF00) >> 8U;
     *handle->OCRB_L = (*ocrb & 0xFF);;
@@ -778,6 +924,11 @@ timer_error_t timer_16_bit_get_ocrb_register_value(uint8_t id, uint16_t * const 
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -802,6 +953,11 @@ timer_error_t timer_16_bit_set_icr_register_value(uint8_t id, const uint16_t icr
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     *handle->ICR_H = (icr & 0xFF00) >> 8U;
     *handle->ICR_L = (icr & 0xFF);;
@@ -813,6 +969,11 @@ timer_error_t timer_16_bit_get_icr_register_value(uint8_t id, uint16_t * const i
     timer_error_t ret = check_id(id);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -830,8 +991,13 @@ timer_error_t timer_16_bit_get_icr_register_value(uint8_t id, uint16_t * const i
 
 static timer_error_t timer_16_bit_write_config(uint8_t id, timer_16_bit_config_t * const config)
 {
-    timer_error_t ret = TIMER_ERROR_OK;
+    timer_error_t ret = check_handle(&timer_16_bit_static_handle[id]);
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
+
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     internal_config[id].prescaler = config->timing_config.prescaler;
 
@@ -929,6 +1095,12 @@ timer_error_t timer_16_bit_init(uint8_t id, timer_16_bit_config_t * const config
         return ret;
     }
 
+    ret = check_handle(&timer_16_bit_static_handle[id]);
+    if(TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+
     // Prevents multiple initialisations (misuse of the driver)
     if (true == internal_config[id].is_initialised)
     {
@@ -943,6 +1115,12 @@ timer_error_t timer_16_bit_init(uint8_t id, timer_16_bit_config_t * const config
 timer_error_t timer_16_bit_deinit(uint8_t id)
 {
     timer_error_t ret = check_id(id);
+    if(TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+
+    ret = check_handle(&timer_16_bit_static_handle[id]);
     if(TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -969,6 +1147,12 @@ timer_error_t timer_16_bit_deinit(uint8_t id)
 timer_error_t timer_16_bit_reconfigure(uint8_t id, timer_16_bit_config_t * const config)
 {
     timer_error_t ret = check_id(id);
+    if(TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+
+    ret = check_handle(&timer_16_bit_static_handle[id]);
     if(TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -1008,6 +1192,11 @@ timer_error_t timer_16_bit_start(uint8_t id)
     {
         return ret;
     }
+    ret = check_handle(handle);
+    if(TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     if (false == internal_config[id].is_initialised)
     {
@@ -1025,6 +1214,11 @@ timer_error_t timer_16_bit_stop(uint8_t id)
     timer_16_bit_handle_t * handle = &timer_16_bit_static_handle[id];
 
     if(TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(handle);
+    if (TIMER_ERROR_OK != ret)
     {
         return ret;
     }
