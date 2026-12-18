@@ -65,7 +65,8 @@ timer_error_t timer_generic_compute_parameters(timer_generic_parameters_t * cons
     {
         return TIMER_ERROR_NULL_POINTER;
     }
-    if ((0U == parameters->input.clock_freq) || (0U == parameters->input.target_frequency))
+    if ((0U == parameters->input.clock_freq) || (0U == parameters->input.target_frequency) ||
+        (parameters->input.target_frequency > parameters->input.clock_freq))
     {
         return TIMER_ERROR_CONFIG;
     }
@@ -144,7 +145,8 @@ timer_error_t timer_generic_find_closest_prescaler(timer_generic_parameters_t * 
     {
         return TIMER_ERROR_NULL_POINTER;
     }
-    if ((0U == parameters->input.clock_freq) || (0U == parameters->input.target_frequency))
+    if ((0U == parameters->input.clock_freq) || (0U == parameters->input.target_frequency) ||
+        (parameters->input.target_frequency > parameters->input.clock_freq))
     {
         return TIMER_ERROR_CONFIG;
     }

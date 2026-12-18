@@ -159,6 +159,14 @@ TEST(timer_generic_driver_tests, test_compute_parameters_guards)
     ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
     ret = timer_generic_find_closest_prescaler(&parameters);
     ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+
+    /* A target frequency above the clock frequency is unachievable : freq_ratio would be 0 */
+    parameters.input.clock_freq = 1'000'000U;
+    parameters.input.target_frequency = 2'000'000U;
+    ret = timer_generic_compute_parameters(&parameters);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_generic_find_closest_prescaler(&parameters);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
 }
 
 int main(int argc, char **argv)
