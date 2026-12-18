@@ -3,9 +3,18 @@
 Static review of `inc/timer_8_bit.h`, `inc/timer_8_bit_reg.h`, `src/timer_8_bit.c`
 and `Tests/`. Findings sorted by severity.
 
+> **Update 2026-12-18** — a fix pass has been applied on branch `timer_fixes_after_analysis`
+> (one commit per CRITICAL/MAJOR finding). Each finding below carries a `Status` line:
+> **FIXED** (with the commit hash and, where applicable, the GitHub issue) or **OPEN**
+> (MINOR findings, deferred to a follow-up pass). The review text itself is the original
+> 2026-12-17 snapshot and is left unchanged.
+
 ## CRITICAL
 
 ### T8-C1 — WGM2 is never written by the unitary waveform setter (operator precedence)
+- **Status (2026-12-18)**: FIXED — commit `ddd5564` (issue #38). Parenthesized as
+  `((waveform & (1U << 2U)) << 1U)`; test covers all waveform modes incl. 5 and 7 and was
+  verified to fail against the pre-fix code.
 - **Refs**: `src/timer_8_bit.c:520`:
   `*(handle->TCCRB) = (*(handle->TCCRB) & ~WGM2_MSK) | (waveform & (1U << 2U) << 1U);`
 - `<<` binds tighter than `&`, so the expression is `waveform & 0x08` — always 0 for WGM
@@ -19,6 +28,10 @@ and `Tests/`. Findings sorted by severity.
 - **Suggested fix**: parenthesize as `((waveform & (1U << 2U)) << 1U)`.
 
 ### T8-C2 — No NULL checks on handle pointers (recalibrated from T8-M3, second pass)
+- **Status (2026-12-18)**: FIXED — commit `c1af516`. `TIMER_ERROR_NULL_HANDLE` added to
+  `timer_error_t`; `check_handle()` called by every public function before touching the
+  registers. Test nulls out all handle fields and asserts each API returns
+  `TIMER_ERROR_NULL_HANDLE`.
 - **Refs**: handle fields dereferenced throughout `src/timer_8_bit.c` (e.g. `:419, 657,
   661, 667, 819, 839`); `TIMER_ERROR_NULL_HANDLE` documented in `timer_8_bit.h` but
   never returned. An app `config.c` leaving any handle field NULL → deref of address 0.
@@ -29,6 +42,10 @@ and `Tests/`. Findings sorted by severity.
 ## MAJOR
 
 ### T8-M1 — Interrupt flags cleared by writing 0 to TIFR
+- **Status (2026-12-18)**: FIXED — commit `34742d2`. `write_config` now writes
+  `TOV_MSK | OCFA_MSK | OCFB_MSK` (write-1-to-clear). Test asserts init writes the flag
+  masks to TIFR (real W1C semantics remain hardware-only, the flat stub records the
+  written value).
 - **Refs**: `src/timer_8_bit.c:657`: `*(handle->TIFR) = 0U;`
 - TIFR flags are write-**1**-to-clear; writing 0 clears nothing. Pending TOV/OCFA/OCFB
   flags survive init → spurious interrupt possible if TIMSK is enabled. The test
@@ -36,11 +53,18 @@ and `Tests/`. Findings sorted by severity.
 - **Suggested fix**: write the flag masks (e.g. `*TIFR = TOV_MSK | OCF_A_MSK | OCF_B_MSK`).
 
 ### T8-M2 — Double-init guard overwritten by reconfigure
+- **Status (2026-12-18)**: FIXED — commit `ff66237`. `timer_8_bit_init` now returns
+  `TIMER_ERROR_ALREADY_INITIALISED` early. Test asserts the second init is rejected and
+  that `reconfigure` still works afterwards.
 - **Refs**: `src/timer_8_bit.c:737-740`: `ret = TIMER_ERROR_ALREADY_INITIALISED` is
   immediately overwritten by `ret = timer_8_bit_reconfigure(id, config)` which returns
   OK. The documented guard is inoperative.
 
 ### T8-M3 — Compute helpers dereference unchecked pointer args; `target_freq == 0` divides by zero (handle-pointer part moved to T8-C2)
+- **Status (2026-12-18)**: FIXED — commit `69180ca`. NULL checks (`TIMER_ERROR_NULL_POINTER`)
+  and zero-frequency guards (`TIMER_ERROR_CONFIG`) added in both 8-bit helpers and in the
+  `timer_generic.c` implementations; `target_frequency > clock_freq` also rejected
+  (commit `da6a2d0`, TG-M1). Tests cover NULL and zero-frequency cases.
 - **Refs**: `timer_8_bit_compute_matching_parameters` / `compute_closest_prescaler`
   (`timer_8_bit.c:~100-160`) dereference all pointer args without NULL checks, unlike the
   rest of the driver; `timer_generic.c:64,134` compute `clock_freq / target_frequency`
@@ -49,6 +73,10 @@ and `Tests/`. Findings sorted by severity.
   `target_freq == 0` / `clock_freq == 0` with `TIMER_ERROR_CONFIG`.
 
 ### T8-M4 — `write_config` does not clear the CS bits, so "timer does not start yet" is not guaranteed (new, second pass)
+- **Status (2026-12-18)**: FIXED — commit `3133c2f`. `write_config` now clears the CS bits
+  (`*(handle->TCCRB) &= ~CS_MSK;`). Test simulates a pre-clocked timer (bootloader case)
+  and asserts init leaves CS clear while `start()` applies the configured prescaler. The
+  same pattern was applied to the async and 16-bit drivers (commits `fb055ed`, `426885b`).
 - **Refs**: `src/timer_8_bit.c:678-700` — TCCRB is only modified for WGM2/FOC; CS bits
   are left untouched. On a chip where the timer is already clocked before `init()` (e.g.
   an Arduino bootloader leaves Timer0 running), `init()` leaves the counter running
@@ -62,12 +90,18 @@ and `Tests/`. Findings sorted by severity.
 
 - **T8-N1** `timer_8_bit_get_interrupt_flags` (UNIT_TESTING, `~:380`) reuses TIMSK
   masks on TIFR — correct only because the values coincide (0x01/0x02/0x04).
+  - **Status (2026-12-18)**: OPEN — deferred (MINOR).
 - **T8-N2** Dead code in `timer_8_bit_get_default_config` (`~:185`): `if (TIMER_ERROR_OK != ret)`
   on a value that is always OK.
+  - **Status (2026-12-18)**: OPEN — deferred (MINOR).
 - **T8-N3** `deinit` (`~:790`) calls `stop` first → returns `TIMER_ERROR_NOT_INITIALISED`
   on a never-initialized timer without cleaning anything.
+  - **Status (2026-12-18)**: OPEN — deferred (MINOR).
 
 ## Untested areas
-- Waveform modes 5 and 7 through the unitary setter (C1); double init (M2); real
-  write-1-to-clear behavior of TIFR (M1 — flat-memory stub cannot see it); deinit on a
-  non-initialized timer.
+- deinit on a non-initialized timer (T8-N3, still open).
+- **Update 2026-12-18** — now covered by tests after the fix pass: waveform modes 5 and 7
+  through the unitary setter (C1); double init (M2); TIFR flag-mask write on init (M1 —
+  the real write-1-to-clear semantics remain verifiable on hardware only, the flat-memory
+  stub records the written value); pre-clocked timer at init (M4); NULL handle fields
+  (C2); NULL/zero compute parameters (M3).
