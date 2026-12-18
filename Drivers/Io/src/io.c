@@ -58,10 +58,12 @@ io_error_t io_init(void)
         needs_pull_up |= (io->direction == IO_IN_PULL_UP);
     }
 
-    // Only enables pull ups if requested
+    // Only enables pull ups if requested.
+    // On AVR, the PUD bit (MCUCR.4) *disables* all internal pull-ups when set,
+    // so it must be cleared for the requested pull-ups to actually be active.
     if (true == needs_pull_up)
     {
-        *io_reg_config.mcucr_reg |= PUD_MSK;
+        *io_reg_config.mcucr_reg &= ~PUD_MSK;
     }
 
     initialised = true;
@@ -78,8 +80,8 @@ io_error_t io_deinit(void)
         io.direction = IO_IN_TRISTATE;
         configure_single_pin(port_lut[io.port], &io);
     }
-    // Disables Pull ups globally
-    *io_reg_config.mcucr_reg &= ~PUD_MSK;
+    // Disables pull ups globally (setting PUD disables all internal pull-ups)
+    *io_reg_config.mcucr_reg |= PUD_MSK;
     initialised = false;
     return IO_ERROR_OK;
 }

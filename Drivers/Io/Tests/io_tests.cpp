@@ -40,8 +40,8 @@ public :
 
     void TearDown() override
     {
-        memset(get_stubbed_registers(), 0, sizeof(stubbed_registers_t));
         (void) io_deinit();
+        memset(get_stubbed_registers(), 0, sizeof(stubbed_registers_t));
     }
 };
 
@@ -146,6 +146,29 @@ TEST_F(IoDriverTests, test_write)
     ASSERT_EQ(stubs->st_portd.st_port_reg, 1 << 1U | 1 << 5U);
 }
 
+
+TEST_F(IoDriverTests, test_init_with_pull_up_clears_pud)
+{
+    // Reconfigure the power switch pin (PINC3) as a pull-up input for this test
+    io_pins_lut[PIN_POWER_SWITCH].direction = IO_IN_PULL_UP;
+
+    io_error_t err = io_init();
+    ASSERT_EQ(IO_ERROR_OK, err);
+    auto stubs = get_stubbed_registers();
+    // PUD (MCUCR.4) disables all pull-ups when set: it must be cleared here
+    ASSERT_EQ(stubs->st_mcucr, 0);
+    // Pull-up configuration = DDRx bit cleared + PORTx bit set
+    ASSERT_EQ(stubs->st_portc.st_ddr_reg, 0);
+    ASSERT_EQ(stubs->st_portc.st_port_reg, (uint8_t)(1 << 3U));
+
+    err = io_deinit();
+    ASSERT_EQ(IO_ERROR_OK, err);
+    // Deinit must set PUD to globally disable pull-ups (0x10 = PUD bit)
+    ASSERT_EQ(stubs->st_mcucr, 0x10);
+
+    // Restore the original configuration for the other tests
+    io_pins_lut[PIN_POWER_SWITCH].direction = IO_IN_TRISTATE;
+}
 
 int main(int argc, char **argv)
 {
