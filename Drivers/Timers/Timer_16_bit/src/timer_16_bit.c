@@ -1003,8 +1003,8 @@ static timer_error_t timer_16_bit_write_config(uint8_t id, timer_16_bit_config_t
 
     internal_config[id].prescaler = config->timing_config.prescaler;
 
-    /* Clear all interrupts */
-    *(handle->TIFR) = 0U;
+    /* Clear all pending interrupt flags : TIFR flags are write-1-to-clear */
+    *(handle->TIFR) = TOV_MSK | OCFA_MSK | OCFB_MSK | ICF_MSK;
 
     /* Initialise counter as well */
     *(handle->TCNT_H) = (config->timing_config.counter & 0xFF00) >> 8U;
