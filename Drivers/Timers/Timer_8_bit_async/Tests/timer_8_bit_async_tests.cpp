@@ -687,6 +687,24 @@ TEST_F(Timer8BitAsyncFixture, test_double_init_guard)
     ASSERT_EQ(TIMER_ERROR_OK, ret);
 }
 
+TEST_F(Timer8BitAsyncFixture, test_init_leaves_timer_stopped)
+{
+    // Simulate a timer already clocked before init (e.g. left running by a bootloader)
+    timer_8_bit_async_registers_stub.TCCRB = (uint8_t) TIMER8BIT_ASYNC_CLK_PRESCALER_8;
+    config.timing_config.prescaler = TIMER8BIT_ASYNC_CLK_PRESCALER_64;
+
+    timer_error_t ret = timer_8_bit_async_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    // init must clear the clock select bits : the timer does not start yet
+    ASSERT_EQ(timer_8_bit_async_registers_stub.TCCRB & CS_MSK, (uint8_t) TIMER8BIT_ASYNC_CLK_NO_CLOCK);
+
+    // start() then applies the configured prescaler
+    ret = timer_8_bit_async_start(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.TCCRB & CS_MSK, (uint8_t) TIMER8BIT_ASYNC_CLK_PRESCALER_64);
+}
+
 TEST_F(Timer8BitAsyncFixture, test_clock_source_selection)
 {
     // Default config uses the internal clock : AS2/EXCLK must stay clear
