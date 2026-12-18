@@ -85,6 +85,7 @@ typedef struct
     uint8_t command;                            /**< Contains target address + read/write bit                           */
     uint8_t index;                              /**< Increment used in Rx/Tx mode to iterate though the internal buffer */
     uint8_t retries;                            /**< Stores the maximum available retries                               */
+    bool has_opcode;                             /**< Tells whether the current read request consumed an opcode byte (index starts at 1) or not */
     i2c_command_handling_buffers_t i2c_buffer;  /**< I2C buffer used to handle in/out data coming from I2C bus          */
 } i2c_master_buffer_t;
 /* volatile : shared between the main context (i2c_write/i2c_read) and the ISR
@@ -1023,10 +1024,10 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
             }
             else
             {
-                /* Reset the internal_buffer index to its starting location
-                   but bear in mind that at the starting point, opcode has already been sent. That is why we need
-                   to reset the internal index to 1 instead of 0 */
-                master_buffer[id].index = 1U;
+                /* Reset the internal_buffer index to its starting location. When an opcode was
+                   sent first it has already been consumed (index starts at 1), otherwise no
+                   opcode byte was exchanged and the retry shall resume at index 0 */
+                master_buffer[id].index = master_buffer[id].has_opcode ? 1U : 0U;
 
                 *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWEA_MSK;
                 master_rx_retries[id]++;
@@ -1531,6 +1532,7 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
 
     master_buffer[id].index = 0;
     master_buffer[id].retries = retries;
+    master_buffer[id].has_opcode = false;
     master_buffer[id].target_address = target_address;
     master_buffer[id].command = (target_address << 1U) | I2C_CMD_WRITE_BIT;
 
@@ -1595,6 +1597,7 @@ i2c_error_t i2c_read(const uint8_t id, const uint8_t target_address, uint8_t * c
 
     master_buffer[id].index = 0;
     master_buffer[id].retries = retries;
+    master_buffer[id].has_opcode = has_opcode;
     master_buffer[id].target_address = target_address;
 
     // Send opcode to slave device using a regular I2C master TX transmission
