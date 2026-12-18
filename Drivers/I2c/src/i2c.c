@@ -962,6 +962,9 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
     // Escape early, nothing is there yet for the driver to handle
     if (I2C_MISC_NO_RELEVANT_STATE == status )
     {
+        /* TWINT is only cleared by writing 1 to it (datasheet) : clear it before returning,
+           otherwise the TWI interrupt vector would re-fire immediately and forever */
+        clear_twint(id);
         return ret;
     }
 
@@ -1093,6 +1096,8 @@ static i2c_error_t i2c_slave_tx_process(const uint8_t id)
     if ((NULL == internal_configuration[id].slave.callback)
     ||  (NULL == internal_configuration[id].slave.data_handler))
     {
+        // Clear TWINT before returning or the TWI interrupt vector would re-fire forever
+        clear_twint(id);
         return I2C_ERROR_SLAVE_HANDLERS_NOT_SET;
     }
 
@@ -1214,6 +1219,8 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
     if ((NULL == internal_configuration[id].slave.callback)
     ||  (NULL == internal_configuration[id].slave.data_handler))
     {
+        // Clear TWINT before returning or the TWI interrupt vector would re-fire forever
+        clear_twint(id);
         return I2C_ERROR_SLAVE_HANDLERS_NOT_SET;
     }
 
@@ -1369,6 +1376,13 @@ static i2c_error_t process_helper_single(const uint8_t id)
             {
                 internal_configuration[id].state = I2C_STATE_SLAVE_TRANSMITTING;
                 ret = i2c_slave_tx_process(id);
+            }
+            else
+            {
+                /* Unhandled status while READY (e.g. a leftover master status after an aborted
+                   transfer) : clear TWINT so the TWI interrupt vector does not re-fire forever
+                   (TWINT is only cleared by writing 1 to it, datasheet TWCR bit 7) */
+                clear_twint(id);
             }
             break;
 

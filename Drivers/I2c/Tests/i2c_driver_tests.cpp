@@ -1414,6 +1414,40 @@ TEST_F(I2cTestFixture, test_master_arbitration_lost_is_reported_as_error)
     ASSERT_FALSE(i2c_is_master_buffer_locked(0));
 }
 
+TEST_F(I2cTestFixture, test_ready_state_unhandled_status_clears_twint)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state;
+    auto ret = i2c_get_state(0U, &state);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(I2C_STATE_READY, state);
+
+    /* I2C-M15/M1 : TWINT set with a status that is neither 0xF8 nor a slave status
+       (here a leftover master status) while READY : process() shall clear TWINT,
+       otherwise the TWI interrupt vector re-fires forever (TWINT is write-1-to-clear) */
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_SLAVE_WRITE_ACK;
+    stub->twcr_reg |= TWINT_MSK;
+
+    ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
+}
+
+TEST_F(I2cTestFixture, test_master_rx_no_relevant_state_clears_twint)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+
+    /* I2C-M1 : i2c_master_rx_process() used to return on status 0xF8 without clearing
+       TWINT ; with TWINT set this would loop the TWI ISR forever on target */
+    i2c_set_state(0U, I2C_STATE_MASTER_RECEIVING);
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | I2C_MISC_NO_RELEVANT_STATE;
+    stub->twcr_reg |= TWINT_MSK;
+
+    auto ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
+}
+
 TEST_F(I2cTestFixture, test_twi_master_receives_nack_while_writing)
 {
     I2cBusSimulator simulator;
