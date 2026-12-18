@@ -1422,9 +1422,14 @@ static i2c_error_t process_helper_single(const uint8_t id)
             }
             break;
 
-        /* A Slave transmit operation is ongoing */
+        /* A Slave receive operation is ongoing */
         case I2C_STATE_SLAVE_RECEIVING:
-            ret = i2c_slave_rx_process(id);
+            /* Same TWINT guard as the other states : while TWINT=0 a byte is mid-transfer
+               and TWDR does not hold valid data yet, so the handler shall not run */
+            if (is_twint_set(id))
+            {
+                ret = i2c_slave_rx_process(id);
+            }
             break;
 
         /* Normal behavior of I2C device when waiting for a transaction to finish */
