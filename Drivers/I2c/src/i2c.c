@@ -886,8 +886,12 @@ static i2c_error_t i2c_master_tx_process(const uint8_t id)
             break;
 
         case MAS_TX_DATA_TRANSMITTED_NACK:
-            // Resend last byte of data
-            *internal_configuration[id].handle._TWDR = *get_current_master_buffer_byte(id) ;
+            // Resend last byte of data (only if there is still a byte to resend :
+            // reading buffer[length] here would read one byte past the caller buffer)
+            if (master_buffer[id].index < master_buffer[id].i2c_buffer.length)
+            {
+                *internal_configuration[id].handle._TWDR = *get_current_master_buffer_byte(id) ;
+            }
             master_tx_retries[id]++;
             break;
 
