@@ -915,11 +915,14 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
             break;
 
         case MAS_RX_DATA_RECEIVED_ACK:
-            /* Read received byte and store it within the buffer */
-            *get_current_master_buffer_byte(id) = *internal_configuration[id].handle._TWDR;
+            /* Read received byte and store it within the buffer (never past its end) */
+            if (master_buffer[id].index < master_buffer[id].i2c_buffer.length)
+            {
+                *get_current_master_buffer_byte(id) = *internal_configuration[id].handle._TWDR;
+            }
             master_buffer[id].index++;
 
-            if (master_buffer[id].i2c_buffer.length == master_buffer[id].index)
+            if (master_buffer[id].i2c_buffer.length <= master_buffer[id].index)
             {
                 /* We finished to read data from I2C bus, exiting gracefully
                    Will proceed with next byte and return a NACK before switching to MAS_RX_DATA_RECEIVED_NACK case
@@ -947,7 +950,7 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
             break;
 
         case MAS_RX_DATA_RECEIVED_NACK:
-            if (master_buffer[id].i2c_buffer.length == master_buffer[id].index)
+            if (master_buffer[id].i2c_buffer.length <= master_buffer[id].index)
             {
                 *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWSTO_MSK;
                 internal_configuration[id].state = I2C_STATE_MASTER_RX_FINISHED;
@@ -1503,6 +1506,13 @@ i2c_error_t i2c_read(const uint8_t id, const uint8_t target_address, uint8_t * c
     if (length > I2C_MAX_BUFFER_SIZE)
     {
         return I2C_ERROR_REQUEST_TOO_LONG;
+    }
+    /* When an opcode is sent first, it consumes one byte of the buffer during the TX phase :
+       at least one payload byte shall remain, otherwise the RX phase would store received
+       bytes past the end of the caller buffer (unbounded OOB write) */
+    if ((true == has_opcode) && (length < 2U))
+    {
+        return I2C_ERROR_REQUEST_TOO_SHORT;
     }
 
     /* Initialises internal buffer with supplied data */

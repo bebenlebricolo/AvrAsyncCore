@@ -830,6 +830,62 @@ TEST_F(I2cTestFixture, test_read_no_opcode_from_fake_device)
 
 }
 
+TEST_F(I2cTestFixture, test_read_with_opcode_rejects_length_1)
+{
+    uint8_t buffer[1] = {I2C_FAKE_DEVICE_CMD_MESSAGE};
+
+    /* I2C-C2 : with has_opcode=true the TX phase consumes one buffer byte, so a 1-byte
+       read would make the RX phase store received bytes past the caller buffer :
+       the request shall be rejected instead */
+    auto ret = i2c_read(0U, 0x23, buffer, 1, true, 0);
+    ASSERT_EQ(I2C_ERROR_REQUEST_TOO_SHORT, ret);
+
+    // No transaction shall have been started : buffer is not locked
+    ASSERT_FALSE(i2c_is_master_buffer_locked(0));
+}
+
+TEST_F(I2cTestFixture, test_read_with_opcode_minimum_length_2)
+{
+    I2cBusSimulator simulator;
+    uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MODE_CHANGE, 0};
+
+    // fake device with address 0x23
+    i2c_fake_device_init(0x23, false, true);
+
+    // Registers a fake device called twi hardware stub, which is linked with I2C driver
+    simulator.register_device(twi_hardware_stub_get_interface, twi_hardware_stub_process);
+    simulator.register_device(i2c_fake_device_get_interface, i2c_fake_device_process);
+
+    i2c_state_t state;
+    auto ret = i2c_get_state(0U, &state);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(I2C_STATE_READY, state);
+
+    // Smallest valid opcode-based read : 1 opcode byte + 1 payload byte
+    ret = i2c_read(0U, 0x23, buffer, 2U, true, 0);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_TRUE(i2c_is_master_buffer_locked(0));
+
+    ret = i2c_get_state(0U, &state);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(I2C_STATE_MASTER_TRANSMITTING, state);
+
+    // Run the simulation !
+    while(state != I2C_STATE_READY)
+    {
+        simulator.process(0U);
+        ret = i2c_get_state(0U, &state);
+        EXPECT_EQ(I2C_ERROR_OK, ret);
+    }
+
+    // Buffer shall not be locked anymore
+    ASSERT_FALSE(i2c_is_master_buffer_locked(0));
+
+    // Payload byte shall have been received at buffer[1] (buffer[0] held the opcode)
+    auto* exposed_data = i2c_fake_device_get_exposed_data();
+    ASSERT_EQ(exposed_data->mode, buffer[1]);
+}
+
 TEST_F(I2cTestFixture, test_write_read_message_from_fake_device)
 {
     I2cBusSimulator simulator;
