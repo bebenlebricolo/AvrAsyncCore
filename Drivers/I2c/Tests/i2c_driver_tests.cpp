@@ -374,6 +374,27 @@ TEST(i2c_driver_tests, guard_out_of_range)
     }
 }
 
+TEST(i2c_driver_tests, guard_init_out_of_range_does_not_write_memory)
+{
+    i2c_driver_reset_memory();
+    i2c_config_t config;
+    auto ret = i2c_get_default_config(&config);
+    ASSERT_EQ(ret, I2C_ERROR_OK);
+
+    i2c_register_stub_init_handle(0U, &config.handle);
+    ret = i2c_set_handle(0U, &config.handle);
+    ASSERT_EQ(ret, I2C_ERROR_OK);
+    ret = i2c_slave_set_data_handler(0U, stubbed_command_handler);
+    ASSERT_EQ(ret, I2C_ERROR_OK);
+
+    /* I2C-C1 : calling i2c_init with an out-of-range id shall return an error
+       without writing past internal_configuration[] : instance 0 handlers
+       shall remain untouched */
+    ret = i2c_init(I2C_DEVICES_COUNT, &config);
+    ASSERT_EQ(ret, I2C_ERROR_DEVICE_NOT_FOUND);
+    ASSERT_TRUE(i2c_slave_get_command_handler(0U) == stubbed_command_handler);
+}
+
 TEST(i2c_driver_tests, guard_uninitialised_device)
 {
     i2c_driver_reset_memory();
@@ -454,6 +475,13 @@ TEST(i2c_driver_tests, test_api_accessors_get_set)
         ret = i2c_get_prescaler(0U, &prescaler);
         ASSERT_EQ(ret, I2C_ERROR_OK);
         ASSERT_EQ(prescaler, I2C_PRESCALER_64);
+
+        /* I2C-M3 : old prescaler bits shall be cleared when writing a new prescaler,
+           not OR-ed with the previous value */
+        stub->twsr_reg = (stub->twsr_reg & ~TWPS_MSK) | I2C_PRESCALER_64;
+        ret = i2c_set_prescaler(0U, I2C_PRESCALER_1);
+        ASSERT_EQ(ret, I2C_ERROR_OK);
+        ASSERT_EQ(stub->twsr_reg & TWPS_MSK, (uint8_t) I2C_PRESCALER_1);
     }
 
     /* Baudrate get/set api */
@@ -498,6 +526,19 @@ TEST(i2c_driver_tests, test_api_accessors_get_set)
         ASSERT_EQ(use_interrupt, false);
     }
 
+    /* Slave mode enable/disable api */
+    {
+        /* I2C-M16 : disabling slave mode shall clear TWEA, not leave it set */
+        stub->twcr_reg |= TWEA_MSK;
+        ret = i2c_set_slave_mode(0U, false);
+        ASSERT_EQ(ret, I2C_ERROR_OK);
+        ASSERT_EQ(stub->twcr_reg & TWEA_MSK, 0U);
+
+        ret = i2c_set_slave_mode(0U, true);
+        ASSERT_EQ(ret, I2C_ERROR_OK);
+        ASSERT_EQ(stub->twcr_reg & TWEA_MSK, TWEA_MSK);
+    }
+
     /* I2C status code get api */
     {
         uint8_t status_code = 0;
@@ -538,6 +579,7 @@ static void check_config_against_registers(const uint8_t id, const i2c_config_t 
     ASSERT_EQ(stub->twbr_reg, config->baudrate);
     ASSERT_EQ(stub->twar_reg & TWGCE_MSK, (config->general_call_enabled ? 1U : 0U));
     ASSERT_EQ(stub->twcr_reg & TWIE_MSK, (config->interrupt_enabled ? 1U : 0U));
+    ASSERT_EQ(stub->twcr_reg & TWEA_MSK, (config->slave.enable ? TWEA_MSK : 0U));
     ASSERT_EQ(stub->twsr_reg & TWPS_MSK, config->prescaler);
     ASSERT_EQ(stub->twar_reg & TWA_MSK, (config->slave.address << 1U));
     ASSERT_EQ(stub->twamr_reg & TWAMR_MSK, (config->slave.address_mask << 1U));
@@ -807,6 +849,62 @@ TEST_F(I2cTestFixture, test_read_no_opcode_from_fake_device)
     ASSERT_EQ((uint8_t)exposed_data->mode, buffer);
     ASSERT_EQ(I2C_FAKE_DEVICE_OPERATING_MODE_TEMP_2_ONLY, (i2c_fake_device_operating_modes_t) buffer);
 
+}
+
+TEST_F(I2cTestFixture, test_read_with_opcode_rejects_length_1)
+{
+    uint8_t buffer[1] = {I2C_FAKE_DEVICE_CMD_MESSAGE};
+
+    /* I2C-C2 : with has_opcode=true the TX phase consumes one buffer byte, so a 1-byte
+       read would make the RX phase store received bytes past the caller buffer :
+       the request shall be rejected instead */
+    auto ret = i2c_read(0U, 0x23, buffer, 1, true, 0);
+    ASSERT_EQ(I2C_ERROR_REQUEST_TOO_SHORT, ret);
+
+    // No transaction shall have been started : buffer is not locked
+    ASSERT_FALSE(i2c_is_master_buffer_locked(0));
+}
+
+TEST_F(I2cTestFixture, test_read_with_opcode_minimum_length_2)
+{
+    I2cBusSimulator simulator;
+    uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MODE_CHANGE, 0};
+
+    // fake device with address 0x23
+    i2c_fake_device_init(0x23, false, true);
+
+    // Registers a fake device called twi hardware stub, which is linked with I2C driver
+    simulator.register_device(twi_hardware_stub_get_interface, twi_hardware_stub_process);
+    simulator.register_device(i2c_fake_device_get_interface, i2c_fake_device_process);
+
+    i2c_state_t state;
+    auto ret = i2c_get_state(0U, &state);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(I2C_STATE_READY, state);
+
+    // Smallest valid opcode-based read : 1 opcode byte + 1 payload byte
+    ret = i2c_read(0U, 0x23, buffer, 2U, true, 0);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_TRUE(i2c_is_master_buffer_locked(0));
+
+    ret = i2c_get_state(0U, &state);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(I2C_STATE_MASTER_TRANSMITTING, state);
+
+    // Run the simulation !
+    while(state != I2C_STATE_READY)
+    {
+        simulator.process(0U);
+        ret = i2c_get_state(0U, &state);
+        EXPECT_EQ(I2C_ERROR_OK, ret);
+    }
+
+    // Buffer shall not be locked anymore
+    ASSERT_FALSE(i2c_is_master_buffer_locked(0));
+
+    // Payload byte shall have been received at buffer[1] (buffer[0] held the opcode)
+    auto* exposed_data = i2c_fake_device_get_exposed_data();
+    ASSERT_EQ(exposed_data->mode, buffer[1]);
 }
 
 TEST_F(I2cTestFixture, test_write_read_message_from_fake_device)
@@ -1274,6 +1372,81 @@ TEST_F(I2cTestFixture, test_twi_as_slave_transmitter_all_in_one)
     i2c_fake_slave_application_data_clear();
 }
 
+
+TEST_F(I2cTestFixture, test_master_arbitration_lost_is_reported_as_error)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state;
+    uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MESSAGE, 'A'};
+
+    // Start a master write, then simulate the TWI hardware reporting an
+    // arbitration loss (status 0x38, TWINT set) while transmitting
+    auto ret = i2c_write(0U, 0x23, buffer, 2, 0);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_TRUE(i2c_is_master_buffer_locked(0));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_ARBITRATION_LOST;
+    stub->twcr_reg |= TWINT_MSK;
+
+    /* I2C-M9 : arbitration loss shall not be reported as a success */
+    ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_ARBITRATION_LOST, ret);
+
+    ret = i2c_get_state(0U, &state);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(I2C_STATE_READY, state);
+    ASSERT_FALSE(i2c_is_master_buffer_locked(0));
+
+    // Same check while receiving (master read)
+    ret = i2c_read(0U, 0x23, buffer, 2, false, 0);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_TRUE(i2c_is_master_buffer_locked(0));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_ARBITRATION_LOST_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+
+    ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_ARBITRATION_LOST, ret);
+
+    ret = i2c_get_state(0U, &state);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(I2C_STATE_READY, state);
+    ASSERT_FALSE(i2c_is_master_buffer_locked(0));
+}
+
+TEST_F(I2cTestFixture, test_ready_state_unhandled_status_clears_twint)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state;
+    auto ret = i2c_get_state(0U, &state);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(I2C_STATE_READY, state);
+
+    /* I2C-M15/M1 : TWINT set with a status that is neither 0xF8 nor a slave status
+       (here a leftover master status) while READY : process() shall clear TWINT,
+       otherwise the TWI interrupt vector re-fires forever (TWINT is write-1-to-clear) */
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_SLAVE_WRITE_ACK;
+    stub->twcr_reg |= TWINT_MSK;
+
+    ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
+}
+
+TEST_F(I2cTestFixture, test_master_rx_no_relevant_state_clears_twint)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+
+    /* I2C-M1 : i2c_master_rx_process() used to return on status 0xF8 without clearing
+       TWINT ; with TWINT set this would loop the TWI ISR forever on target */
+    i2c_set_state(0U, I2C_STATE_MASTER_RECEIVING);
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | I2C_MISC_NO_RELEVANT_STATE;
+    stub->twcr_reg |= TWINT_MSK;
+
+    auto ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
+}
 
 TEST_F(I2cTestFixture, test_twi_master_receives_nack_while_writing)
 {

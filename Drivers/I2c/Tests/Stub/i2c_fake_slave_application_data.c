@@ -78,13 +78,17 @@ i2c_slave_handler_error_t i2c_fake_slave_command_handler(uint8_t * byte, const i
         return I2C_SLAVE_HANDLER_ERROR_BUFFER_NULLPTR;
     }
 
+    /* Per the documented contract (i2c.h) : I2C_REQUEST_READ means the master reads from
+       this slave, so current_byte is an output provided by the slave (slave_data_handler_write).
+       I2C_REQUEST_WRITE means the master writes to this slave, so current_byte is an
+       input consumed by the slave (slave_data_handler_read) */
     if (request == I2C_REQUEST_READ)
     {
-        return slave_data_handler_read(byte);
+        return slave_data_handler_write(byte);
     }
     else
     {
-        return slave_data_handler_write(byte);
+        return slave_data_handler_read(byte);
     }
 
     return ret;
