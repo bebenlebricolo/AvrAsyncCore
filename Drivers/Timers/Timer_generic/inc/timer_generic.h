@@ -55,6 +55,7 @@ typedef enum
     TIMER_ERROR_NOT_INITIALISED,        /**< Given configuration is not well-formed                       */
     TIMER_ERROR_REGISTER_IS_BUSY,       /**< Selected register cannot be written/read : register is busy  */
     TIMER_ERROR_ALREADY_INITIALISED,    /**< Timer has already been initialised                           */
+    TIMER_ERROR_NULL_HANDLE,            /**< Timer handle has at least one field still set to NULL        */
 } timer_error_t;
 
 #define TIMER_GENERIC_8_BIT_LIMIT_VALUE     (255U)
