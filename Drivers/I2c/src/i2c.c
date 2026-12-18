@@ -298,7 +298,17 @@ i2c_error_t i2c_set_slave_mode(const uint8_t id, const bool enabled)
         return I2C_ERROR_NULL_HANDLE;
     }
 
-    *(internal_configuration[id].handle._TWCR) |= enabled * TWEA_MSK;
+    /* Set or clear TWEA explicitly : 'TWCR |= enabled * TWEA_MSK' can never clear the
+       bit when enabled=false, so slave mode could never be disabled. set_TWCR_register /
+       remove_from_TWCR write TWINT as 0, which preserves a pending TWINT flag */
+    if (enabled)
+    {
+        set_TWCR_register(id, *(internal_configuration[id].handle._TWCR) | TWEA_MSK);
+    }
+    else
+    {
+        remove_from_TWCR(id, TWEA_MSK);
+    }
     return I2C_ERROR_OK;
 }
 
@@ -658,7 +668,15 @@ static i2c_error_t write_config(const uint8_t id, const i2c_config_t * const con
     *(internal_configuration[id].handle._TWCR) |= (uint8_t) config->interrupt_enabled;
 
     // Enables this device as a slave, or not depending on the enable bit config
-    *(internal_configuration[id].handle._TWCR) |= config->slave.enable * TWEA_MSK;
+    // (explicit set/clear so that slave mode can effectively be disabled, see i2c_set_slave_mode)
+    if (config->slave.enable)
+    {
+        set_TWCR_register(id, *(internal_configuration[id].handle._TWCR) | TWEA_MSK);
+    }
+    else
+    {
+        remove_from_TWCR(id, TWEA_MSK);
+    }
 
     return I2C_ERROR_OK;
 }

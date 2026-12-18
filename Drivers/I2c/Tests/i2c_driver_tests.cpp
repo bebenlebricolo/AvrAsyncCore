@@ -526,6 +526,19 @@ TEST(i2c_driver_tests, test_api_accessors_get_set)
         ASSERT_EQ(use_interrupt, false);
     }
 
+    /* Slave mode enable/disable api */
+    {
+        /* I2C-M16 : disabling slave mode shall clear TWEA, not leave it set */
+        stub->twcr_reg |= TWEA_MSK;
+        ret = i2c_set_slave_mode(0U, false);
+        ASSERT_EQ(ret, I2C_ERROR_OK);
+        ASSERT_EQ(stub->twcr_reg & TWEA_MSK, 0U);
+
+        ret = i2c_set_slave_mode(0U, true);
+        ASSERT_EQ(ret, I2C_ERROR_OK);
+        ASSERT_EQ(stub->twcr_reg & TWEA_MSK, TWEA_MSK);
+    }
+
     /* I2C status code get api */
     {
         uint8_t status_code = 0;
@@ -566,6 +579,7 @@ static void check_config_against_registers(const uint8_t id, const i2c_config_t 
     ASSERT_EQ(stub->twbr_reg, config->baudrate);
     ASSERT_EQ(stub->twar_reg & TWGCE_MSK, (config->general_call_enabled ? 1U : 0U));
     ASSERT_EQ(stub->twcr_reg & TWIE_MSK, (config->interrupt_enabled ? 1U : 0U));
+    ASSERT_EQ(stub->twcr_reg & TWEA_MSK, (config->slave.enable ? TWEA_MSK : 0U));
     ASSERT_EQ(stub->twsr_reg & TWPS_MSK, config->prescaler);
     ASSERT_EQ(stub->twar_reg & TWA_MSK, (config->slave.address << 1U));
     ASSERT_EQ(stub->twamr_reg & TWAMR_MSK, (config->slave.address_mask << 1U));
