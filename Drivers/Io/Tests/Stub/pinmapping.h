@@ -6,35 +6,39 @@ extern "C"
 {
 #endif
 
-#include <avr/io.h>
+#include "config.h"
+
+// Host-test pin mapping: pin numbers are plain literals and registers are the
+// stubbed ones from config.h, so that no <avr/*> header is included under
+// UNIT_TESTING (avr-libc headers shadow the host ones and break the ABI)
 
 // Fake fans
-#define PIN_FAN_RIGHT_PORT_REG      PORTB
-#define PIN_FAN_RIGHT_DDR_REG       DDRB
-#define PIN_FAN_RIGHT_PIN_NUMBER    PINB0
-#define PIN_FAN_RIGHT_PIN           PINB
+#define PIN_FAN_RIGHT_PORT_REG      (get_stubbed_registers()->st_portb.st_port_reg)
+#define PIN_FAN_RIGHT_DDR_REG       (get_stubbed_registers()->st_portb.st_ddr_reg)
+#define PIN_FAN_RIGHT_PIN_NUMBER    0
+#define PIN_FAN_RIGHT_PIN           (get_stubbed_registers()->st_portb.st_pin_reg)
 
-#define PIN_FAN_LEFT_PORT_REG      PORTB
-#define PIN_FAN_LEFT_DDR_REG       DDRB
-#define PIN_FAN_LEFT_PIN_NUMBER    PINB1
-#define PIN_FAN_LEFT_PIN           PINB
+#define PIN_FAN_LEFT_PORT_REG       (get_stubbed_registers()->st_portb.st_port_reg)
+#define PIN_FAN_LEFT_DDR_REG        (get_stubbed_registers()->st_portb.st_ddr_reg)
+#define PIN_FAN_LEFT_PIN_NUMBER     1
+#define PIN_FAN_LEFT_PIN            (get_stubbed_registers()->st_portb.st_pin_reg)
 
 // Fake switch
-#define PIN_POWER_SWITCH_PORT_REG      PORTC
-#define PIN_POWER_SWITCH_DDR_REG       DDRC
-#define PIN_POWER_SWITCH_PIN_NUMBER    PINC3
-#define PIN_POWER_SWITCH_PIN           PINC
+#define PIN_POWER_SWITCH_PORT_REG   (get_stubbed_registers()->st_portc.st_port_reg)
+#define PIN_POWER_SWITCH_DDR_REG    (get_stubbed_registers()->st_portc.st_ddr_reg)
+#define PIN_POWER_SWITCH_PIN_NUMBER 3
+#define PIN_POWER_SWITCH_PIN        (get_stubbed_registers()->st_portc.st_pin_reg)
 
 // Fake mosfets high and low sides
-#define PIN_MOSFET_HIGH_SIDE_PORT_REG      PORTD
-#define PIN_MOSFET_HIGH_SIDE_DDR_REG       DDRD
-#define PIN_MOSFET_HIGH_SIDE_PIN_NUMBER    PIND1
-#define PIN_MOSFET_HIGH_SIDE_PIN           PIND
+#define PIN_MOSFET_HIGH_SIDE_PORT_REG   (get_stubbed_registers()->st_portd.st_port_reg)
+#define PIN_MOSFET_HIGH_SIDE_DDR_REG    (get_stubbed_registers()->st_portd.st_ddr_reg)
+#define PIN_MOSFET_HIGH_SIDE_PIN_NUMBER 1
+#define PIN_MOSFET_HIGH_SIDE_PIN        (get_stubbed_registers()->st_portd.st_pin_reg)
 
-#define PIN_MOSFET_LOW_SIDE_PORT_REG      PORTD
-#define PIN_MOSFET_LOW_SIDE_DDR_REG       DDRD
-#define PIN_MOSFET_LOW_SIDE_PIN_NUMBER    PIND5
-#define PIN_MOSFET_LOW_SIDE_PIN           PIND
+#define PIN_MOSFET_LOW_SIDE_PORT_REG    (get_stubbed_registers()->st_portd.st_port_reg)
+#define PIN_MOSFET_LOW_SIDE_DDR_REG     (get_stubbed_registers()->st_portd.st_ddr_reg)
+#define PIN_MOSFET_LOW_SIDE_PIN_NUMBER  5
+#define PIN_MOSFET_LOW_SIDE_PIN         (get_stubbed_registers()->st_portd.st_pin_reg)
 
 #ifdef __cplusplus
 }

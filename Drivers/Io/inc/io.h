@@ -21,7 +21,8 @@ typedef enum
     IO_ERROR_CONFIG,              /**< Configuration issues                                         */
     IO_ERROR_ALREADY_INITIALISED, /**< Io driver was already initialised                            */
     IO_ERROR_NOT_INITIALISED,     /**< Used to reject actions on pins if driver is not initialised  */
-    IO_ERROR_INDEX_OUT_OF_RANGE   /**< User tried to use an IO index greater than registered        */
+    IO_ERROR_INDEX_OUT_OF_RANGE,  /**< User tried to use an IO index greater than registered        */
+    IO_ERROR_NULL_POINTER         /**< A NULL pointer was provided where a valid pointer is required */
 } io_error_t;
 
 /**
@@ -68,7 +69,8 @@ typedef enum
 typedef struct
 {
     io_state_t      state;      /**< Default pin state, (state == 1 sets it high).          */
-                                /**< Only used when direction is set to output pin          */
+                                /**< Only used when direction is set to output pin.         */
+                                /**< IO_STATE_UNDEFINED leaves the pin level untouched      */
     uint8_t         pin;        /**< Pin number, ranging from 0 to 7                        */
     io_port_t       port;       /**< Pin port name. Could be PortA, PortB, PortC or PortD   */
     io_direction_t  direction;
@@ -103,6 +105,8 @@ typedef struct
  * @brief the following extern symbol is a lookup table with pins configuration.
  * Its size is determined at compile time by the IO_MAX_PINS macro which should be defined in the
  * config.h file.
+ * Entries left all-zero (statically initialized) are considered unpopulated:
+ * io_init/io_deinit skip them and leave the corresponding pins untouched.
 */
 extern io_t io_pins_lut[IO_MAX_PINS];
 
@@ -119,9 +123,12 @@ extern io_reg_config_t io_reg_config;
  * @brief reads data on a given io, using its index as an input (referencing an
  * io from the lookup up configuration table)
  * @param[in] index : index of the pin in the lookup table
+ * @param[out] state : logic level of the pin (IO_STATE_HIGH / IO_STATE_LOW)
  * @return
- *      true    : pin is set (high logic level)
- *      false   : pin is not set (low logic level)
+ *      IO_ERROR_OK                 : operation succeeded, level reported through state
+ *      IO_ERROR_NULL_POINTER       : state is NULL
+ *      IO_ERROR_INDEX_OUT_OF_RANGE : given index is greater than registered IO_MAX_PINS macro
+ *      IO_ERROR_NOT_INITIALISED    : io driver was not initialised
 */
 io_error_t io_read(const uint8_t index, io_state_t * const state);
 
@@ -133,18 +140,25 @@ io_error_t io_read(const uint8_t index, io_state_t * const state);
  * @param[in] state : new state of the pin
  * @return
  *      IO_ERROR_OK                 : operation succeeded
- *      IO_ERROR_CONFIG             : input state is still set to undefined, that's a config issue
+ *      IO_ERROR_CONFIG             : input state is still set to undefined, or the LUT entry has an invalid port/pin
  *      IO_ERROR_INDEX_OUT_OF_RANGE : given index is greater than registered IO_MAX_PINS macro
 */
 io_error_t io_write(const uint8_t index, const io_state_t state);
 
 /**
  * @brief configures all registered pins and give them default state, if any
+ * @return
+ *      IO_ERROR_OK                  : operation succeeded
+ *      IO_ERROR_ALREADY_INITIALISED : io driver was already initialised
+ *      IO_ERROR_CONFIG              : an application-provided LUT entry has an invalid port or pin
 */
 io_error_t io_init(void);
 
 /**
  * @brief Reverts all previously configured pins as being high impedance inputs
+ * @return
+ *      IO_ERROR_OK                : operation succeeded
+ *      IO_ERROR_NOT_INITIALISED   : io driver was not initialised
  */
 io_error_t io_deinit(void);
 
