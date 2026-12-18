@@ -716,6 +716,20 @@ TEST_F(Timer16BitFixture, test_input_capture_value_reads_icr)
     ASSERT_EQ(ticks, 0x5678U);
 }
 
+TEST_F(Timer16BitFixture, test_init_writes_input_capture_interrupt_enable)
+{
+    // write_config must apply it_input_capture to TIMSK (ICIE), not only the unitary setter
+    config.interrupt_config.it_input_capture = true;
+    timer_error_t ret = timer_16_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_16_bit_registers_stub.TIMSK & ICIE_MSK, ICIE_MSK);
+
+    config.interrupt_config.it_input_capture = false;
+    ret = timer_16_bit_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_16_bit_registers_stub.TIMSK & ICIE_MSK, 0U);
+}
+
 TEST_F(Timer16BitFixture, test_init_clears_interrupt_flags)
 {
     // TIFR flags are write-1-to-clear on hardware : init must write the flag masks,

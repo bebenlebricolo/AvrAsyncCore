@@ -1059,6 +1059,16 @@ static timer_error_t timer_16_bit_write_config(uint8_t id, timer_16_bit_config_t
     /* NOTE : Do not handle prescaler until timer is manually started using timer_16_bit_start(id)*/
 
     /* TIMSK register */
+    /* Input capture interrupt enable bit : write_config used to ignore it, only the unitary setter set ICIE */
+    if (true == config->interrupt_config.it_input_capture)
+    {
+        *(handle->TIMSK) |= ICIE_MSK;
+    }
+    else
+    {
+        *(handle->TIMSK) &= ~ICIE_MSK;
+    }
+
     if (true == config->interrupt_config.it_comp_match_a)
     {
         *(handle->TIMSK) |= OCIEA_MSK;
