@@ -475,6 +475,13 @@ TEST(i2c_driver_tests, test_api_accessors_get_set)
         ret = i2c_get_prescaler(0U, &prescaler);
         ASSERT_EQ(ret, I2C_ERROR_OK);
         ASSERT_EQ(prescaler, I2C_PRESCALER_64);
+
+        /* I2C-M3 : old prescaler bits shall be cleared when writing a new prescaler,
+           not OR-ed with the previous value */
+        stub->twsr_reg = (stub->twsr_reg & ~TWPS_MSK) | I2C_PRESCALER_64;
+        ret = i2c_set_prescaler(0U, I2C_PRESCALER_1);
+        ASSERT_EQ(ret, I2C_ERROR_OK);
+        ASSERT_EQ(stub->twsr_reg & TWPS_MSK, (uint8_t) I2C_PRESCALER_1);
     }
 
     /* Baudrate get/set api */

@@ -386,7 +386,9 @@ i2c_error_t i2c_set_prescaler(const uint8_t id, const i2c_prescaler_t prescaler)
         return I2C_ERROR_NULL_HANDLE;
     }
 
-    *(internal_configuration[id].handle._TWSR) = ((*(internal_configuration[id].handle._TWSR) & TWPS_MSK) | prescaler);
+    /* TWSR bits 1:0 hold the prescaler (TWPS), bits 7:3 hold the read-only status code :
+       clear the prescaler bits before writing the new value (datasheet TWSR register) */
+    *(internal_configuration[id].handle._TWSR) = ((*(internal_configuration[id].handle._TWSR) & ~TWPS_MSK) | prescaler);
     return I2C_ERROR_OK;
 }
 
