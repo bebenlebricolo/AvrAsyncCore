@@ -59,8 +59,9 @@ TEST(timer_8_bit_driver_tests, guard_null_handle)
 
     ret = timer_8_bit_reconfigure(DT_ID, &config);
     ASSERT_EQ(TIMER_ERROR_OK, ret);
+    /* Timer is now initialised : a second init must be rejected (T8-M2) */
     ret = timer_8_bit_init(DT_ID, &config);
-    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(TIMER_ERROR_ALREADY_INITIALISED, ret);
 
     /* Test compare match mode A get/set api */
     ret = timer_8_bit_set_compare_match_A(DT_ID, config.timing_config.comp_mode_a);
@@ -556,6 +557,20 @@ TEST_F(Timer8BitFixture, test_init_clears_interrupt_flags)
     timer_error_t ret = timer_8_bit_init(DT_ID, &config);
     ASSERT_EQ(TIMER_ERROR_OK, ret);
     ASSERT_EQ(timer_8_bit_registers_stub.TIFR, TOV_MSK | OCFA_MSK | OCFB_MSK);
+}
+
+TEST_F(Timer8BitFixture, test_double_init_guard)
+{
+    timer_error_t ret = timer_8_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    // A second init on the same timer must be rejected, not silently reconfigured
+    ret = timer_8_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_ALREADY_INITIALISED, ret);
+
+    // reconfigure remains the intended way to change the configuration afterwards
+    ret = timer_8_bit_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
 }
 
 TEST_F(Timer8BitFixture, test_initialisation_deinitialisation)
