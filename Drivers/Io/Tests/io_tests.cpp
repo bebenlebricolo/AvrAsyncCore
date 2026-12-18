@@ -170,6 +170,15 @@ TEST_F(IoDriverTests, test_init_with_pull_up_clears_pud)
     io_pins_lut[PIN_POWER_SWITCH].direction = IO_IN_TRISTATE;
 }
 
+TEST_F(IoDriverTests, test_read_null_pointer)
+{
+    // NULL output pointer must be rejected even before initialisation
+    ASSERT_EQ(IO_ERROR_NULL_POINTER, io_read(PIN_POWER_SWITCH, NULL));
+
+    ASSERT_EQ(IO_ERROR_OK, io_init());
+    ASSERT_EQ(IO_ERROR_NULL_POINTER, io_read(PIN_POWER_SWITCH, NULL));
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

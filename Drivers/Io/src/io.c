@@ -1,5 +1,7 @@
 #include "io.h"
 
+#include <stddef.h>
+
 #define PUD_MSK (0x10)
 
 static bool initialised = false;
@@ -93,6 +95,11 @@ bool io_is_initialised(void)
 
 io_error_t io_read(const uint8_t index, io_state_t * const state)
 {
+    if (NULL == state)
+    {
+        return IO_ERROR_NULL_POINTER;
+    }
+
     io_error_t ret = check_index(index);
     if(IO_ERROR_OK != ret)
     {

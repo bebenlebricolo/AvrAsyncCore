@@ -21,7 +21,8 @@ typedef enum
     IO_ERROR_CONFIG,              /**< Configuration issues                                         */
     IO_ERROR_ALREADY_INITIALISED, /**< Io driver was already initialised                            */
     IO_ERROR_NOT_INITIALISED,     /**< Used to reject actions on pins if driver is not initialised  */
-    IO_ERROR_INDEX_OUT_OF_RANGE   /**< User tried to use an IO index greater than registered        */
+    IO_ERROR_INDEX_OUT_OF_RANGE,  /**< User tried to use an IO index greater than registered        */
+    IO_ERROR_NULL_POINTER         /**< A NULL pointer was provided where a valid pointer is required */
 } io_error_t;
 
 /**
@@ -119,9 +120,12 @@ extern io_reg_config_t io_reg_config;
  * @brief reads data on a given io, using its index as an input (referencing an
  * io from the lookup up configuration table)
  * @param[in] index : index of the pin in the lookup table
+ * @param[out] state : logic level of the pin (IO_STATE_HIGH / IO_STATE_LOW)
  * @return
- *      true    : pin is set (high logic level)
- *      false   : pin is not set (low logic level)
+ *      IO_ERROR_OK                 : operation succeeded, level reported through state
+ *      IO_ERROR_NULL_POINTER       : state is NULL
+ *      IO_ERROR_INDEX_OUT_OF_RANGE : given index is greater than registered IO_MAX_PINS macro
+ *      IO_ERROR_NOT_INITIALISED    : io driver was not initialised
 */
 io_error_t io_read(const uint8_t index, io_state_t * const state);
 
