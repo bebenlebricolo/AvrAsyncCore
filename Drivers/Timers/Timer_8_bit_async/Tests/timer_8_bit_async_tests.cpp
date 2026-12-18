@@ -464,6 +464,33 @@ TEST_F(Timer8BitAsyncFixture, test_timing_configuration_unitary_functions)
 
 }
 
+TEST_F(Timer8BitAsyncFixture, test_waveform_generation_wgm2_bit)
+{
+    // Modes with bit 2 set (WGM2) must set the WGM2 bit of TCCRB through the unitary setter
+    const timer_8_bit_async_waveform_generation_t modes[] =
+    {
+        TIMER8BIT_ASYNC_WG_NORMAL,
+        TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_FULL_RANGE,
+        TIMER8BIT_ASYNC_WG_CTC,
+        TIMER8BIT_ASYNC_WG_PWM_FAST_FULL_RANGE,
+        TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_OCRA_MAX,
+        TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX,
+    };
+
+    for (uint8_t i = 0 ; i < (sizeof(modes) / sizeof(modes[0])) ; i++)
+    {
+        timer_8_bit_async_waveform_generation_t received_waveform = TIMER8BIT_ASYNC_WG_NORMAL;
+        timer_error_t ret = timer_8_bit_async_set_waveform_generation(DT_ID, modes[i]);
+        ASSERT_EQ(TIMER_ERROR_OK, ret);
+        ASSERT_EQ(timer_8_bit_async_registers_stub.TCCRA & (WGM0_MSK | WGM1_MSK), modes[i] & (WGM0_MSK | WGM1_MSK));
+        ASSERT_EQ(timer_8_bit_async_registers_stub.TCCRB & WGM2_MSK, (modes[i] & (1U << 2U)) << 1U);
+
+        ret = timer_8_bit_async_get_waveform_generation(DT_ID, &received_waveform);
+        ASSERT_EQ(TIMER_ERROR_OK, ret);
+        ASSERT_EQ(received_waveform, modes[i]);
+    }
+}
+
 TEST_F(Timer8BitAsyncFixture, test_force_compare_flags)
 {
     auto ret = TIMER_ERROR_OK;
