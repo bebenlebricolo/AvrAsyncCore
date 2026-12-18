@@ -243,6 +243,26 @@ TEST_F(IoDriverTests, test_init_deinit_skip_unpopulated_lut_entries)
     io_pins_lut[PIN_POWER_SWITCH] = saved;
 }
 
+TEST_F(IoDriverTests, test_init_output_undefined_state_leaves_level_untouched)
+{
+    auto stubs = get_stubbed_registers();
+    // Preset the mosfet high side pin (PIND1) level high
+    stubs->st_portd.st_port_reg = (uint8_t)(1 << 1U);
+
+    // Configure it as an output with an undefined state
+    io_t saved = io_pins_lut[PIN_MOSFET_HIGH_SIDE];
+    io_pins_lut[PIN_MOSFET_HIGH_SIDE].state = IO_STATE_UNDEFINED;
+
+    ASSERT_EQ(IO_ERROR_OK, io_init());
+    // DDR bit set (pin is an output) but PORT bit left untouched;
+    // the low side mosfet (PIND5, HIGH) is still driven high
+    ASSERT_EQ(stubs->st_portd.st_ddr_reg, (uint8_t)(1 << 5U | 1 << 1U));
+    ASSERT_EQ(stubs->st_portd.st_port_reg, (uint8_t)(1 << 5U | 1 << 1U));
+
+    // Restore the original configuration for the other tests
+    io_pins_lut[PIN_MOSFET_HIGH_SIDE] = saved;
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

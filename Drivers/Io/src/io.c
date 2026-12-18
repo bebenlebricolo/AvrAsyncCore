@@ -46,10 +46,11 @@ static inline void configure_single_pin(io_port_config_t * config, io_t * io)
         {
             *config->port_reg &= ~(1 << io->pin);
         }
-        else
+        else if (io->state == IO_STATE_HIGH)
         {
             *config->port_reg |= (1 << io->pin);
         }
+        // IO_STATE_UNDEFINED: leave the pin level untouched (same semantics as io_write)
     }
     else
     {

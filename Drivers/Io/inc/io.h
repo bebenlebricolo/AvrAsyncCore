@@ -69,7 +69,8 @@ typedef enum
 typedef struct
 {
     io_state_t      state;      /**< Default pin state, (state == 1 sets it high).          */
-                                /**< Only used when direction is set to output pin          */
+                                /**< Only used when direction is set to output pin.         */
+                                /**< IO_STATE_UNDEFINED leaves the pin level untouched      */
     uint8_t         pin;        /**< Pin number, ranging from 0 to 7                        */
     io_port_t       port;       /**< Pin port name. Could be PortA, PortB, PortC or PortD   */
     io_direction_t  direction;
