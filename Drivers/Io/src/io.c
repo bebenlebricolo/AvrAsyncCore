@@ -107,6 +107,13 @@ io_error_t io_init(void)
 
 io_error_t io_deinit(void)
 {
+    // Reject action if not initialised (consistent with io_init's
+    // ALREADY_INITIALISED guard and with io_read/io_write)
+    if (false == initialised)
+    {
+        return IO_ERROR_NOT_INITIALISED;
+    }
+
     for (uint8_t i = 0 ; i < IO_MAX_PINS ; i++)
     {
         // Copy the io as we don't want to modify original io configuration in-place

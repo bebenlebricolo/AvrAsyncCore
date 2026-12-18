@@ -156,6 +156,9 @@ io_error_t io_init(void);
 
 /**
  * @brief Reverts all previously configured pins as being high impedance inputs
+ * @return
+ *      IO_ERROR_OK                : operation succeeded
+ *      IO_ERROR_NOT_INITIALISED   : io driver was not initialised
  */
 io_error_t io_deinit(void);
 

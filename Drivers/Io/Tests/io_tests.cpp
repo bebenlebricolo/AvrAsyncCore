@@ -78,6 +78,24 @@ TEST_F(IoDriverTests, test_deinit)
     ASSERT_TRUE(io_is_initialised());
 
     err = io_deinit();
+    ASSERT_EQ(IO_ERROR_OK, err);
+    ASSERT_FALSE(io_is_initialised());
+
+    // Register-level effect of deinit: all pins back to high impedance inputs,
+    // pull-ups globally disabled (PUD set)
+    auto stubs = get_stubbed_registers();
+    ASSERT_EQ(stubs->st_portb.st_ddr_reg, 0);
+    ASSERT_EQ(stubs->st_portd.st_ddr_reg, 0);
+    ASSERT_EQ(stubs->st_mcucr, 0x10);
+}
+
+TEST_F(IoDriverTests, test_deinit_requires_init)
+{
+    ASSERT_EQ(IO_ERROR_NOT_INITIALISED, io_deinit());
+    ASSERT_FALSE(io_is_initialised());
+
+    ASSERT_EQ(IO_ERROR_OK, io_init());
+    ASSERT_EQ(IO_ERROR_OK, io_deinit());
     ASSERT_FALSE(io_is_initialised());
 }
 
