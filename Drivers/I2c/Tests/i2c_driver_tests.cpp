@@ -1373,6 +1373,47 @@ TEST_F(I2cTestFixture, test_twi_as_slave_transmitter_all_in_one)
 }
 
 
+TEST_F(I2cTestFixture, test_master_arbitration_lost_is_reported_as_error)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state;
+    uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MESSAGE, 'A'};
+
+    // Start a master write, then simulate the TWI hardware reporting an
+    // arbitration loss (status 0x38, TWINT set) while transmitting
+    auto ret = i2c_write(0U, 0x23, buffer, 2, 0);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_TRUE(i2c_is_master_buffer_locked(0));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_ARBITRATION_LOST;
+    stub->twcr_reg |= TWINT_MSK;
+
+    /* I2C-M9 : arbitration loss shall not be reported as a success */
+    ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_ARBITRATION_LOST, ret);
+
+    ret = i2c_get_state(0U, &state);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(I2C_STATE_READY, state);
+    ASSERT_FALSE(i2c_is_master_buffer_locked(0));
+
+    // Same check while receiving (master read)
+    ret = i2c_read(0U, 0x23, buffer, 2, false, 0);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_TRUE(i2c_is_master_buffer_locked(0));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_ARBITRATION_LOST_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+
+    ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_ARBITRATION_LOST, ret);
+
+    ret = i2c_get_state(0U, &state);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_EQ(I2C_STATE_READY, state);
+    ASSERT_FALSE(i2c_is_master_buffer_locked(0));
+}
+
 TEST_F(I2cTestFixture, test_twi_master_receives_nack_while_writing)
 {
     I2cBusSimulator simulator;

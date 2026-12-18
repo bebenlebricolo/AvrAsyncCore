@@ -896,6 +896,16 @@ static i2c_error_t i2c_master_tx_process(const uint8_t id)
             break;
 
         case MAS_TX_ARBITRATION_LOST:
+            /* Bus arbitration was lost (datasheet status 0x38) : this master no longer owns the
+               bus, so the transaction is aborted and the failure reported to the caller instead
+               of silently returning to READY with I2C_ERROR_OK */
+            reset_i2c_master_buffer(id);
+            internal_configuration[id].state = I2C_STATE_READY;
+            internal_configuration[id].request_type = I2C_REQUEST_IDLE;
+            master_tx_retries[id] = 0;
+            ret = I2C_ERROR_ARBITRATION_LOST;
+            break;
+
         default:
             // Restore peripheral to its original state
             reset_i2c_master_buffer(id);
@@ -1028,6 +1038,15 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
             break;
 
         case MAS_RX_ARBITRATION_LOST_NACK:
+            /* Bus arbitration was lost (datasheet status 0x38) : abort the transaction and
+               report the failure instead of silently returning to READY with I2C_ERROR_OK */
+            reset_i2c_master_buffer(id);
+            internal_configuration[id].state = I2C_STATE_READY;
+            internal_configuration[id].request_type = I2C_REQUEST_IDLE;
+            master_rx_retries[id] = 0;
+            ret = I2C_ERROR_ARBITRATION_LOST;
+            break;
+
         default:
             // Restore peripheral to its original state
             reset_i2c_master_buffer(id);
