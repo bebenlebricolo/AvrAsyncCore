@@ -510,13 +510,15 @@ i2c_error_t i2c_set_interrupt_mode(const uint8_t id, const bool use_interrupts)
         return I2C_ERROR_NULL_HANDLE;
     }
 
+    /* Use the TWINT-safe helpers : a raw '|=' / '&=' on TWCR writes back the TWINT bit
+       and would clear a pending TWINT flag, restarting the TWI hardware mid-state */
     if (use_interrupts)
     {
-        *(internal_configuration[id].handle._TWCR) |= TWIE_MSK;
+        set_TWCR_register(id, *(internal_configuration[id].handle._TWCR) | TWIE_MSK);
     }
     else
     {
-        *(internal_configuration[id].handle._TWCR) &= ~TWIE_MSK;
+        remove_from_TWCR(id, TWIE_MSK);
     }
     return I2C_ERROR_OK;
 }
@@ -571,7 +573,7 @@ i2c_error_t i2c_enable(const uint8_t id)
         return I2C_ERROR_NULL_HANDLE;
     }
 
-    *(internal_configuration[id].handle._TWCR) |= TWEN_MSK;
+    set_TWCR_register(id, *(internal_configuration[id].handle._TWCR) | TWEN_MSK);
     if (internal_configuration[id].is_initialised)
     {
         internal_configuration[id].state = I2C_STATE_READY;
@@ -594,7 +596,7 @@ i2c_error_t i2c_disable(const uint8_t id)
         return I2C_ERROR_NULL_HANDLE;
     }
 
-    *(internal_configuration[id].handle._TWCR) &= ~TWEN_MSK;
+    remove_from_TWCR(id, TWEN_MSK);
     internal_configuration[id].state = I2C_STATE_DISABLED;
     return I2C_ERROR_OK;
 }
@@ -663,9 +665,12 @@ static i2c_error_t write_config(const uint8_t id, const i2c_config_t * const con
     *(internal_configuration[id].handle._TWAR) &= ~TWGCE_MSK;
     *(internal_configuration[id].handle._TWAR) |= (uint8_t) config->general_call_enabled;
 
-    /* Interrupt enabled flag */
-    *(internal_configuration[id].handle._TWCR) &= ~TWIE_MSK;
-    *(internal_configuration[id].handle._TWCR) |= (uint8_t) config->interrupt_enabled;
+    /* Interrupt enabled flag (TWINT-safe writes, see i2c_set_interrupt_mode) */
+    remove_from_TWCR(id, TWIE_MSK);
+    if (config->interrupt_enabled)
+    {
+        set_TWCR_register(id, *(internal_configuration[id].handle._TWCR) | TWIE_MSK);
+    }
 
     // Enables this device as a slave, or not depending on the enable bit config
     // (explicit set/clear so that slave mode can effectively be disabled, see i2c_set_slave_mode)
@@ -1485,9 +1490,10 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
     /* Switch internal state to master TX state and send a start condition on I2C bus */
     internal_configuration[id].state = I2C_STATE_MASTER_TRANSMITTING;
     internal_configuration[id].request_type = I2C_REQUEST_WRITE;
-    *internal_configuration[id].handle._TWCR |= TWSTA_MSK;
-    // Twint flag is set when setting TWSTA to TWCR
-    //clear_twint(id);
+    /* Same TWINT-safe form as i2c_read : mask TWINT out of the written value so a
+       pending flag is preserved, then clear TWINT explicitly to launch the START */
+    *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWSTA_MSK;
+    clear_twint(id);
 
     return I2C_ERROR_OK;
 }
