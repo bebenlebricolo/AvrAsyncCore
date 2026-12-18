@@ -841,8 +841,11 @@ static i2c_error_t i2c_master_tx_process(const uint8_t id)
 
         case MAS_TX_SLAVE_WRITE_NACK:
             // Slave did not reply correctly to its address, or some issue were encountered on I2C line
-            // Resend Slave + write command
+            // Resend Slave + write command. A repeated START is required for the resend to
+            // actually happen on the bus : rewriting TWDR alone leaves the TWI hardware idle
+            // (datasheet : after an address NACK, only TWSTA/TWSTO plus TWINT clear move the bus)
             *internal_configuration[id].handle._TWDR = master_buffer[id].command;
+            set_TWCR_register(id, *internal_configuration[id].handle._TWCR | TWSTA_MSK);
             master_tx_retries[id]++;
             break;
 
@@ -994,21 +997,14 @@ static i2c_error_t i2c_master_rx_process(const uint8_t id)
 
             if (master_buffer[id].i2c_buffer.length <= master_buffer[id].index)
             {
-                /* We finished to read data from I2C bus, exiting gracefully
-                   Will proceed with next byte and return a NACK before switching to MAS_RX_DATA_RECEIVED_NACK case
-                  (used this time to indicate the end of communication) */
-
-                 // Send a NACK to indicate the end of communication to the Slave TX
-                *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~(TWINT_MSK | TWEA_MSK));
-                clear_twint(id);
-
-                // Then send a stop condition straight away to deassert the line.
-                // Otherwise it'll take another byte exchange for the system to understand the communication is over.
-                // Doing the 2 requests consecutively ensures that we are jumping from the MAS_RX_DATA_RECEIVED_ACK directly to MAS_RX_DATA_RECEIVED_NACK
-                // of TWI hardware which then allows us to break the connection.
+                /* We finished to read data from I2C bus, exiting gracefully.
+                   Send a Stop condition straight away to deassert the line, in a single
+                   TWCR write : setting TWSTO after status 0x50 is a legal way to end a master
+                   read (datasheet), and avoids an intermediate NACK write being immediately
+                   overwritten by the STOP write */
                 *internal_configuration[id].handle._TWCR = (*internal_configuration[id].handle._TWCR & ~TWINT_MSK) | TWSTO_MSK;
+                clear_twint(id);
                 internal_configuration[id].state = I2C_STATE_MASTER_RX_FINISHED;
-
             }
             else
             {
