@@ -87,7 +87,10 @@ typedef struct
     uint8_t retries;                            /**< Stores the maximum available retries                               */
     i2c_command_handling_buffers_t i2c_buffer;  /**< I2C buffer used to handle in/out data coming from I2C bus          */
 } i2c_master_buffer_t;
-static i2c_master_buffer_t master_buffer[I2C_DEVICES_COUNT] = {0};
+/* volatile : shared between the main context (i2c_write/i2c_read) and the ISR
+   (i2c_twi_isr_handler -> process_helper), so the compiler must not cache or
+   reorder accesses to index/locked/data */
+static volatile i2c_master_buffer_t master_buffer[I2C_DEVICES_COUNT] = {0};
 
 /* Per-instance retry / progress counters used by the process helpers below.
    These used to be function-local statics, which would be shared between all
