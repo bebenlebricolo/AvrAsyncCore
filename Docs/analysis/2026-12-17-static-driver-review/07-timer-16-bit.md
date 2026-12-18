@@ -3,9 +3,17 @@
 Static review of `inc/timer_16_bit.h`, `inc/timer_16_bit_reg.h`, `src/timer_16_bit.c`
 and `Tests/`. Findings sorted by severity.
 
+> **Update 2026-12-18** — a fix pass has been applied on branch `timer_fixes_after_analysis`
+> (one commit per CRITICAL/MAJOR finding). Each finding below carries a `Status` line:
+> **FIXED** (with the commit hash) or **OPEN** (MINOR findings, deferred to a follow-up
+> pass). The review text itself is the original 2026-12-17 snapshot and is left unchanged.
+
 ## CRITICAL
 
 ### T16-C1 — No NULL checks on the 12 handle pointers (recalibrated from T16-M5, second pass)
+- **Status (2026-12-18)**: FIXED — commit `45d9151` (together with the handle-pointer part
+  of T16-M5). `check_handle()` validates all 13 handle fields in every public function.
+  Test nulls out all handle fields and asserts each API returns `TIMER_ERROR_NULL_HANDLE`.
 - **Refs**: handle fields dereferenced throughout `src/timer_16_bit.c` (e.g. `:186,
   261, 449`); `TIMER_ERROR_NULL_HANDLE` documented in `timer_16_bit.h` but never
   returned. A NULL field in the app `config.c` → deref of address 0. CRITICAL per the
@@ -15,12 +23,18 @@ and `Tests/`. Findings sorted by severity.
 ## MAJOR
 
 ### T16-M1 — `get_input_capture_value` reads TCNT instead of ICR
+- **Status (2026-12-18)**: FIXED — commit `701129b`. The function now reads
+  `ICR_L`/`ICR_H` (low byte first, per the datasheet read sequence). Test asserts the ICR
+  content is returned, not TCNT.
 - **Refs**: `src/timer_16_bit.c:646-661` — copy-paste of `get_counter_value`
   (`TCNT_L`/`TCNT_H`); the real ICR reader exists separately at `~:810`
   (`get_icr_register_value`). The function documented as "read input capture" returns
   the free-running counter.
 
 ### T16-M2 — `set_counter_value` writes the low byte first
+- **Status (2026-12-18)**: FIXED — commit `8a4a788`. Now writes `TCNT_H` first (latched in
+  TEMP) then `TCNT_L`, so both bytes transfer atomically. Regression test on the
+  resulting register values (write order itself remains invisible to the flat stub).
 - **Refs**: `src/timer_16_bit.c:699-700` — writes `TCNT_L` then `TCNT_H`
 - Datasheet: write the **high** byte first (latched in TEMP), then the low byte (writes
   both atomically). Here the high byte write stays in TEMP and is never transferred →
@@ -30,14 +44,24 @@ and `Tests/`. Findings sorted by severity.
   bytes individually.
 
 ### T16-M3 — TIFR cleared by writing 0
+- **Status (2026-12-18)**: FIXED — commit `9d3c88a`. `write_config` now writes
+  `TOV_MSK | OCFA_MSK | OCFB_MSK | ICF_MSK` (write-1-to-clear, ICF included on 16-bit
+  timers). Test asserts init writes the flag masks to TIFR.
 - **Refs**: `src/timer_16_bit.c:839` — write-1-to-clear ignored.
 
 ### T16-M4 — ICIE never written by `write_config`
+- **Status (2026-12-18)**: FIXED — commit `a15dfde`. `write_config` now applies
+  `it_input_capture` to TIMSK bit 5 (ICIE) like the other interrupt flags. Test asserts
+  init and reconfigure drive ICIE in both directions.
 - **Refs**: `src/timer_16_bit.c:820-900` handles OCIEA/OCIEB/TOIE but not
   `config->interrupt_config.it_input_capture` (TIMSK bit 5); only the unitary setter
   (`:276`) sets ICIE. Init with input-capture interrupt enabled silently ignores it.
 
 ### T16-M5 — Double init guard overwritten; no NULL checks on the 12 handle pointers
+- **Status (2026-12-18)**: FIXED — commits `45d9151` (NULL handle checks + compute-helper
+  guards) and `55a083f` (double-init guard returns `TIMER_ERROR_ALREADY_INITIALISED`
+  early, with a test). CS bits are also cleared in `write_config` (commit `426885b`,
+  same pattern as T8-M4).
 - **Refs**: `src/timer_16_bit.c:935`; `TIMER_ERROR_NULL_HANDLE` documented, never
   returned; `compute_*` helpers dereference pointer args unchecked.
 
@@ -46,8 +70,14 @@ and `Tests/`. Findings sorted by severity.
 - **T16-N1** 16-bit accesses go through two separate `_H`/`_L` pointers: correct only
   if `config.c` wires the real `TCNT1H/TCNT1L` addresses (TEMP latching then works).
   Fragile but conformant when wired properly — worth a comment/assertion in config docs.
+  - **Status (2026-12-18)**: OPEN — deferred (MINOR, documentation suggestion).
 
 ## Untested areas
-- `get_input_capture_value` (M1); real access order of `set_counter_value` (M2 —
-  invisible to the stub); `it_input_capture=true` through init (M4); double init;
-  ICR modes/range validation.
+- Real access order of `set_counter_value` (M2 — still invisible to the flat-memory stub;
+  the H→L order is source-verified and covered by a value regression test); ICR
+  modes/range validation.
+- **Update 2026-12-18** — now covered by tests after the fix pass: `get_input_capture_value`
+  reads ICR (M1); `it_input_capture=true` through init/reconfigure (M4); double init (M5);
+  NULL handle fields (C1); NULL/zero compute parameters (M5); TIFR flag-mask write on
+  init (M3 — real W1C semantics remain hardware-only); pre-clocked timer at init (CS
+  bits cleared).
