@@ -1116,7 +1116,7 @@ timer_error_t timer_16_bit_init(uint8_t id, timer_16_bit_config_t * const config
     // Prevents multiple initialisations (misuse of the driver)
     if (true == internal_config[id].is_initialised)
     {
-        ret = TIMER_ERROR_ALREADY_INITIALISED;
+        return TIMER_ERROR_ALREADY_INITIALISED;
     }
 
     ret = timer_16_bit_reconfigure(id, config);

@@ -134,6 +134,9 @@ TEST(timer_16_bit_driver_tests, guard_null_pointer)
 {
     timer_16_bit_config_t * nullptr_config = NULL;
 
+    /* Make sure the timer is not initialised so init() reports the NULL config, not ALREADY_INITIALISED */
+    timer_16_bit_clear_init_states();
+
     timer_error_t ret = timer_16_bit_get_default_config(nullptr_config);
     ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
 
@@ -738,6 +741,20 @@ TEST_F(Timer16BitFixture, test_init_clears_interrupt_flags)
     timer_error_t ret = timer_16_bit_init(DT_ID, &config);
     ASSERT_EQ(TIMER_ERROR_OK, ret);
     ASSERT_EQ(timer_16_bit_registers_stub.TIFR, TOV_MSK | OCFA_MSK | OCFB_MSK | ICF_MSK);
+}
+
+TEST_F(Timer16BitFixture, test_double_init_guard)
+{
+    timer_error_t ret = timer_16_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    // A second init on the same timer must be rejected, not silently reconfigured
+    ret = timer_16_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_ALREADY_INITIALISED, ret);
+
+    // reconfigure remains the intended way to change the configuration afterwards
+    ret = timer_16_bit_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
 }
 
 TEST_F(Timer16BitFixture, test_initialisation_deinitialisation)
