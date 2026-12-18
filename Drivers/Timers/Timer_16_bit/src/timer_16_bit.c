@@ -822,9 +822,10 @@ timer_error_t timer_16_bit_set_counter_value(uint8_t id, const uint16_t * const 
         return ret;
     }
 
-    /* Write new value to internal timer/counter register */
-    *(handle->TCNT_L) = *ticks & 0xFF;
+    /* Write new value to internal timer/counter register : high byte first (latched in TEMP),
+     * then low byte, so both bytes are transferred atomically (datasheet write sequence) */
     *(handle->TCNT_H) = (*ticks & 0xFF00) >> 8U;
+    *(handle->TCNT_L) = *ticks & 0xFF;
 
     return ret;
 }

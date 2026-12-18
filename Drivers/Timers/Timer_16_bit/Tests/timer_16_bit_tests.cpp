@@ -686,6 +686,22 @@ TEST_F(Timer16BitFixture, test_input_capture_peripheral)
     ASSERT_EQ(config.input_capture.use_noise_canceler, use_noise_canceler);
 }
 
+TEST_F(Timer16BitFixture, test_set_counter_value_16_bit)
+{
+    // Regression guard for the 16-bit write : both bytes must land in TCNT_H/TCNT_L.
+    // (The flat-memory stub cannot observe the H-then-L write order itself.)
+    uint16_t ticks = 0xABCDU;
+    timer_error_t ret = timer_16_bit_set_counter_value(DT_ID, &ticks);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_16_bit_registers_stub.TCNT_H, 0xABU);
+    ASSERT_EQ(timer_16_bit_registers_stub.TCNT_L, 0xCDU);
+
+    uint16_t readback = 0U;
+    ret = timer_16_bit_get_counter_value(DT_ID, &readback);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(readback, ticks);
+}
+
 TEST_F(Timer16BitFixture, test_input_capture_value_reads_icr)
 {
     // get_input_capture_value must return the ICR register content, not the free-running counter
