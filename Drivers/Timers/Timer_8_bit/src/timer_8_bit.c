@@ -796,6 +796,8 @@ static timer_error_t timer_8_bit_write_config(uint8_t id, timer_8_bit_config_t *
     *(handle->TCCRA) = (*(handle->TCCRA) & ~(WGM0_MSK | WGM1_MSK)) | (config->timing_config.waveform_mode & (WGM0_MSK | WGM1_MSK));
 
     /* TCCRB register */
+    /* Clear clock select bits so the timer does not start yet, even if it was already clocked before init */
+    *(handle->TCCRB) &= ~CS_MSK;
     /* Select bit index 2 of waveform mode (matches datasheet bit mapping) and store it to bit index 3 of TCCRB with one more bitshift */
     *(handle->TCCRB) = (*(handle->TCCRB) & ~WGM2_MSK) | ((config->timing_config.waveform_mode & (1U << 2U)) << 1U);
 
