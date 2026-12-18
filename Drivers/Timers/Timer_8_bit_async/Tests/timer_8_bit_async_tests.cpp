@@ -687,6 +687,28 @@ TEST_F(Timer8BitAsyncFixture, test_double_init_guard)
     ASSERT_EQ(TIMER_ERROR_OK, ret);
 }
 
+TEST_F(Timer8BitAsyncFixture, test_clock_source_selection)
+{
+    // Default config uses the internal clock : AS2/EXCLK must stay clear
+    timer_error_t ret = timer_8_bit_async_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.ASSR_REG & (AS2_MSK | EXCLK_MSK), 0U);
+
+    // External clock on TOSC1 : EXCLK and AS2 must be set, and reconfigure must
+    // reset the asynchronous prescaler through GTCCR/PSRASY
+    config.timing_config.clock_source = TIMER8BIT_ASYNC_CLK_SOURCE_EXTERNAL;
+    ret = timer_8_bit_async_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.ASSR_REG & (AS2_MSK | EXCLK_MSK), AS2_MSK | EXCLK_MSK);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.GTCCR & PSRASY_MSK, PSRASY_MSK);
+
+    // Switching back to the internal clock must clear EXCLK and AS2
+    config.timing_config.clock_source = TIMER8BIT_ASYNC_CLK_SOURCE_INTERNAL;
+    ret = timer_8_bit_async_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.ASSR_REG & (AS2_MSK | EXCLK_MSK), 0U);
+}
+
 TEST_F(Timer8BitAsyncFixture, test_initialisation_deinitialisation)
 {
     timer_error_t ret = TIMER_ERROR_OK;

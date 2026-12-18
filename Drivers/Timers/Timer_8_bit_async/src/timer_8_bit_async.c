@@ -877,6 +877,18 @@ static timer_error_t timer_8_bit_async_write_config(uint8_t id, timer_8_bit_asyn
 
     internal_config[id].prescaler = config->timing_config.prescaler;
 
+    /* ASSR register : clock source selection. If asynchronous mode is active, AS2 must be
+     * cleared first so that EXCLK can be written, then AS2 is set again (datasheet sequence) */
+    *(handle->ASSR_REG) &= ~AS2_MSK;
+    if (TIMER8BIT_ASYNC_CLK_SOURCE_EXTERNAL == config->timing_config.clock_source)
+    {
+        *(handle->ASSR_REG) |= EXCLK_MSK | AS2_MSK;
+    }
+    else
+    {
+        *(handle->ASSR_REG) &= ~EXCLK_MSK;
+    }
+
     /* Clear all pending interrupt flags : TIFR flags are write-1-to-clear */
     *(handle->TIFR) = TOV_MSK | OCFA_MSK | OCFB_MSK;
 
@@ -1051,6 +1063,12 @@ timer_error_t timer_8_bit_async_reconfigure(uint8_t id, timer_8_bit_async_config
 		{
 			return ret;
 		}
+	}
+
+	/* Reset the asynchronous prescaler so the new configuration applies from a clean state (GTCCR is optional) */
+	if (NULL != timer_8_bit_async_static_handle[id].GTCCR)
+	{
+		*(timer_8_bit_async_static_handle[id].GTCCR) = PSRASY_MSK;
 	}
 
 	/* Then rewrite its configuration */

@@ -57,6 +57,7 @@ typedef struct
    volatile uint8_t * TIMSK; /**< Timer interrupt mask register     */
    volatile uint8_t * TIFR;  /**< Timer interrupt flags register    */
    volatile uint8_t * ASSR_REG;  /**< Asynchronous status register      */
+   volatile uint8_t * GTCCR; /**< General timer/counter control register (async prescaler reset via PSRASY). Optional : may be left NULL */
 } timer_8_bit_async_handle_t;
 
 /* #########################################################################################
