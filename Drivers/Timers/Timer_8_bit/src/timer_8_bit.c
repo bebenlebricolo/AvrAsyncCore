@@ -91,6 +91,16 @@ timer_error_t timer_8_bit_compute_matching_parameters(const uint32_t * const clo
                                              uint8_t * const ocr,
                                              uint16_t * const accumulator)
 {
+    if ((NULL == clock_freq) || (NULL == target_freq) || (NULL == prescaler) ||
+        (NULL == ocr) || (NULL == accumulator))
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    if ((0U == *clock_freq) || (0U == *target_freq))
+    {
+        return TIMER_ERROR_CONFIG;
+    }
+
     timer_generic_parameters_t parameters =
     {
         .input =
@@ -117,6 +127,15 @@ timer_error_t timer_8_bit_compute_closest_prescaler(const uint32_t * const clock
                                                     const uint32_t * const target_freq,
                                                     timer_8_bit_prescaler_selection_t * const prescaler)
 {
+    if ((NULL == clock_freq) || (NULL == target_freq) || (NULL == prescaler))
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    if ((0U == *clock_freq) || (0U == *target_freq))
+    {
+        return TIMER_ERROR_CONFIG;
+    }
+
     timer_generic_parameters_t parameters =
     {
         .input =

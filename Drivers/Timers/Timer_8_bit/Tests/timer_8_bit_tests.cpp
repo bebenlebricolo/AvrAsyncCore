@@ -652,6 +652,45 @@ TEST(timer_8_bit_driver_tests, test_parameters_computation_prescaler)
     ASSERT_EQ(accumulator, 124U);
 }
 
+TEST(timer_8_bit_driver_tests, test_parameters_computation_guards)
+{
+    uint32_t clock_freq = 16'000'000;
+    uint32_t target_freq = 1'000;
+    uint32_t zero_freq = 0;
+    uint8_t ocra = 0;
+    uint16_t accumulator = 0;
+    timer_8_bit_prescaler_selection_t prescaler = TIMER8BIT_CLK_PRESCALER_1;
+
+    /* NULL pointer arguments must be rejected */
+    timer_error_t ret = timer_8_bit_compute_matching_parameters(NULL, &target_freq, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_matching_parameters(&clock_freq, NULL, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_matching_parameters(&clock_freq, &target_freq, NULL, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_matching_parameters(&clock_freq, &target_freq, &prescaler, NULL, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_matching_parameters(&clock_freq, &target_freq, &prescaler, &ocra, NULL);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+
+    ret = timer_8_bit_compute_closest_prescaler(NULL, &target_freq, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_closest_prescaler(&clock_freq, NULL, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_closest_prescaler(&clock_freq, &target_freq, NULL);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+
+    /* Zero frequencies would divide by zero : must be rejected as a config error */
+    ret = timer_8_bit_compute_matching_parameters(&zero_freq, &target_freq, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_8_bit_compute_matching_parameters(&clock_freq, &zero_freq, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_8_bit_compute_closest_prescaler(&zero_freq, &target_freq, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_8_bit_compute_closest_prescaler(&clock_freq, &zero_freq, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+}
+
 TEST(timer_8_bit_driver_tests, test_find_closest_prescaler_function)
 {
     timer_error_t err = TIMER_ERROR_OK;

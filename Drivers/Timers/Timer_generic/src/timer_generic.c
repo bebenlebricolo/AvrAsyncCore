@@ -61,6 +61,15 @@ timer_generic_resolution_t timer_generic_resolution_from_top_value(const uint16_
 
 timer_error_t timer_generic_compute_parameters(timer_generic_parameters_t * const parameters)
 {
+    if (NULL == parameters)
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    if ((0U == parameters->input.clock_freq) || (0U == parameters->input.target_frequency))
+    {
+        return TIMER_ERROR_CONFIG;
+    }
+
     const uint32_t freq_ratio = parameters->input.clock_freq / parameters->input.target_frequency;
     uint16_t top_value = timer_generic_resolution_to_top_value(parameters->input.resolution);
     parameters->output.top_value = top_value;
@@ -131,6 +140,15 @@ timer_error_t timer_generic_compute_parameters(timer_generic_parameters_t * cons
 
 timer_error_t timer_generic_find_closest_prescaler(timer_generic_parameters_t * const parameters)
 {
+    if (NULL == parameters)
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    if ((0U == parameters->input.clock_freq) || (0U == parameters->input.target_frequency))
+    {
+        return TIMER_ERROR_CONFIG;
+    }
+
     const uint32_t freq_ratio = parameters->input.clock_freq / parameters->input.target_frequency;
 
     // It is possible that this operation produces aliasing because we do not check if

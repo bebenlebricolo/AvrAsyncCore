@@ -123,6 +123,44 @@ TEST(timer_generic_driver_tests, test_compute_prescaler)
 
 }
 
+TEST(timer_generic_driver_tests, test_compute_parameters_guards)
+{
+    timer_generic_prescaler_pair_t array[5] =
+    {
+        {1U,    1U},
+        {8U,    2U},
+        {64U,   3U},
+        {256U,  4U},
+        {1024U, 5U},
+    };
+    timer_generic_parameters_t parameters;
+    parameters.input.clock_freq = 16'000'000U;
+    parameters.input.target_frequency = 1'000U;
+    parameters.input.resolution = TIMER_GENERIC_RESOLUTION_8_BIT;
+    parameters.input.prescaler_lookup_array.array = array;
+    parameters.input.prescaler_lookup_array.size = 5U;
+
+    /* NULL parameters must be rejected */
+    timer_error_t ret = timer_generic_compute_parameters(NULL);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_generic_find_closest_prescaler(NULL);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+
+    /* Zero frequencies would divide by zero : must be rejected as a config error */
+    parameters.input.clock_freq = 0U;
+    ret = timer_generic_compute_parameters(&parameters);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_generic_find_closest_prescaler(&parameters);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+
+    parameters.input.clock_freq = 16'000'000U;
+    parameters.input.target_frequency = 0U;
+    ret = timer_generic_compute_parameters(&parameters);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_generic_find_closest_prescaler(&parameters);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
