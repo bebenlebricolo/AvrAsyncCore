@@ -686,6 +686,20 @@ TEST_F(Timer16BitFixture, test_input_capture_peripheral)
     ASSERT_EQ(config.input_capture.use_noise_canceler, use_noise_canceler);
 }
 
+TEST_F(Timer16BitFixture, test_input_capture_value_reads_icr)
+{
+    // get_input_capture_value must return the ICR register content, not the free-running counter
+    timer_16_bit_registers_stub.TCNT_L = 0x34U;
+    timer_16_bit_registers_stub.TCNT_H = 0x12U;
+    timer_16_bit_registers_stub.ICR_L = 0x78U;
+    timer_16_bit_registers_stub.ICR_H = 0x56U;
+
+    uint16_t ticks = 0U;
+    timer_error_t ret = timer_16_bit_get_input_capture_value(DT_ID, &ticks);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(ticks, 0x5678U);
+}
+
 TEST_F(Timer16BitFixture, test_initialisation_deinitialisation)
 {
     timer_error_t ret = TIMER_ERROR_OK;

@@ -774,8 +774,9 @@ timer_error_t timer_16_bit_get_input_capture_value(uint8_t id, uint16_t * ticks)
         return TIMER_ERROR_NULL_POINTER;
     }
 
-    *ticks  = *(handle->TCNT_L);
-    *ticks |= *(handle->TCNT_H) << 8U;
+    /* Read input capture register (low byte first, then high byte, per datasheet read sequence) */
+    *ticks  = *(handle->ICR_L);
+    *ticks |= *(handle->ICR_H) << 8U;
     return ret;
 }
 
