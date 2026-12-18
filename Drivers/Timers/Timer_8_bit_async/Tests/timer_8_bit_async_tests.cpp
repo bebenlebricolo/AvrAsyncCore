@@ -190,6 +190,9 @@ TEST(timer_8_bit_async_driver_tests, guard_null_pointer)
 {
     timer_8_bit_async_config_t * nullptr_config = NULL;
 
+    /* Make sure the timer is not initialised so init() reports the NULL config, not ALREADY_INITIALISED */
+    timer_8_bit_async_clear_init_states();
+
     timer_error_t ret = timer_8_bit_async_get_default_config(nullptr_config);
     ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
 
@@ -238,6 +241,125 @@ TEST(timer_8_bit_async_driver_tests, guard_null_pointer)
     timer_8_bit_async_waveform_generation_t * nullptr_waveform_mode = NULL;
     ret = timer_8_bit_async_get_waveform_generation(DT_ID, nullptr_waveform_mode);
     ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+}
+
+TEST(timer_8_bit_async_driver_tests, guard_null_handle_fields)
+{
+    timer_8_bit_async_config_t config;
+    timer_error_t ret = timer_8_bit_async_get_default_config(&config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    timer_8_bit_async_registers_stub_erase();
+    timer_8_bit_async_clear_init_states();
+
+    /* Save the handle and NULL out every field, as a misconfigured app config.c could do */
+    timer_8_bit_async_handle_t saved_handle = timer_8_bit_async_static_handle[DT_ID];
+    timer_8_bit_async_static_handle[DT_ID].TCCRA = NULL;
+    timer_8_bit_async_static_handle[DT_ID].TCCRB = NULL;
+    timer_8_bit_async_static_handle[DT_ID].TCNT = NULL;
+    timer_8_bit_async_static_handle[DT_ID].OCRA = NULL;
+    timer_8_bit_async_static_handle[DT_ID].OCRB = NULL;
+    timer_8_bit_async_static_handle[DT_ID].TIMSK = NULL;
+    timer_8_bit_async_static_handle[DT_ID].TIFR = NULL;
+    timer_8_bit_async_static_handle[DT_ID].ASSR_REG = NULL;
+
+    ret = timer_8_bit_async_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_deinit(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_start(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_stop(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+
+    /* check_reg_busy dereferences ASSR_REG : it must be guarded by the handle check too */
+    ret = timer_8_bit_async_set_prescaler(DT_ID, TIMER8BIT_ASYNC_CLK_PRESCALER_1);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_set_waveform_generation(DT_ID, TIMER8BIT_ASYNC_WG_CTC);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_set_compare_match_A(DT_ID, TIMER8BIT_ASYNC_CMOD_SET_OCnX);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_set_compare_match_B(DT_ID, TIMER8BIT_ASYNC_CMOD_SET_OCnX);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_set_interrupt_config(DT_ID, &config.interrupt_config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_set_force_compare_config(DT_ID, &config.force_compare);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_set_counter_value(DT_ID, 0U);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_set_ocra_register_value(DT_ID, 0U);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_set_ocrb_register_value(DT_ID, 0U);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+
+    timer_8_bit_async_prescaler_selection_t prescaler;
+    timer_8_bit_async_waveform_generation_t waveform;
+    timer_8_bit_async_compare_output_mode_t comp_mode;
+    uint8_t value;
+    ret = timer_8_bit_async_get_prescaler(DT_ID, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_get_waveform_generation(DT_ID, &waveform);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_get_compare_match_A(DT_ID, &comp_mode);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_get_compare_match_B(DT_ID, &comp_mode);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_get_interrupt_config(DT_ID, &config.interrupt_config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_get_interrupt_flags(DT_ID, &config.interrupt_config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_get_force_compare_config(DT_ID, &config.force_compare);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_get_counter_value(DT_ID, &value);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_get_ocra_register_value(DT_ID, &value);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_async_get_ocrb_register_value(DT_ID, &value);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+
+    /* Restore the handle for other tests */
+    timer_8_bit_async_static_handle[DT_ID] = saved_handle;
+}
+
+TEST(timer_8_bit_async_driver_tests, test_parameters_computation_guards)
+{
+    uint32_t clock_freq = 16'000'000;
+    uint32_t target_freq = 1'000;
+    uint32_t zero_freq = 0;
+    uint8_t ocra = 0;
+    uint16_t accumulator = 0;
+    timer_8_bit_async_prescaler_selection_t prescaler = TIMER8BIT_ASYNC_CLK_PRESCALER_1;
+
+    /* NULL pointer arguments must be rejected */
+    timer_error_t ret = timer_8_bit_async_compute_matching_parameters(NULL, &target_freq, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_async_compute_matching_parameters(&clock_freq, NULL, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_async_compute_matching_parameters(&clock_freq, &target_freq, NULL, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_async_compute_matching_parameters(&clock_freq, &target_freq, &prescaler, NULL, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_async_compute_matching_parameters(&clock_freq, &target_freq, &prescaler, &ocra, NULL);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+
+    ret = timer_8_bit_async_compute_closest_prescaler(NULL, &target_freq, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_async_compute_closest_prescaler(&clock_freq, NULL, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_async_compute_closest_prescaler(&clock_freq, &target_freq, NULL);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+
+    /* Zero frequencies would divide by zero : must be rejected as a config error */
+    ret = timer_8_bit_async_compute_matching_parameters(&zero_freq, &target_freq, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_8_bit_async_compute_matching_parameters(&clock_freq, &zero_freq, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_8_bit_async_compute_closest_prescaler(&zero_freq, &target_freq, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_8_bit_async_compute_closest_prescaler(&clock_freq, &zero_freq, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
 }
 
 TEST(timer_8_bit_async_driver_tests, guard_wrong_id)
@@ -464,6 +586,33 @@ TEST_F(Timer8BitAsyncFixture, test_timing_configuration_unitary_functions)
 
 }
 
+TEST_F(Timer8BitAsyncFixture, test_waveform_generation_wgm2_bit)
+{
+    // Modes with bit 2 set (WGM2) must set the WGM2 bit of TCCRB through the unitary setter
+    const timer_8_bit_async_waveform_generation_t modes[] =
+    {
+        TIMER8BIT_ASYNC_WG_NORMAL,
+        TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_FULL_RANGE,
+        TIMER8BIT_ASYNC_WG_CTC,
+        TIMER8BIT_ASYNC_WG_PWM_FAST_FULL_RANGE,
+        TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_OCRA_MAX,
+        TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX,
+    };
+
+    for (uint8_t i = 0 ; i < (sizeof(modes) / sizeof(modes[0])) ; i++)
+    {
+        timer_8_bit_async_waveform_generation_t received_waveform = TIMER8BIT_ASYNC_WG_NORMAL;
+        timer_error_t ret = timer_8_bit_async_set_waveform_generation(DT_ID, modes[i]);
+        ASSERT_EQ(TIMER_ERROR_OK, ret);
+        ASSERT_EQ(timer_8_bit_async_registers_stub.TCCRA & (WGM0_MSK | WGM1_MSK), modes[i] & (WGM0_MSK | WGM1_MSK));
+        ASSERT_EQ(timer_8_bit_async_registers_stub.TCCRB & WGM2_MSK, (modes[i] & (1U << 2U)) << 1U);
+
+        ret = timer_8_bit_async_get_waveform_generation(DT_ID, &received_waveform);
+        ASSERT_EQ(TIMER_ERROR_OK, ret);
+        ASSERT_EQ(received_waveform, modes[i]);
+    }
+}
+
 TEST_F(Timer8BitAsyncFixture, test_force_compare_flags)
 {
     auto ret = TIMER_ERROR_OK;
@@ -512,6 +661,70 @@ TEST_F(Timer8BitAsyncFixture, test_interrupt_enable_flags)
     ret = timer_8_bit_async_get_interrupt_flags(DT_ID, &received_interrupt_config);
     ASSERT_EQ(TIMER_ERROR_OK, ret);
     ASSERT_EQ(0, memcmp(&config.interrupt_config, &received_interrupt_config, sizeof(timer_8_bit_async_interrupt_config_t)));
+}
+
+TEST_F(Timer8BitAsyncFixture, test_init_clears_interrupt_flags)
+{
+    // TIFR flags are write-1-to-clear on hardware : init must write the flag masks,
+    // not 0. The flat-memory stub records the written value, so we can assert on it.
+    timer_8_bit_async_registers_stub.TIFR = 0x00U;
+    timer_error_t ret = timer_8_bit_async_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.TIFR, TOV_MSK | OCFA_MSK | OCFB_MSK);
+}
+
+TEST_F(Timer8BitAsyncFixture, test_double_init_guard)
+{
+    timer_error_t ret = timer_8_bit_async_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    // A second init on the same timer must be rejected, not silently reconfigured
+    ret = timer_8_bit_async_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_ALREADY_INITIALISED, ret);
+
+    // reconfigure remains the intended way to change the configuration afterwards
+    ret = timer_8_bit_async_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+}
+
+TEST_F(Timer8BitAsyncFixture, test_init_leaves_timer_stopped)
+{
+    // Simulate a timer already clocked before init (e.g. left running by a bootloader)
+    timer_8_bit_async_registers_stub.TCCRB = (uint8_t) TIMER8BIT_ASYNC_CLK_PRESCALER_8;
+    config.timing_config.prescaler = TIMER8BIT_ASYNC_CLK_PRESCALER_64;
+
+    timer_error_t ret = timer_8_bit_async_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    // init must clear the clock select bits : the timer does not start yet
+    ASSERT_EQ(timer_8_bit_async_registers_stub.TCCRB & CS_MSK, (uint8_t) TIMER8BIT_ASYNC_CLK_NO_CLOCK);
+
+    // start() then applies the configured prescaler
+    ret = timer_8_bit_async_start(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.TCCRB & CS_MSK, (uint8_t) TIMER8BIT_ASYNC_CLK_PRESCALER_64);
+}
+
+TEST_F(Timer8BitAsyncFixture, test_clock_source_selection)
+{
+    // Default config uses the internal clock : AS2/EXCLK must stay clear
+    timer_error_t ret = timer_8_bit_async_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.ASSR_REG & (AS2_MSK | EXCLK_MSK), 0U);
+
+    // External clock on TOSC1 : EXCLK and AS2 must be set, and reconfigure must
+    // reset the asynchronous prescaler through GTCCR/PSRASY
+    config.timing_config.clock_source = TIMER8BIT_ASYNC_CLK_SOURCE_EXTERNAL;
+    ret = timer_8_bit_async_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.ASSR_REG & (AS2_MSK | EXCLK_MSK), AS2_MSK | EXCLK_MSK);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.GTCCR_REG & PSRASY_MSK, PSRASY_MSK);
+
+    // Switching back to the internal clock must clear EXCLK and AS2
+    config.timing_config.clock_source = TIMER8BIT_ASYNC_CLK_SOURCE_INTERNAL;
+    ret = timer_8_bit_async_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_async_registers_stub.ASSR_REG & (AS2_MSK | EXCLK_MSK), 0U);
 }
 
 TEST_F(Timer8BitAsyncFixture, test_initialisation_deinitialisation)

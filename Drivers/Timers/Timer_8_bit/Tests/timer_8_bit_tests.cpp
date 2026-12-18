@@ -59,8 +59,9 @@ TEST(timer_8_bit_driver_tests, guard_null_handle)
 
     ret = timer_8_bit_reconfigure(DT_ID, &config);
     ASSERT_EQ(TIMER_ERROR_OK, ret);
+    /* Timer is now initialised : a second init must be rejected (T8-M2) */
     ret = timer_8_bit_init(DT_ID, &config);
-    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(TIMER_ERROR_ALREADY_INITIALISED, ret);
 
     /* Test compare match mode A get/set api */
     ret = timer_8_bit_set_compare_match_A(DT_ID, config.timing_config.comp_mode_a);
@@ -167,6 +168,84 @@ TEST(timer_8_bit_driver_tests, guard_null_pointer)
 
     ret = timer_8_bit_reconfigure(DT_ID, nullptr_config);
     ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+}
+
+TEST(timer_8_bit_driver_tests, guard_null_handle_fields)
+{
+    timer_8_bit_config_t config;
+    timer_error_t ret = timer_8_bit_get_default_config(&config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    timer_8_bit_registers_stub_erase();
+    timer_8_bit_clear_init_states();
+
+    /* Save the handle and NULL out every field, as a misconfigured app config.c could do */
+    timer_8_bit_handle_t saved_handle = timer_8_bit_static_handle[DT_ID];
+    timer_8_bit_static_handle[DT_ID].TCCRA = NULL;
+    timer_8_bit_static_handle[DT_ID].TCCRB = NULL;
+    timer_8_bit_static_handle[DT_ID].TCNT = NULL;
+    timer_8_bit_static_handle[DT_ID].OCRA = NULL;
+    timer_8_bit_static_handle[DT_ID].OCRB = NULL;
+    timer_8_bit_static_handle[DT_ID].TIMSK = NULL;
+    timer_8_bit_static_handle[DT_ID].TIFR = NULL;
+
+    ret = timer_8_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_deinit(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_start(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_stop(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+
+    ret = timer_8_bit_set_prescaler(DT_ID, TIMER8BIT_CLK_PRESCALER_1);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_set_waveform_generation(DT_ID, TIMER8BIT_WG_CTC);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_set_compare_match_A(DT_ID, TIMER8BIT_CMOD_SET_OCnX);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_set_compare_match_B(DT_ID, TIMER8BIT_CMOD_SET_OCnX);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_set_interrupt_config(DT_ID, &config.interrupt_config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_set_force_compare_config(DT_ID, &config.force_compare);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_set_counter_value(DT_ID, 0U);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_set_ocra_register_value(DT_ID, 0U);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_set_ocrb_register_value(DT_ID, 0U);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+
+    timer_8_bit_prescaler_selection_t prescaler;
+    timer_8_bit_waveform_generation_t waveform;
+    timer_8_bit_compare_output_mode_t comp_mode;
+    uint8_t value;
+    ret = timer_8_bit_get_prescaler(DT_ID, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_get_waveform_generation(DT_ID, &waveform);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_get_compare_match_A(DT_ID, &comp_mode);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_get_compare_match_B(DT_ID, &comp_mode);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_get_interrupt_config(DT_ID, &config.interrupt_config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_get_interrupt_flags(DT_ID, &config.interrupt_config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_get_force_compare_config(DT_ID, &config.force_compare);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_get_counter_value(DT_ID, &value);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_get_ocra_register_value(DT_ID, &value);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_8_bit_get_ocrb_register_value(DT_ID, &value);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+
+    /* Restore the handle for other tests */
+    timer_8_bit_static_handle[DT_ID] = saved_handle;
 }
 
 TEST(timer_8_bit_driver_tests, guard_wrong_id)
@@ -393,6 +472,33 @@ TEST_F(Timer8BitFixture, test_timing_configuration_unitary_functions)
 
 }
 
+TEST_F(Timer8BitFixture, test_waveform_generation_wgm2_bit)
+{
+    // Modes with bit 2 set (WGM2) must set the WGM2 bit of TCCRB through the unitary setter
+    const timer_8_bit_waveform_generation_t modes[] =
+    {
+        TIMER8BIT_WG_NORMAL,
+        TIMER8BIT_WG_PWM_PHASE_CORRECT_FULL_RANGE,
+        TIMER8BIT_WG_CTC,
+        TIMER8BIT_WG_PWM_FAST_FULL_RANGE,
+        TIMER8BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX,
+        TIMER8BIT_WG_PWM_FAST_OCRA_MAX,
+    };
+
+    for (uint8_t i = 0 ; i < (sizeof(modes) / sizeof(modes[0])) ; i++)
+    {
+        timer_8_bit_waveform_generation_t received_waveform = TIMER8BIT_WG_NORMAL;
+        timer_error_t ret = timer_8_bit_set_waveform_generation(DT_ID, modes[i]);
+        ASSERT_EQ(TIMER_ERROR_OK, ret);
+        ASSERT_EQ(timer_8_bit_registers_stub.TCCRA & (WGM0_MSK | WGM1_MSK), modes[i] & (WGM0_MSK | WGM1_MSK));
+        ASSERT_EQ(timer_8_bit_registers_stub.TCCRB & WGM2_MSK, (modes[i] & (1U << 2U)) << 1U);
+
+        ret = timer_8_bit_get_waveform_generation(DT_ID, &received_waveform);
+        ASSERT_EQ(TIMER_ERROR_OK, ret);
+        ASSERT_EQ(received_waveform, modes[i]);
+    }
+}
+
 TEST_F(Timer8BitFixture, test_force_compare_flags)
 {
     auto ret = TIMER_ERROR_OK;
@@ -441,6 +547,48 @@ TEST_F(Timer8BitFixture, test_interrupt_enable_flags)
     ret = timer_8_bit_get_interrupt_flags(DT_ID, &received_interrupt_config);
     ASSERT_EQ(TIMER_ERROR_OK, ret);
     ASSERT_EQ(0, memcmp(&config.interrupt_config, &received_interrupt_config, sizeof(timer_8_bit_interrupt_config_t)));
+}
+
+TEST_F(Timer8BitFixture, test_init_clears_interrupt_flags)
+{
+    // TIFR flags are write-1-to-clear on hardware : init must write the flag masks,
+    // not 0. The flat-memory stub records the written value, so we can assert on it.
+    timer_8_bit_registers_stub.TIFR = 0x00U;
+    timer_error_t ret = timer_8_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_registers_stub.TIFR, TOV_MSK | OCFA_MSK | OCFB_MSK);
+}
+
+TEST_F(Timer8BitFixture, test_init_leaves_timer_stopped)
+{
+    // Simulate a timer already clocked before init (e.g. left running by a bootloader)
+    timer_8_bit_registers_stub.TCCRB = (uint8_t) TIMER8BIT_CLK_PRESCALER_8;
+    config.timing_config.prescaler = TIMER8BIT_CLK_PRESCALER_64;
+
+    timer_error_t ret = timer_8_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    // init must clear the clock select bits : the timer does not start yet
+    ASSERT_EQ(timer_8_bit_registers_stub.TCCRB & CS_MSK, (uint8_t) TIMER8BIT_CLK_NO_CLOCK);
+
+    // start() then applies the configured prescaler
+    ret = timer_8_bit_start(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_8_bit_registers_stub.TCCRB & CS_MSK, (uint8_t) TIMER8BIT_CLK_PRESCALER_64);
+}
+
+TEST_F(Timer8BitFixture, test_double_init_guard)
+{
+    timer_error_t ret = timer_8_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    // A second init on the same timer must be rejected, not silently reconfigured
+    ret = timer_8_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_ALREADY_INITIALISED, ret);
+
+    // reconfigure remains the intended way to change the configuration afterwards
+    ret = timer_8_bit_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
 }
 
 TEST_F(Timer8BitFixture, test_initialisation_deinitialisation)
@@ -520,6 +668,45 @@ TEST(timer_8_bit_driver_tests, test_parameters_computation_prescaler)
     ASSERT_EQ(prescaler, TIMER8BIT_CLK_PRESCALER_1024);
     ASSERT_EQ(ocra, 124U);
     ASSERT_EQ(accumulator, 124U);
+}
+
+TEST(timer_8_bit_driver_tests, test_parameters_computation_guards)
+{
+    uint32_t clock_freq = 16'000'000;
+    uint32_t target_freq = 1'000;
+    uint32_t zero_freq = 0;
+    uint8_t ocra = 0;
+    uint16_t accumulator = 0;
+    timer_8_bit_prescaler_selection_t prescaler = TIMER8BIT_CLK_PRESCALER_1;
+
+    /* NULL pointer arguments must be rejected */
+    timer_error_t ret = timer_8_bit_compute_matching_parameters(NULL, &target_freq, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_matching_parameters(&clock_freq, NULL, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_matching_parameters(&clock_freq, &target_freq, NULL, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_matching_parameters(&clock_freq, &target_freq, &prescaler, NULL, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_matching_parameters(&clock_freq, &target_freq, &prescaler, &ocra, NULL);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+
+    ret = timer_8_bit_compute_closest_prescaler(NULL, &target_freq, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_closest_prescaler(&clock_freq, NULL, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_8_bit_compute_closest_prescaler(&clock_freq, &target_freq, NULL);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+
+    /* Zero frequencies would divide by zero : must be rejected as a config error */
+    ret = timer_8_bit_compute_matching_parameters(&zero_freq, &target_freq, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_8_bit_compute_matching_parameters(&clock_freq, &zero_freq, &prescaler, &ocra, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_8_bit_compute_closest_prescaler(&zero_freq, &target_freq, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_8_bit_compute_closest_prescaler(&clock_freq, &zero_freq, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
 }
 
 TEST(timer_8_bit_driver_tests, test_find_closest_prescaler_function)

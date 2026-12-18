@@ -29,13 +29,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "driver_setup.h"
 
-#include <avr/io.h>
 #include "adc.h"
 #include "timer_8_bit.h"
 #include "timer_8_bit_async.h"
 #include "timer_16_bit.h"
 #include "i2c.h"
 #include "HD44780_lcd.h"
+
+#include <avr/io.h>
 
 #include "pin_mapping.h"
 driver_setup_error_t driver_init_adc(void)

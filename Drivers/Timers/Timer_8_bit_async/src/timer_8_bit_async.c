@@ -87,6 +87,16 @@ timer_error_t timer_8_bit_async_compute_matching_parameters(const uint32_t * con
                                                             uint8_t * const ocra,
                                                             uint16_t * const accumulator)
 {
+    if ((NULL == clock_freq) || (NULL == target_freq) || (NULL == prescaler) ||
+        (NULL == ocra) || (NULL == accumulator))
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    if ((0U == *clock_freq) || (0U == *target_freq))
+    {
+        return TIMER_ERROR_CONFIG;
+    }
+
     timer_generic_parameters_t parameters =
     {
         .input =
@@ -112,6 +122,15 @@ timer_error_t timer_8_bit_async_compute_closest_prescaler(const uint32_t * const
                                                           const uint32_t * const target_freq,
                                                           timer_8_bit_async_prescaler_selection_t * const prescaler)
 {
+    if ((NULL == clock_freq) || (NULL == target_freq) || (NULL == prescaler))
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    if ((0U == *clock_freq) || (0U == *target_freq))
+    {
+        return TIMER_ERROR_CONFIG;
+    }
+
     timer_generic_parameters_t parameters =
     {
         .input =
@@ -137,6 +156,17 @@ static inline timer_error_t check_id(uint8_t id)
     if (id >= TIMER_8_BIT_ASYNC_COUNT)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    return TIMER_ERROR_OK;
+}
+
+static inline timer_error_t check_handle(const timer_8_bit_async_handle_t * const handle)
+{
+    if ((NULL == handle->TCCRA) || (NULL == handle->TCCRB) || (NULL == handle->TCNT) ||
+        (NULL == handle->OCRA)  || (NULL == handle->OCRB)  || (NULL == handle->TIMSK) ||
+        (NULL == handle->TIFR)  || (NULL == handle->ASSR_REG))
+    {
+        return TIMER_ERROR_NULL_HANDLE;
     }
     return TIMER_ERROR_OK;
 }
@@ -191,6 +221,11 @@ timer_error_t timer_8_bit_async_set_force_compare_config(uint8_t id, timer_8_bit
     {
         return ret;
     }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
     if (NULL == force_comp_config)
     {
         return TIMER_ERROR_NULL_POINTER;
@@ -233,6 +268,11 @@ timer_error_t timer_8_bit_async_get_force_compare_config(uint8_t id, timer_8_bit
     {
         return ret;
     }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
     if (NULL == force_comp_config)
     {
         return TIMER_ERROR_NULL_POINTER;
@@ -269,6 +309,11 @@ timer_error_t timer_8_bit_async_get_force_compare_config(uint8_t id, timer_8_bit
 timer_error_t timer_8_bit_async_set_interrupt_config(uint8_t id, timer_8_bit_async_interrupt_config_t * const it_config)
 {
     timer_error_t ret = check_id(id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -318,6 +363,11 @@ timer_error_t timer_8_bit_async_get_interrupt_config(uint8_t id, timer_8_bit_asy
     {
         return ret;
     }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     if (NULL == it_config)
     {
@@ -360,6 +410,11 @@ timer_error_t timer_8_bit_async_get_interrupt_config(uint8_t id, timer_8_bit_asy
 timer_error_t timer_8_bit_async_get_interrupt_flags(uint8_t id, timer_8_bit_async_interrupt_config_t * it_flags)
 {
     timer_error_t ret = check_id(id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -422,6 +477,11 @@ timer_error_t timer_8_bit_async_set_prescaler(uint8_t id, const timer_8_bit_asyn
     {
         return ret;
     }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     /* If register is asynchronously updated, it will be blocked by hardware and any read/write operation
         will be discarded. See datasheet for further details */
@@ -438,6 +498,11 @@ timer_error_t timer_8_bit_async_set_prescaler(uint8_t id, const timer_8_bit_asyn
 timer_error_t timer_8_bit_async_get_prescaler(uint8_t id, timer_8_bit_async_prescaler_selection_t * prescaler)
 {
     timer_error_t ret = check_id(id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -467,6 +532,11 @@ timer_error_t timer_8_bit_async_set_compare_match_A(uint8_t id, const timer_8_bi
     {
         return ret;
     }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     /* If register is asynchronously updated, it will be blocked by hardware and any read/write operation
         will be discarded. See datasheet for further details */
@@ -483,6 +553,11 @@ timer_error_t timer_8_bit_async_set_compare_match_A(uint8_t id, const timer_8_bi
 timer_error_t timer_8_bit_async_get_compare_match_A(uint8_t id, timer_8_bit_async_compare_output_mode_t * compA)
 {
     timer_error_t ret = check_id(id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -512,6 +587,11 @@ timer_error_t timer_8_bit_async_set_compare_match_B(uint8_t id, timer_8_bit_asyn
     {
         return ret;
     }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     /* If register is asynchronously updated, it will be blocked by hardware and any read/write operation
     will be discarded. See datasheet for further details */
@@ -528,6 +608,11 @@ timer_error_t timer_8_bit_async_set_compare_match_B(uint8_t id, timer_8_bit_asyn
 timer_error_t timer_8_bit_async_get_compare_match_B(uint8_t id, timer_8_bit_async_compare_output_mode_t * compB)
 {
     timer_error_t ret = check_id(id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -557,6 +642,11 @@ timer_error_t timer_8_bit_async_set_waveform_generation(uint8_t id, const timer_
     {
         return ret;
     }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     ret = check_reg_busy(id, TCRAUB_MSK | TCRBUB_MSK);
     if (TIMER_ERROR_OK != ret)
@@ -566,13 +656,18 @@ timer_error_t timer_8_bit_async_set_waveform_generation(uint8_t id, const timer_
 
     *(timer_8_bit_async_static_handle[id].TCCRA) = (*(timer_8_bit_async_static_handle[id].TCCRA) & ~(WGM0_MSK | WGM1_MSK)) | (waveform & (WGM0_MSK | WGM1_MSK));
     /* Select bit index 2 of waveform mode (matches datasheet bit mapping) and store it to bit index 3 of TCCRB with one more bitshift */
-    *(timer_8_bit_async_static_handle[id].TCCRB) = (*(timer_8_bit_async_static_handle[id].TCCRB) & ~WGM2_MSK) | (waveform & (1U << 2U) << 1U);
+    *(timer_8_bit_async_static_handle[id].TCCRB) = (*(timer_8_bit_async_static_handle[id].TCCRB) & ~WGM2_MSK) | ((waveform & (1U << 2U)) << 1U);
     return ret;
 }
 
 timer_error_t timer_8_bit_async_get_waveform_generation(uint8_t id, timer_8_bit_async_waveform_generation_t * const waveform)
 {
     timer_error_t ret = check_id(id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -602,6 +697,11 @@ timer_error_t timer_8_bit_async_set_counter_value(uint8_t id, const uint8_t tick
     {
         return ret;
     }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     /* If register is asynchronously updated, it will be blocked by hardware and any read/write operation
      * will be discarded. See datasheet for further details */
@@ -619,6 +719,11 @@ timer_error_t timer_8_bit_async_set_counter_value(uint8_t id, const uint8_t tick
 timer_error_t timer_8_bit_async_get_counter_value(uint8_t id, uint8_t * ticks)
 {
     timer_error_t ret = check_id(id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -649,6 +754,11 @@ timer_error_t timer_8_bit_async_set_ocra_register_value(uint8_t id, uint8_t ocra
     {
         return ret;
     }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     /* If register is asynchronously updated, it will be blocked by hardware and any read/write operation
      * will be discarded. See datasheet for further details */
@@ -665,6 +775,11 @@ timer_error_t timer_8_bit_async_set_ocra_register_value(uint8_t id, uint8_t ocra
 timer_error_t timer_8_bit_async_get_ocra_register_value(uint8_t id, uint8_t * ocra)
 {
     timer_error_t ret = check_id(id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -694,6 +809,11 @@ timer_error_t timer_8_bit_async_set_ocrb_register_value(uint8_t id, uint8_t ocrb
     {
         return ret;
     }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     /* If register is asynchronously updated, it will be blocked by hardware and any read/write operation
      * will be discarded. See datasheet for further details */
@@ -710,6 +830,11 @@ timer_error_t timer_8_bit_async_set_ocrb_register_value(uint8_t id, uint8_t ocrb
 timer_error_t timer_8_bit_async_get_ocrb_register_value(uint8_t id, uint8_t * ocrb)
 {
     timer_error_t ret = check_id(id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if (TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -734,8 +859,13 @@ timer_error_t timer_8_bit_async_get_ocrb_register_value(uint8_t id, uint8_t * oc
 
 static timer_error_t timer_8_bit_async_write_config(uint8_t id, timer_8_bit_async_config_t * const config)
 {
-    timer_error_t ret = TIMER_ERROR_OK;
+    timer_error_t ret = check_handle(&timer_8_bit_async_static_handle[id]);
     timer_8_bit_async_handle_t * handle = &timer_8_bit_async_static_handle[id];
+
+    if (TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
     /* If register is asynchronously updated, it will be blocked by hardware and any read/write operation
      * will be discarded. See datasheet for further details */
@@ -747,8 +877,20 @@ static timer_error_t timer_8_bit_async_write_config(uint8_t id, timer_8_bit_asyn
 
     internal_config[id].prescaler = config->timing_config.prescaler;
 
-    /* Clear all interrupts */
-    *(handle->TIFR) = 0U;
+    /* ASSR register : clock source selection. If asynchronous mode is active, AS2 must be
+     * cleared first so that EXCLK can be written, then AS2 is set again (datasheet sequence) */
+    *(handle->ASSR_REG) &= ~AS2_MSK;
+    if (TIMER8BIT_ASYNC_CLK_SOURCE_EXTERNAL == config->timing_config.clock_source)
+    {
+        *(handle->ASSR_REG) |= EXCLK_MSK | AS2_MSK;
+    }
+    else
+    {
+        *(handle->ASSR_REG) &= ~EXCLK_MSK;
+    }
+
+    /* Clear all pending interrupt flags : TIFR flags are write-1-to-clear */
+    *(handle->TIFR) = TOV_MSK | OCFA_MSK | OCFB_MSK;
 
     /* Initialise counter as well */
     *(handle->TCNT) = config->timing_config.counter;
@@ -764,6 +906,8 @@ static timer_error_t timer_8_bit_async_write_config(uint8_t id, timer_8_bit_asyn
     *(handle->TCCRA) = (*(handle->TCCRA) & ~(WGM0_MSK | WGM1_MSK)) | (config->timing_config.waveform_mode & (WGM0_MSK | WGM1_MSK));
 
     /* TCCRB register */
+    /* Clear clock select bits so the timer does not start yet, even if it was already clocked before init */
+    *(handle->TCCRB) &= ~CS_MSK;
     /* Select bit index 2 of waveform mode (matches datasheet bit mapping) and store it to bit index 3 of TCCRB with one more bitshift */
     *(handle->TCCRB) = (*(handle->TCCRB) & ~WGM2_MSK) | ((config->timing_config.waveform_mode & (1U << 2U)) << 1U);
 
@@ -846,10 +990,16 @@ timer_error_t timer_8_bit_async_init(uint8_t id, timer_8_bit_async_config_t * co
         return ret;
     }
 
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if(TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+
     // Prevents multiple initialisations (misuse of the driver)
     if (true == internal_config[id].is_initialised)
     {
-        ret = TIMER_ERROR_ALREADY_INITIALISED;
+        return TIMER_ERROR_ALREADY_INITIALISED;
     }
 
     ret = timer_8_bit_async_reconfigure(id, config);
@@ -859,6 +1009,12 @@ timer_error_t timer_8_bit_async_init(uint8_t id, timer_8_bit_async_config_t * co
 timer_error_t timer_8_bit_async_deinit(uint8_t id)
 {
     timer_error_t ret = check_id(id);
+    if(TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if(TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -890,6 +1046,12 @@ timer_error_t timer_8_bit_async_reconfigure(uint8_t id, timer_8_bit_async_config
         return ret;
     }
 
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
+    if(TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+
     if (NULL == config)
     {
         return TIMER_ERROR_NULL_POINTER;
@@ -905,6 +1067,12 @@ timer_error_t timer_8_bit_async_reconfigure(uint8_t id, timer_8_bit_async_config
 		}
 	}
 
+	/* Reset the asynchronous prescaler so the new configuration applies from a clean state (GTCCR_REG is optional) */
+	if (NULL != timer_8_bit_async_static_handle[id].GTCCR_REG)
+	{
+		*(timer_8_bit_async_static_handle[id].GTCCR_REG) = PSRASY_MSK;
+	}
+
 	/* Then rewrite its configuration */
     ret = timer_8_bit_async_write_config(id,config);
     if (TIMER_ERROR_OK == ret)
@@ -918,6 +1086,11 @@ timer_error_t timer_8_bit_async_reconfigure(uint8_t id, timer_8_bit_async_config
 timer_error_t timer_8_bit_async_start(uint8_t id)
 {
     timer_error_t ret = check_id(id);
+    if(TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if(TIMER_ERROR_OK != ret)
     {
         return ret;
@@ -944,6 +1117,11 @@ timer_error_t timer_8_bit_async_start(uint8_t id)
 timer_error_t timer_8_bit_async_stop(uint8_t id)
 {
     timer_error_t ret = check_id(id);
+    if(TIMER_ERROR_OK != ret)
+    {
+        return ret;
+    }
+    ret = check_handle(&timer_8_bit_async_static_handle[id]);
     if(TIMER_ERROR_OK != ret)
     {
         return ret;

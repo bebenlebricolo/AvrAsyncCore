@@ -134,6 +134,9 @@ TEST(timer_16_bit_driver_tests, guard_null_pointer)
 {
     timer_16_bit_config_t * nullptr_config = NULL;
 
+    /* Make sure the timer is not initialised so init() reports the NULL config, not ALREADY_INITIALISED */
+    timer_16_bit_clear_init_states();
+
     timer_error_t ret = timer_16_bit_get_default_config(nullptr_config);
     ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
 
@@ -192,6 +195,151 @@ TEST(timer_16_bit_driver_tests, guard_null_pointer)
     bool * nullptr_use_input_capture_noise_canceler = NULL;
     ret = timer_16_bit_get_input_compare_noise_canceler(DT_ID, nullptr_use_input_capture_noise_canceler);
     ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+}
+
+TEST(timer_16_bit_driver_tests, guard_null_handle_fields)
+{
+    timer_16_bit_config_t config;
+    timer_error_t ret = timer_16_bit_get_default_config(&config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    timer_16_bit_registers_stub_erase();
+    timer_16_bit_clear_init_states();
+
+    /* Save the handle and NULL out every field, as a misconfigured app config.c could do */
+    timer_16_bit_handle_t saved_handle = timer_16_bit_static_handle[DT_ID];
+    timer_16_bit_static_handle[DT_ID].TCCRA = NULL;
+    timer_16_bit_static_handle[DT_ID].TCCRB = NULL;
+    timer_16_bit_static_handle[DT_ID].TCCRC = NULL;
+    timer_16_bit_static_handle[DT_ID].TCNT_H = NULL;
+    timer_16_bit_static_handle[DT_ID].TCNT_L = NULL;
+    timer_16_bit_static_handle[DT_ID].OCRA_H = NULL;
+    timer_16_bit_static_handle[DT_ID].OCRA_L = NULL;
+    timer_16_bit_static_handle[DT_ID].OCRB_H = NULL;
+    timer_16_bit_static_handle[DT_ID].OCRB_L = NULL;
+    timer_16_bit_static_handle[DT_ID].ICR_H = NULL;
+    timer_16_bit_static_handle[DT_ID].ICR_L = NULL;
+    timer_16_bit_static_handle[DT_ID].TIMSK = NULL;
+    timer_16_bit_static_handle[DT_ID].TIFR = NULL;
+
+    ret = timer_16_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_deinit(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_start(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_stop(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+
+    ret = timer_16_bit_set_prescaler(DT_ID, TIMER16BIT_CLK_PRESCALER_1);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_set_waveform_generation(DT_ID, TIMER16BIT_WG_CTC_OCRA_MAX);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_set_compare_match_A(DT_ID, TIMER16BIT_CMOD_SET_OCnX);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_set_compare_match_B(DT_ID, TIMER16BIT_CMOD_SET_OCnX);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_set_interrupt_config(DT_ID, &config.interrupt_config);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_set_force_compare_config(DT_ID, &config.force_compare);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_set_input_compare_edge_select(DT_ID, TIMER16BIT_INPUT_CAPTURE_EDGE_RISING_EDGE);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    ret = timer_16_bit_set_input_compare_noise_canceler(DT_ID, true);
+    ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    {
+        uint16_t value = 0U;
+        ret = timer_16_bit_set_counter_value(DT_ID, &value);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_set_ocra_register_value(DT_ID, &value);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_set_ocrb_register_value(DT_ID, &value);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_set_icr_register_value(DT_ID, 0U);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    }
+
+    {
+        uint16_t value = 0U;
+        timer_16_bit_prescaler_selection_t prescaler;
+        timer_16_bit_waveform_generation_t waveform;
+        timer_16_bit_compare_output_mode_t comp_mode;
+        timer_16_bit_input_capture_edge_select_flag_t edge;
+        bool enabled = false;
+        ret = timer_16_bit_get_prescaler(DT_ID, &prescaler);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_waveform_generation(DT_ID, &waveform);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_compare_match_A(DT_ID, &comp_mode);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_compare_match_B(DT_ID, &comp_mode);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_interrupt_config(DT_ID, &config.interrupt_config);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_interrupt_flags(DT_ID, &config.interrupt_config);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_force_compare_config(DT_ID, &config.force_compare);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_input_compare_edge_select(DT_ID, &edge);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_input_compare_noise_canceler(DT_ID, &enabled);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_input_capture_value(DT_ID, &value);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_counter_value(DT_ID, &value);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_ocra_register_value(DT_ID, &value);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_ocrb_register_value(DT_ID, &value);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+        ret = timer_16_bit_get_icr_register_value(DT_ID, &value);
+        ASSERT_EQ(TIMER_ERROR_NULL_HANDLE, ret);
+    }
+
+    /* Restore the handle for other tests */
+    timer_16_bit_static_handle[DT_ID] = saved_handle;
+}
+
+TEST(timer_16_bit_driver_tests, test_parameters_computation_guards)
+{
+    uint32_t clock_freq = 16'000'000;
+    uint32_t target_freq = 1'000;
+    uint32_t zero_freq = 0;
+    uint16_t ocr = 0;
+    uint16_t accumulator = 0;
+    timer_16_bit_prescaler_selection_t prescaler = TIMER16BIT_CLK_PRESCALER_1;
+    timer_generic_resolution_t resolution = TIMER_GENERIC_RESOLUTION_16_BIT;
+
+    /* NULL pointer arguments must be rejected */
+    timer_error_t ret = timer_16_bit_compute_matching_parameters(NULL, &target_freq, resolution, &prescaler, &ocr, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_16_bit_compute_matching_parameters(&clock_freq, NULL, resolution, &prescaler, &ocr, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_16_bit_compute_matching_parameters(&clock_freq, &target_freq, resolution, NULL, &ocr, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_16_bit_compute_matching_parameters(&clock_freq, &target_freq, resolution, &prescaler, NULL, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_16_bit_compute_matching_parameters(&clock_freq, &target_freq, resolution, &prescaler, &ocr, NULL);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+
+    ret = timer_16_bit_compute_closest_prescaler(NULL, &target_freq, resolution, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_16_bit_compute_closest_prescaler(&clock_freq, NULL, resolution, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+    ret = timer_16_bit_compute_closest_prescaler(&clock_freq, &target_freq, resolution, NULL);
+    ASSERT_EQ(TIMER_ERROR_NULL_POINTER, ret);
+
+    /* Zero frequencies would divide by zero : must be rejected as a config error */
+    ret = timer_16_bit_compute_matching_parameters(&zero_freq, &target_freq, resolution, &prescaler, &ocr, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_16_bit_compute_matching_parameters(&clock_freq, &zero_freq, resolution, &prescaler, &ocr, &accumulator);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_16_bit_compute_closest_prescaler(&zero_freq, &target_freq, resolution, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
+    ret = timer_16_bit_compute_closest_prescaler(&clock_freq, &zero_freq, resolution, &prescaler);
+    ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
 }
 
 TEST(timer_16_bit_driver_tests, guard_wrong_id)
@@ -539,6 +687,92 @@ TEST_F(Timer16BitFixture, test_input_capture_peripheral)
     ret = timer_16_bit_get_input_compare_noise_canceler(DT_ID, &use_noise_canceler);
     ASSERT_EQ(TIMER_ERROR_OK, ret);
     ASSERT_EQ(config.input_capture.use_noise_canceler, use_noise_canceler);
+}
+
+TEST_F(Timer16BitFixture, test_set_counter_value_16_bit)
+{
+    // Regression guard for the 16-bit write : both bytes must land in TCNT_H/TCNT_L.
+    // (The flat-memory stub cannot observe the H-then-L write order itself.)
+    uint16_t ticks = 0xABCDU;
+    timer_error_t ret = timer_16_bit_set_counter_value(DT_ID, &ticks);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_16_bit_registers_stub.TCNT_H, 0xABU);
+    ASSERT_EQ(timer_16_bit_registers_stub.TCNT_L, 0xCDU);
+
+    uint16_t readback = 0U;
+    ret = timer_16_bit_get_counter_value(DT_ID, &readback);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(readback, ticks);
+}
+
+TEST_F(Timer16BitFixture, test_input_capture_value_reads_icr)
+{
+    // get_input_capture_value must return the ICR register content, not the free-running counter
+    timer_16_bit_registers_stub.TCNT_L = 0x34U;
+    timer_16_bit_registers_stub.TCNT_H = 0x12U;
+    timer_16_bit_registers_stub.ICR_L = 0x78U;
+    timer_16_bit_registers_stub.ICR_H = 0x56U;
+
+    uint16_t ticks = 0U;
+    timer_error_t ret = timer_16_bit_get_input_capture_value(DT_ID, &ticks);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(ticks, 0x5678U);
+}
+
+TEST_F(Timer16BitFixture, test_init_writes_input_capture_interrupt_enable)
+{
+    // write_config must apply it_input_capture to TIMSK (ICIE), not only the unitary setter
+    config.interrupt_config.it_input_capture = true;
+    timer_error_t ret = timer_16_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_16_bit_registers_stub.TIMSK & ICIE_MSK, ICIE_MSK);
+
+    config.interrupt_config.it_input_capture = false;
+    ret = timer_16_bit_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_16_bit_registers_stub.TIMSK & ICIE_MSK, 0U);
+}
+
+TEST_F(Timer16BitFixture, test_init_clears_interrupt_flags)
+{
+    // TIFR flags are write-1-to-clear on hardware : init must write the flag masks,
+    // not 0. The flat-memory stub records the written value, so we can assert on it.
+    timer_16_bit_registers_stub.TIFR = 0x00U;
+    timer_error_t ret = timer_16_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_16_bit_registers_stub.TIFR, TOV_MSK | OCFA_MSK | OCFB_MSK | ICF_MSK);
+}
+
+TEST_F(Timer16BitFixture, test_init_leaves_timer_stopped)
+{
+    // Simulate a timer already clocked before init (e.g. left running by a bootloader)
+    timer_16_bit_registers_stub.TCCRB = (uint8_t) TIMER16BIT_CLK_PRESCALER_8;
+    config.timing_config.prescaler = TIMER16BIT_CLK_PRESCALER_64;
+
+    timer_error_t ret = timer_16_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    // init must clear the clock select bits : the timer does not start yet
+    ASSERT_EQ(timer_16_bit_registers_stub.TCCRB & CS_MSK, (uint8_t) TIMER16BIT_CLK_NO_CLOCK);
+
+    // start() then applies the configured prescaler
+    ret = timer_16_bit_start(DT_ID);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+    ASSERT_EQ(timer_16_bit_registers_stub.TCCRB & CS_MSK, (uint8_t) TIMER16BIT_CLK_PRESCALER_64);
+}
+
+TEST_F(Timer16BitFixture, test_double_init_guard)
+{
+    timer_error_t ret = timer_16_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
+
+    // A second init on the same timer must be rejected, not silently reconfigured
+    ret = timer_16_bit_init(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_ALREADY_INITIALISED, ret);
+
+    // reconfigure remains the intended way to change the configuration afterwards
+    ret = timer_16_bit_reconfigure(DT_ID, &config);
+    ASSERT_EQ(TIMER_ERROR_OK, ret);
 }
 
 TEST_F(Timer16BitFixture, test_initialisation_deinitialisation)
