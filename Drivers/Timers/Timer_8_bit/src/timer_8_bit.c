@@ -517,7 +517,7 @@ timer_error_t timer_8_bit_set_waveform_generation(uint8_t id, const timer_8_bit_
 
     *(handle->TCCRA) = (*(handle->TCCRA) & ~(WGM0_MSK | WGM1_MSK)) | (waveform & (WGM0_MSK | WGM1_MSK));
     /* Select bit index 2 of waveform mode (matches datasheet bit mapping) and store it to bit index 3 of TCCRB with one more bitshift */
-    *(handle->TCCRB) = (*(handle->TCCRB) & ~WGM2_MSK) | (waveform & (1U << 2U) << 1U);
+    *(handle->TCCRB) = (*(handle->TCCRB) & ~WGM2_MSK) | ((waveform & (1U << 2U)) << 1U);
     return ret;
 }
 
