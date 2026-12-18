@@ -985,7 +985,7 @@ timer_error_t timer_8_bit_async_init(uint8_t id, timer_8_bit_async_config_t * co
     // Prevents multiple initialisations (misuse of the driver)
     if (true == internal_config[id].is_initialised)
     {
-        ret = TIMER_ERROR_ALREADY_INITIALISED;
+        return TIMER_ERROR_ALREADY_INITIALISED;
     }
 
     ret = timer_8_bit_async_reconfigure(id, config);
