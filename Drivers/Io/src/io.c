@@ -16,6 +16,17 @@ static io_port_config_t * port_lut[IO_PORT_COUNT] =
 
 static inline io_error_t check_index(const uint8_t index);
 
+/**
+ * @brief validates the port/pin fields of an application-provided LUT entry.
+ *
+ * io_pins_lut[] is filled by application code and is the driver's only line of
+ * defense: an out-of-range port would index past port_lut[] (garbage pointer
+ * dereference) and a pin >= 8 would be an undefined shift.
+ * @param[in] io : LUT entry to validate
+ * @return true if the entry can be safely used to address a port/pin
+*/
+static inline bool is_pin_config_valid(const io_t * const io);
+
 static inline void configure_single_pin(io_port_config_t * config, io_t * io)
 {
     if(io->direction == IO_OUT_PUSH_PULL)
@@ -56,6 +67,12 @@ io_error_t io_init(void)
     for (uint8_t i = 0 ; i < IO_MAX_PINS ; i++)
     {
         io_t * io = &io_pins_lut[i];
+        // The LUT comes from application code: reject invalid port/pin before
+        // using them to address port_lut[] or shift a pin mask
+        if (!is_pin_config_valid(io))
+        {
+            return IO_ERROR_CONFIG;
+        }
         configure_single_pin(port_lut[io->port], io);
         needs_pull_up |= (io->direction == IO_IN_PULL_UP);
     }
@@ -79,6 +96,11 @@ io_error_t io_deinit(void)
         // Copy the io as we don't want to modify original io configuration in-place
         // with this function
         io_t io = io_pins_lut[i];
+        // Skip invalid entries instead of addressing port_lut[] out of bounds
+        if (!is_pin_config_valid(&io))
+        {
+            continue;
+        }
         io.direction = IO_IN_TRISTATE;
         configure_single_pin(port_lut[io.port], &io);
     }
@@ -113,6 +135,10 @@ io_error_t io_read(const uint8_t index, io_state_t * const state)
     }
 
     io_t * io = &io_pins_lut[index];
+    if (!is_pin_config_valid(io))
+    {
+        return IO_ERROR_CONFIG;
+    }
     *state = (io_state_t) ((*port_lut[io->port]->pin_reg & (1 << io->pin)) >> io->pin);
     return ret;
 }
@@ -132,6 +158,10 @@ io_error_t io_write(const uint8_t index, const io_state_t state)
     }
 
     io_t * io = &io_pins_lut[index];
+    if (!is_pin_config_valid(io))
+    {
+        return IO_ERROR_CONFIG;
+    }
     switch (state)
     {
     case IO_STATE_HIGH:
@@ -158,4 +188,9 @@ static inline io_error_t check_index(const uint8_t index)
         return IO_ERROR_INDEX_OUT_OF_RANGE;
     }
     return IO_ERROR_OK;
+}
+
+static inline bool is_pin_config_valid(const io_t * const io)
+{
+    return (io->port < IO_PORT_COUNT) && (io->pin < 8U);
 }

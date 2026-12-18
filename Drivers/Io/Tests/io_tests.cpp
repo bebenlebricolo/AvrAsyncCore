@@ -179,6 +179,44 @@ TEST_F(IoDriverTests, test_read_null_pointer)
     ASSERT_EQ(IO_ERROR_NULL_POINTER, io_read(PIN_POWER_SWITCH, NULL));
 }
 
+TEST_F(IoDriverTests, test_init_rejects_invalid_port)
+{
+    // An out-of-range port would index past port_lut[] in the driver
+    io_pins_lut[PIN_POWER_SWITCH].port = (io_port_t)IO_PORT_COUNT;
+
+    ASSERT_EQ(IO_ERROR_CONFIG, io_init());
+    ASSERT_FALSE(io_is_initialised());
+
+    // Restore the original configuration for the other tests
+    io_pins_lut[PIN_POWER_SWITCH].port = IO_PORT_C;
+}
+
+TEST_F(IoDriverTests, test_init_rejects_invalid_pin)
+{
+    // A pin >= 8 would be an undefined shift in the driver
+    io_pins_lut[PIN_POWER_SWITCH].pin = 8U;
+
+    ASSERT_EQ(IO_ERROR_CONFIG, io_init());
+    ASSERT_FALSE(io_is_initialised());
+
+    // Restore the original configuration for the other tests (PINC3)
+    io_pins_lut[PIN_POWER_SWITCH].pin = 3U;
+}
+
+TEST_F(IoDriverTests, test_read_write_reject_invalid_lut_entry)
+{
+    ASSERT_EQ(IO_ERROR_OK, io_init());
+
+    // Corrupt the LUT after init: read/write must refuse it defensively
+    io_pins_lut[PIN_POWER_SWITCH].port = (io_port_t)7U;
+    io_state_t state = IO_STATE_UNDEFINED;
+    ASSERT_EQ(IO_ERROR_CONFIG, io_read(PIN_POWER_SWITCH, &state));
+    ASSERT_EQ(IO_ERROR_CONFIG, io_write(PIN_POWER_SWITCH, IO_STATE_HIGH));
+
+    // Restore the original configuration for the other tests
+    io_pins_lut[PIN_POWER_SWITCH].port = IO_PORT_C;
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

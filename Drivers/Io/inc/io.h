@@ -137,13 +137,17 @@ io_error_t io_read(const uint8_t index, io_state_t * const state);
  * @param[in] state : new state of the pin
  * @return
  *      IO_ERROR_OK                 : operation succeeded
- *      IO_ERROR_CONFIG             : input state is still set to undefined, that's a config issue
+ *      IO_ERROR_CONFIG             : input state is still set to undefined, or the LUT entry has an invalid port/pin
  *      IO_ERROR_INDEX_OUT_OF_RANGE : given index is greater than registered IO_MAX_PINS macro
 */
 io_error_t io_write(const uint8_t index, const io_state_t state);
 
 /**
  * @brief configures all registered pins and give them default state, if any
+ * @return
+ *      IO_ERROR_OK                  : operation succeeded
+ *      IO_ERROR_ALREADY_INITIALISED : io driver was already initialised
+ *      IO_ERROR_CONFIG              : an application-provided LUT entry has an invalid port or pin
 */
 io_error_t io_init(void);
 
