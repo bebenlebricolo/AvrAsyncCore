@@ -663,10 +663,8 @@ static i2c_error_t write_config(const uint8_t id, const i2c_config_t * const con
 
 i2c_error_t i2c_init(const uint8_t id, const i2c_config_t * const config)
 {
-    // Initialises handlers to default implementations first (otherwise this might crash somehow)
-    internal_configuration[id].slave.callback = default_transmission_over_callback;
-    internal_configuration[id].slave.data_handler = default_command_handler;
-
+    // Validate inputs before writing anything into internal_configuration (writing past
+    // the array bounds here would be an out-of-bounds write on an invalid id)
     if (!is_id_valid(id))
     {
         return I2C_ERROR_DEVICE_NOT_FOUND;
@@ -675,6 +673,10 @@ i2c_error_t i2c_init(const uint8_t id, const i2c_config_t * const config)
     {
         return I2C_ERROR_NULL_POINTER;
     }
+
+    // Initialises handlers to default implementations first (otherwise this might crash somehow)
+    internal_configuration[id].slave.callback = default_transmission_over_callback;
+    internal_configuration[id].slave.data_handler = default_command_handler;
 
     i2c_error_t local_error = i2c_set_handle(id, &config->handle);
     if (I2C_ERROR_OK != local_error)

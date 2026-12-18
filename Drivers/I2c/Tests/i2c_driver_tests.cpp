@@ -374,6 +374,27 @@ TEST(i2c_driver_tests, guard_out_of_range)
     }
 }
 
+TEST(i2c_driver_tests, guard_init_out_of_range_does_not_write_memory)
+{
+    i2c_driver_reset_memory();
+    i2c_config_t config;
+    auto ret = i2c_get_default_config(&config);
+    ASSERT_EQ(ret, I2C_ERROR_OK);
+
+    i2c_register_stub_init_handle(0U, &config.handle);
+    ret = i2c_set_handle(0U, &config.handle);
+    ASSERT_EQ(ret, I2C_ERROR_OK);
+    ret = i2c_slave_set_data_handler(0U, stubbed_command_handler);
+    ASSERT_EQ(ret, I2C_ERROR_OK);
+
+    /* I2C-C1 : calling i2c_init with an out-of-range id shall return an error
+       without writing past internal_configuration[] : instance 0 handlers
+       shall remain untouched */
+    ret = i2c_init(I2C_DEVICES_COUNT, &config);
+    ASSERT_EQ(ret, I2C_ERROR_DEVICE_NOT_FOUND);
+    ASSERT_TRUE(i2c_slave_get_command_handler(0U) == stubbed_command_handler);
+}
+
 TEST(i2c_driver_tests, guard_uninitialised_device)
 {
     i2c_driver_reset_memory();
