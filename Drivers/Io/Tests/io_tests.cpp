@@ -217,6 +217,32 @@ TEST_F(IoDriverTests, test_read_write_reject_invalid_lut_entry)
     io_pins_lut[PIN_POWER_SWITCH].port = IO_PORT_C;
 }
 
+TEST_F(IoDriverTests, test_init_deinit_skip_unpopulated_lut_entries)
+{
+    auto stubs = get_stubbed_registers();
+    // Preset port A registers to observe whether the driver touches them
+    stubs->st_porta.st_ddr_reg = 0xFF;
+    stubs->st_porta.st_port_reg = 0xFF;
+
+    // Leave one LUT entry unpopulated (all-zero, as after static initialization);
+    // an all-zero entry maps to port A pin 0
+    io_t saved = io_pins_lut[PIN_POWER_SWITCH];
+    memset(&io_pins_lut[PIN_POWER_SWITCH], 0, sizeof(io_t));
+
+    ASSERT_EQ(IO_ERROR_OK, io_init());
+    // Port A must be left untouched by init
+    ASSERT_EQ(stubs->st_porta.st_ddr_reg, 0xFF);
+    ASSERT_EQ(stubs->st_porta.st_port_reg, 0xFF);
+
+    ASSERT_EQ(IO_ERROR_OK, io_deinit());
+    // ... and by deinit as well
+    ASSERT_EQ(stubs->st_porta.st_ddr_reg, 0xFF);
+    ASSERT_EQ(stubs->st_porta.st_port_reg, 0xFF);
+
+    // Restore the original configuration for the other tests
+    io_pins_lut[PIN_POWER_SWITCH] = saved;
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

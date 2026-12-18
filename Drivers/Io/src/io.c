@@ -27,6 +27,17 @@ static inline io_error_t check_index(const uint8_t index);
 */
 static inline bool is_pin_config_valid(const io_t * const io);
 
+/**
+ * @brief tells whether a LUT entry was left unpopulated by application code.
+ *
+ * Statically initialized LUTs have their unused entries all-zero (port A /
+ * pin 0 / tristate / low). Those entries are skipped so that io_init/io_deinit
+ * do not force port A pin 0 as a side effect on a pin the app may not manage.
+ * @param[in] io : LUT entry to inspect
+ * @return true if the entry is all-zero, i.e. unpopulated
+*/
+static inline bool is_pin_unused(const io_t * const io);
+
 static inline void configure_single_pin(io_port_config_t * config, io_t * io)
 {
     if(io->direction == IO_OUT_PUSH_PULL)
@@ -67,6 +78,11 @@ io_error_t io_init(void)
     for (uint8_t i = 0 ; i < IO_MAX_PINS ; i++)
     {
         io_t * io = &io_pins_lut[i];
+        // Skip unpopulated entries instead of configuring port A pin 0 by default
+        if (is_pin_unused(io))
+        {
+            continue;
+        }
         // The LUT comes from application code: reject invalid port/pin before
         // using them to address port_lut[] or shift a pin mask
         if (!is_pin_config_valid(io))
@@ -96,8 +112,9 @@ io_error_t io_deinit(void)
         // Copy the io as we don't want to modify original io configuration in-place
         // with this function
         io_t io = io_pins_lut[i];
-        // Skip invalid entries instead of addressing port_lut[] out of bounds
-        if (!is_pin_config_valid(&io))
+        // Skip unpopulated entries, then invalid ones, instead of
+        // addressing port_lut[] out of bounds or touching unused pins
+        if (is_pin_unused(&io) || !is_pin_config_valid(&io))
         {
             continue;
         }
@@ -193,4 +210,10 @@ static inline io_error_t check_index(const uint8_t index)
 static inline bool is_pin_config_valid(const io_t * const io)
 {
     return (io->port < IO_PORT_COUNT) && (io->pin < 8U);
+}
+
+static inline bool is_pin_unused(const io_t * const io)
+{
+    return (io->port == IO_PORT_A) && (io->pin == 0U)
+        && (io->direction == IO_IN_TRISTATE) && (io->state == IO_STATE_LOW);
 }

@@ -104,6 +104,8 @@ typedef struct
  * @brief the following extern symbol is a lookup table with pins configuration.
  * Its size is determined at compile time by the IO_MAX_PINS macro which should be defined in the
  * config.h file.
+ * Entries left all-zero (statically initialized) are considered unpopulated:
+ * io_init/io_deinit skip them and leave the corresponding pins untouched.
 */
 extern io_t io_pins_lut[IO_MAX_PINS];
 
