@@ -69,6 +69,8 @@ typedef struct
  * @brief Packs all registered channels alongside their values in one place
  * This structure helps manipulate adc results and provide a standardised access
  * interface to iterate over registered channels
+ * In interrupt mode, main-context mutations are serialised against the ISR.
+ * Polling mode has a single main-context writer.
 */
 typedef struct
 {

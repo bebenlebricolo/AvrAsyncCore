@@ -34,29 +34,67 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include <string.h>
 #include <stdbool.h>
 
+#ifdef UNIT_TESTING
+    /* Host tests are single-threaded and do not simulate interrupt exclusion. */
+    #define ADC_ATOMIC_BLOCK(...)
+    #define ADC_ATOMIC_RESTORESTATE 0U
+#else
+    #include <util/atomic.h>
+    #define ADC_ATOMIC_BLOCK ATOMIC_BLOCK
+    #define ADC_ATOMIC_RESTORESTATE ATOMIC_RESTORESTATE
+#endif
+
 /* 10 bits adc, full range */
 #define ADC_MAX_VALUE       1024U
 #define ADC_1V1_MILLIVOLT   1100U
 
 
-/* Holds the current configuration of the ADC module */
+/* Holds the current configuration of the ADC module.
+ * Main-context updates are serialised against the ADC ISR by short atomic
+ * sections; the ISR runs with global interrupts disabled by vector entry.
+ */
 static struct
 {
     adc_config_hal_t base_config;
-    bool is_initialised;
+    volatile bool is_initialised;
 } internal_configuration = {.base_config = {0},
                             .is_initialised = false};
 
+/* In interrupt mode, main-context stack mutations are serialised against the
+ * ISR. Polling mode has a single main-context writer. */
 static volatile adc_stack_t registered_channels;
 
+static inline bool is_handle_initialised(const adc_handle_t * const handle)
+{
+    return (NULL != handle)
+        && (NULL != handle->mux_reg)
+        && (NULL != handle->adcsra_reg)
+        && (NULL != handle->adcsrb_reg)
+        && (NULL != handle->readings.adclow_reg)
+        && (NULL != handle->readings.adchigh_reg);
+}
+
 static inline uint16_t retrieve_result_from_registers(void);
-static inline void isr_helper_extract_data_from_adc_regs(void);
+static inline bool extract_data_from_adc_regs(void);
+static inline bool process_helper_extract_data_from_adc_regs(void);
+static inline adc_error_t process_helper_update_conversion(void);
+static inline void clear_conversion_interrupt_flag(void);
+static inline adc_error_t check_initialisation(void);
 
 static inline uint16_t retrieve_result_from_registers(void)
 {
     uint8_t low = *internal_configuration.base_config.handle.readings.adclow_reg;
     uint8_t high = *internal_configuration.base_config.handle.readings.adchigh_reg;
-    return (uint16_t)(low | (high << 8U) );
+    uint16_t result = 0U;
+    if (ADC_LEFT_ALIGNED_RESULT == internal_configuration.base_config.alignment)
+    {
+        result = ((uint16_t)high << 2U) | ((uint16_t)low >> 6U);
+    }
+    else
+    {
+        result = (uint16_t)low | ((uint16_t)(high & 0x03U) << 8U);
+    }
+    return result;
 }
 
 static inline adc_error_t set_mux_register(volatile adc_channel_pair_t * const pair)
@@ -73,7 +111,19 @@ static inline adc_error_t set_mux_register(volatile adc_channel_pair_t * const p
     return ret;
 }
 
-adc_error_t adc_config_hal_copy(adc_config_hal_t * dest, adc_config_hal_t * const src)
+/* The caller excludes the ADC ISR or runs in single-writer polling mode. */
+static inline adc_stack_error_t select_current_channel(void)
+{
+    volatile adc_channel_pair_t * pair = NULL;
+    adc_stack_error_t ret = adc_stack_get_current(&registered_channels, &pair);
+    if (ADC_STACK_ERROR_OK == ret)
+    {
+        (void)set_mux_register(pair);
+    }
+    return ret;
+}
+
+adc_error_t adc_config_hal_copy(adc_config_hal_t * const dest, const adc_config_hal_t * const src)
 {
     adc_error_t ret = ADC_ERROR_OK;
     if (NULL == dest || NULL == src)
@@ -97,7 +147,6 @@ adc_error_t adc_config_hal_reset(adc_config_hal_t * config)
     else
     {
         adc_config_hal_get_default(config);
-        adc_handle_reset(&config->handle);
     }
     return ret;
 }
@@ -118,6 +167,7 @@ adc_error_t adc_config_hal_get_default(adc_config_hal_t * config)
         config->trigger_sources = ADC_TRIGGER_FREE_RUNNING;
         config->running_mode = ADC_RUNNING_MODE_SINGLE_SHOT;
         config->using_interrupt = false;
+        adc_handle_reset(&config->handle);
     }
     return ret;
 }
@@ -162,16 +212,40 @@ adc_error_t adc_base_init(adc_config_hal_t * const config)
     {
         ret = ADC_ERROR_NULL_POINTER;
     }
+    else if (!is_handle_initialised(&config->handle))
+    {
+        ret = ADC_ERROR_NULL_HANDLE;
+    }
     else
     {
+        adc_handle_t * handle = &internal_configuration.base_config.handle;
+
+        /* Critical: disable the previous ADC and clear its pending interrupt
+         * before replacing the shared handle. The ISR must not dereference a
+         * partially replaced handle during reinitialisation. */
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        {
+            if (internal_configuration.is_initialised && (NULL != handle->adcsra_reg))
+            {
+                *handle->adcsra_reg &= ~(ADIE_MSK | ADEN_MSK | ADSC_MSK);
+                clear_conversion_interrupt_flag();
+            }
+            internal_configuration.is_initialised = false;
+        }
+
+        /* The ISR gate is false and any previous ADC interrupt is disabled.
+         * Rebuild shared state in main context; the new handle is cleared
+         * below before it is published. */
         adc_stack_reset(&registered_channels);
         /* First, copy configuration data to the internal cache */
         adc_config_hal_copy(&(internal_configuration.base_config), config);
-        adc_handle_t * handle = &internal_configuration.base_config.handle;
+        handle = &internal_configuration.base_config.handle;
+        *handle->adcsra_reg &= ~(ADIE_MSK | ADEN_MSK | ADSC_MSK);
+        clear_conversion_interrupt_flag();
         *handle->mux_reg = (*handle->mux_reg & ~REF_MSK) | (config->ref << REFS0);            /* set reference voltage */
         *handle->mux_reg = (*handle->mux_reg & ~ADLAR_MSK) | (config->alignment << ADLAR);    /* set result adjustment */
         *handle->adcsra_reg = (*handle->adcsra_reg & ~ADPS_MSK) | (config->prescaler);        /* set precaler */
-        *handle->adcsrb_reg |= config->trigger_sources;
+        *handle->adcsrb_reg = (*handle->adcsrb_reg & ~ADTS_MSK) | (config->trigger_sources & ADTS_MSK);
         if (internal_configuration.base_config.using_interrupt)
         {
             *handle->adcsra_reg |= (1 << ADIE);
@@ -185,18 +259,39 @@ adc_error_t adc_base_init(adc_config_hal_t * const config)
             *handle->adcsra_reg |= 1 << ADATE;
         }
 
-        internal_configuration.is_initialised = true;
+        /* Critical publication: keep the configuration writes ordered before
+         * the flag store and prevent the ISR from observing a partial config.
+         * ADEN remains cleared until adc_start(). */
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        {
+            internal_configuration.is_initialised = true;
+        }
     }
     return ret;
 }
 
-void adc_base_deinit(void)
+adc_error_t adc_base_deinit(void)
 {
-    internal_configuration.is_initialised = false;
-    adc_stack_reset(&registered_channels);
+    adc_error_t ret = check_initialisation();
+    if (ADC_ERROR_OK == ret)
     {
         adc_handle_t * handle = &internal_configuration.base_config.handle;
-        if (handle->mux_reg != NULL)
+
+        /* Critical: disable the ADC interrupt and conversion, clear ADIF and
+         * lower the ISR gate before releasing the shared handle and stack. */
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        {
+            if (NULL != handle->adcsra_reg)
+            {
+                *handle->adcsra_reg &= ~(ADIE_MSK | ADEN_MSK | ADSC_MSK);
+                clear_conversion_interrupt_flag();
+            }
+            internal_configuration.is_initialised = false;
+        }
+
+        /* The ISR now exits at its initialisation guard. Release the hardware
+         * registers and shared state without excluding unrelated interrupts. */
+        if (is_handle_initialised(handle))
         {
             /* reset configured channels */
             *(handle->mux_reg) = 0;
@@ -205,51 +300,87 @@ void adc_base_deinit(void)
             *(handle->readings.adchigh_reg) = 0;
             *(handle->readings.adclow_reg) = 0;
         }
+        adc_stack_reset(&registered_channels);
+        adc_config_hal_reset(&internal_configuration.base_config);
     }
-    adc_config_hal_reset(&internal_configuration.base_config);
+    return ret;
 }
 
 
-static inline adc_state_t check_initialisation(void)
+static inline adc_error_t check_initialisation(void)
 {
-    return (internal_configuration.is_initialised) ? ADC_STATE_READY : ADC_STATE_NOT_INITIALISED;
-}
-
-adc_state_t adc_start(void)
-{
-    adc_state_t init_state = check_initialisation();
-    if (ADC_STATE_READY == init_state)
+    adc_error_t ret = ADC_ERROR_OK;
+    if (!internal_configuration.is_initialised)
     {
-        volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
-        /* Enable and start the ADC peripheral */
-        *reg |= (1 << ADEN) | (1 << ADSC);
+        ret = ADC_ERROR_NOT_INITIALISED;
     }
-
-    return init_state;
+    else if (!is_handle_initialised(&internal_configuration.base_config.handle))
+    {
+        ret = ADC_ERROR_NULL_HANDLE;
+    }
+    return ret;
 }
 
-adc_state_t adc_stop(void)
+adc_error_t adc_start(void)
 {
-    adc_state_t init_state = check_initialisation();
-    if (ADC_STATE_READY == init_state)
+    adc_error_t ret = check_initialisation();
+    if (ADC_ERROR_OK == ret)
     {
-        volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
-        /* Disable the ADC peripheral */
-        *reg &= ~((1 << ADEN) | (1 << ADSC));
-        /* Disable ADC interrupt mode */
-        *reg &= ~(1 << ADIE);
+        /* Critical: keep the ISR from changing the scan index between channel
+         * selection and ADSC, preserving ADMUX == current pair channel. */
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        {
+            volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
+            if (ADC_STACK_ERROR_OK == select_current_channel())
+            {
+                /* Select the channel before enabling and starting the ADC. */
+                *reg |= (1 << ADEN) | (1 << ADSC);
+            }
+            else
+            {
+                ret = ADC_ERROR_CONFIG;
+            }
+        }
     }
 
-    return init_state;
+    return ret;
+}
+
+adc_error_t adc_stop(void)
+{
+    adc_error_t ret = check_initialisation();
+    if (ADC_ERROR_OK == ret)
+    {
+        /* Critical: make the peripheral stop and interrupt disable indivisible
+         * so the ISR cannot extract a result or set ADSC again after stop.
+         * Clearing ADIF here also prevents a pending ISR after stop returns. */
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        {
+            volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
+            /* Disable the ADC peripheral */
+            *reg &= ~((1 << ADEN) | (1 << ADSC));
+            /* Disable ADC interrupt mode */
+            *reg &= ~(1 << ADIE);
+            /* Stopping discards any pending conversion notification. */
+            clear_conversion_interrupt_flag();
+        }
+    }
+
+    return ret;
 }
 
 adc_error_t adc_register_channel(const adc_mux_t channel)
 {
     adc_error_t ret = ADC_ERROR_OK;
-    adc_stack_error_t err = adc_stack_register_channel(&registered_channels, channel);
-    if (ADC_STACK_ERROR_OK != err)
+    /* Critical: publish count and the new channel together. Otherwise the ISR
+     * could advance the index onto an entry whose channel is not yet written. */
+    ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
     {
-        ret = ADC_ERROR_CONFIG;
+        adc_stack_error_t err = adc_stack_register_channel(&registered_channels, channel);
+        if (ADC_STACK_ERROR_OK != err)
+        {
+            ret = ADC_ERROR_CONFIG;
+        }
     }
     return ret;
 }
@@ -257,10 +388,36 @@ adc_error_t adc_register_channel(const adc_mux_t channel)
 adc_error_t adc_unregister_channel(const adc_mux_t channel)
 {
     adc_error_t ret = ADC_ERROR_OK;
-    adc_stack_error_t err = adc_stack_unregister_channel(&registered_channels, channel);
-    if (ADC_STACK_ERROR_OK != err)
+    /* Critical: the current-channel check, stack compaction, count/index repair
+     * and mux realignment are one transaction. An ISR between these steps could
+     * scan a shifted entry or observe inconsistent count/index/ADMUX state. */
+    ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
     {
-        ret = ADC_ERROR_CONFIG;
+        volatile adc_channel_pair_t * current_pair = NULL;
+        adc_stack_error_t current_error = adc_stack_get_current(&registered_channels, &current_pair);
+        bool removing_current = (ADC_STACK_ERROR_OK == current_error)
+                             && (current_pair->channel == channel);
+        bool can_access_registers = internal_configuration.is_initialised
+                                 && is_handle_initialised(&internal_configuration.base_config.handle);
+        if (removing_current && can_access_registers
+            && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADEN_MSK)))
+        {
+            /* Stop before removing the channel used by an ongoing conversion. */
+            ret = ADC_ERROR_CONFIG;
+        }
+        else
+        {
+            adc_stack_error_t err = adc_stack_unregister_channel(&registered_channels, channel);
+            if (ADC_STACK_ERROR_OK != err)
+            {
+                ret = ADC_ERROR_CONFIG;
+            }
+            else if (removing_current && can_access_registers && (0U < registered_channels.count))
+            {
+                /* Realign the idle mux with the repaired scan index. */
+                (void)select_current_channel();
+            }
+        }
     }
     return ret;
 }
@@ -275,10 +432,26 @@ adc_error_t adc_read_raw(const adc_mux_t channel, adc_result_t * const result)
     else
     {
         volatile adc_channel_pair_t * pair = NULL;
+        /* The ISR writes only result and index, never count or channel entries.
+         * Other stack writers are main-context and cannot run concurrently with
+         * this lookup, so the search stays outside the critical section. */
         adc_stack_error_t find_error = adc_stack_find_channel(&registered_channels, channel, &pair);
         if (ADC_STACK_ERROR_OK == find_error)
         {
-            *result = pair->result;
+            if (internal_configuration.base_config.using_interrupt)
+            {
+                /* Critical: the ADC ISR writes pair->result as two bytes on AVR.
+                 * Protect only this 16-bit copy against a torn read. */
+                ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+                {
+                    *result = pair->result;
+                }
+            }
+            else
+            {
+                /* Polling mode has one main-context writer: adc_process(). */
+                *result = pair->result;
+            }
         }
         else
         {
@@ -290,45 +463,95 @@ adc_error_t adc_read_raw(const adc_mux_t channel, adc_result_t * const result)
 
 static inline bool conversion_is_finished(void)
 {
-    return ((*internal_configuration.base_config.handle.adcsra_reg) & 1 << ADSC) == 0;
+    return (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIF_MSK));
 }
 
-static inline void isr_helper_extract_data_from_adc_regs(void)
+static inline void clear_conversion_interrupt_flag(void)
 {
-    static volatile adc_channel_pair_t * pair = NULL;
-    adc_stack_error_t stack_error = ADC_STACK_ERROR_OK;
-    if (NULL == pair)
-    {
-        stack_error = adc_stack_get_current(&registered_channels, &pair);
-    }
-    if (ADC_STACK_ERROR_OK == stack_error && conversion_is_finished())
+    volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
+    #ifdef UNIT_TESTING
+        /* Flat host registers model the W1C clear by clearing the bit directly. */
+        *reg &= ~ADIF_MSK;
+    #else
+        /* ADIF is write-1-to-clear on target. */
+        *reg |= ADIF_MSK;
+    #endif
+}
+
+/* The caller excludes the ADC ISR or runs in single-writer polling mode. */
+static inline bool extract_data_from_adc_regs(void)
+{
+    volatile adc_channel_pair_t * pair = NULL;
+    adc_stack_error_t stack_error = adc_stack_get_current(&registered_channels, &pair);
+    bool extracted = false;
+    if (ADC_STACK_ERROR_OK == stack_error)
     {
         uint16_t result = retrieve_result_from_registers();
         pair->result = result;
+        extracted = true;
 
-        #ifdef UNIT_TESTING
-            /* Reset interrupt flag manually */
-            *internal_configuration.base_config.handle.adcsra_reg &= ~ADIF_MSK;
-        #else
-            /* Reset interrupt flag manually */
-            //*internal_configuration.base_config.handle.adcsra_reg |= (1U << ADIF);
-        #endif
         stack_error = adc_stack_get_next(&registered_channels, &pair);
         if (ADC_STACK_ERROR_OK == stack_error)
         {
             set_mux_register(pair);
         }
     }
+    return extracted;
 }
 
-adc_state_t adc_process(void)
+static inline bool process_helper_extract_data_from_adc_regs(void)
 {
-    adc_state_t ret = check_initialisation();
-    if (ADC_STATE_READY == ret)
+    bool extracted = conversion_is_finished() && extract_data_from_adc_regs();
+    if (extracted)
     {
-       isr_helper_extract_data_from_adc_regs();
+        clear_conversion_interrupt_flag();
+    }
+    return extracted;
+}
+
+static inline adc_error_t process_helper_update_conversion(void)
+{
+    adc_error_t ret = ADC_ERROR_OK;
+    if (0U == registered_channels.count)
+    {
+        ret = ADC_ERROR_CONFIG;
+    }
+    else
+    {
+        bool extracted = process_helper_extract_data_from_adc_regs();
+        volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
+        if (!extracted && (0 == (*reg & ADSC_MSK)))
+        {
+            /* An idle conversion needs its channel selected before ADSC. */
+            (void)select_current_channel();
+        }
         /* Start next conversion */
-        *internal_configuration.base_config.handle.adcsra_reg |= 1U << ADSC ;
+        *reg |= 1U << ADSC ;
+    }
+    return ret;
+}
+
+adc_error_t adc_process(void)
+{
+    adc_error_t ret = check_initialisation();
+    if (ADC_ERROR_OK == ret)
+    {
+        if (internal_configuration.base_config.using_interrupt)
+        {
+            /* Critical: keep result extraction, index/mux update and the next
+             * ADSC in one transaction so the ISR cannot extract the same
+             * conversion twice or advance the index between these steps. */
+            ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+            {
+                ret = process_helper_update_conversion();
+            }
+        }
+        else
+        {
+            /* Polling mode disables ADIE: this function is the single writer
+             * for results and scan index, so no atomic section is required. */
+            ret = process_helper_update_conversion();
+        }
     }
     return ret;
 }
@@ -353,7 +576,15 @@ adc_error_t adc_read_millivolt(const adc_mux_t channel, adc_millivolts_t * const
                     break;
                 case ADC_VOLTAGE_REF_AREF_PIN:
                 case ADC_VOLTAGE_REF_AVCC:
-                    *reading = (uint16_t)(((uint32_t)result * (uint32_t)internal_configuration.base_config.supply_voltage_mv) / ADC_MAX_VALUE);
+                    if (0U == internal_configuration.base_config.supply_voltage_mv)
+                    {
+                        *reading = 0U;
+                        ret = ADC_ERROR_CONFIG;
+                    }
+                    else
+                    {
+                        *reading = (uint16_t)(((uint32_t)result * (uint32_t)internal_configuration.base_config.supply_voltage_mv) / ADC_MAX_VALUE);
+                    }
                     break;
                 default:
                     *reading = 0;
@@ -371,20 +602,18 @@ adc_error_t adc_read_millivolt(const adc_mux_t channel, adc_millivolts_t * const
 #ifdef UNIT_TESTING
 void adc_isr_handler(void)
 {
-    if (internal_configuration.is_initialised)
-    {
-        /* if using interrupt AND interrupt enable bit is ON
-         AND Start Conversion bit is SET
-         AND Interrupt Flag is SET
-         -> read values from ADC registers and store them in local buffer
-         */
-        if((internal_configuration.base_config.using_interrupt == true)
+    /* Host tests are single-threaded; model vector-entry ADIF clearing explicitly. */
+    if (internal_configuration.is_initialised
+        && internal_configuration.base_config.using_interrupt
+        && is_handle_initialised(&internal_configuration.base_config.handle)
         && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK))
-        && (0 == (*internal_configuration.base_config.handle.adcsra_reg & ADSC_MSK))
-        && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIF_MSK))
-        )
+        && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIF_MSK)))
+    {
+        /* Simulate the automatic ADIF clear on ADC vector entry. */
+        clear_conversion_interrupt_flag();
+        if (0U < registered_channels.count)
         {
-            isr_helper_extract_data_from_adc_regs();
+            (void)extract_data_from_adc_regs();
 
             /* Start next conversion */
             (*internal_configuration.base_config.handle.adcsra_reg) |= 1U << ADSC ;
@@ -394,8 +623,21 @@ void adc_isr_handler(void)
 #else
 void adc_isr_handler(void)
 {
-    isr_helper_extract_data_from_adc_regs();
-    /* Start next conversion */
-    *(internal_configuration.base_config.handle.adcsra_reg) |= (1 << ADSC) ;
+    /* Call only from ISR(ADC_vect) with global interrupts disabled by vector
+     * entry. Main-context writers exclude this handler with their own atomic
+     * sections; never call it from main, ISR_NOBLOCK or after sei(). */
+    if (internal_configuration.is_initialised
+        && internal_configuration.base_config.using_interrupt
+        && is_handle_initialised(&internal_configuration.base_config.handle)
+        && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK)))
+    {
+        /* ADC vector entry cleared ADIF and proves that a conversion completed. */
+        if (0U < registered_channels.count)
+        {
+            (void)extract_data_from_adc_regs();
+            /* Start next conversion */
+            *(internal_configuration.base_config.handle.adcsra_reg) |= (1 << ADSC) ;
+        }
+    }
 }
 #endif

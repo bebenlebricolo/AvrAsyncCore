@@ -179,7 +179,10 @@ static void bootup_sequence(void)
         error_handler();
     }
 
-    adc_start();
+    if (ADC_ERROR_OK != adc_start())
+    {
+        error_handler();
+    }
     sei();
 
     /* Start both timers */

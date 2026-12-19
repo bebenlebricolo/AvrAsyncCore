@@ -67,7 +67,7 @@ extern "C"
 
 
 /* ADCSRA register masks */
-#define ADPS_MSK    0x03
+#define ADPS_MSK    0x07
 #define ADIE_MSK    (1 << ADIE)
 #define ADIF_MSK    (1 << ADIF)
 #define ADATE_MSK   (1 << ADATE)
@@ -75,7 +75,7 @@ extern "C"
 #define ADEN_MSK    (1 << ADEN)
 
 /* ADCSRB register masks */
-#define ADTS_MSK 0x03
+#define ADTS_MSK 0x07
 #define ACME_MSK (1 << ACME)
 
 /* ADMUX regsister masks */
@@ -85,9 +85,9 @@ extern "C"
 
 
 typedef enum {
-    ADC_VOLTAGE_REF_INTERNAL_1V1 = 0x00,
+    ADC_VOLTAGE_REF_INTERNAL_1V1 = 0x03,
     ADC_VOLTAGE_REF_AVCC         = 0x01,
-    ADC_VOLTAGE_REF_AREF_PIN     = 0x03
+    ADC_VOLTAGE_REF_AREF_PIN     = 0x00
 } adc_voltage_ref_t;
 
 typedef enum {
@@ -131,18 +131,6 @@ typedef enum {
     ADC_TRIGGER_TIMER1_OVERFLOW     = 6U,
     ADC_TRIGGER_TIMER1_CAPTURE_EVT  = 7U,
 } adc_autotrigger_sources_t;
-
-/* digital input register deactivation (for power consumption purposes) */
-typedef enum {
-    ADC_DIGITAL_IN_0 = 0U,
-    ADC_DIGITAL_IN_1 = 1U,
-    ADC_DIGITAL_IN_2 = 2U,
-    ADC_DIGITAL_IN_3 = 3U,
-    ADC_DIGITAL_IN_4 = 4U,
-    ADC_DIGITAL_IN_5 = 5U,
-    ADC_DIGITAL_IN_6 = 6U,
-    ADC_DIGITAL_IN_7 = 7U
-} adc_digital_in_t;
 
 /* Expose this API to C++ code without name mangling */
 #ifdef __cplusplus

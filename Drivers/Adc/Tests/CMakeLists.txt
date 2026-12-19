@@ -12,7 +12,6 @@ add_library(adc_stack STATIC
 target_include_directories(adc_stack PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../private_inc
-    ${AVR_INCLUDES}
 )
 
 target_compile_definitions(adc_stack PRIVATE
@@ -26,7 +25,6 @@ add_library(adc_driver STATIC
 target_include_directories(adc_driver PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../private_inc
-    ${AVR_INCLUDES}
 )
 
 target_compile_definitions(adc_driver PRIVATE
