@@ -90,6 +90,10 @@ const timer_generic_prescaler_pair_t timer_16_bit_prescaler_table[TIMER_16_BIT_M
 
 timer_16_bit_prescaler_selection_t timer_16_bit_prescaler_from_value(uint16_t const * const input_prescaler)
 {
+    if (NULL == input_prescaler)
+    {
+        return TIMER16BIT_CLK_NO_CLOCK;
+    }
     for (uint8_t i = 0 ; i < TIMER_16_BIT_MAX_PRESCALER_COUNT ; i++)
     {
         if (*input_prescaler == timer_16_bit_prescaler_table[i].value)
