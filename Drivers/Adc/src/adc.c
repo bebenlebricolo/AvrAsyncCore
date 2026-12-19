@@ -34,6 +34,16 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include <string.h>
 #include <stdbool.h>
 
+#ifdef UNIT_TESTING
+    /* Host tests are single-threaded and do not simulate interrupt exclusion. */
+    #define ADC_ATOMIC_BLOCK(...)
+    #define ADC_ATOMIC_RESTORESTATE 0U
+#else
+    #include <util/atomic.h>
+    #define ADC_ATOMIC_BLOCK ATOMIC_BLOCK
+    #define ADC_ATOMIC_RESTORESTATE ATOMIC_RESTORESTATE
+#endif
+
 /* 10 bits adc, full range */
 #define ADC_MAX_VALUE       1024U
 #define ADC_1V1_MILLIVOLT   1100U
@@ -43,11 +53,21 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 static struct
 {
     adc_config_hal_t base_config;
-    bool is_initialised;
+    volatile bool is_initialised;
 } internal_configuration = {.base_config = {0},
                             .is_initialised = false};
 
 static volatile adc_stack_t registered_channels;
+
+static inline bool is_handle_initialised(const adc_handle_t * const handle)
+{
+    return (NULL != handle)
+        && (NULL != handle->mux_reg)
+        && (NULL != handle->adcsra_reg)
+        && (NULL != handle->adcsrb_reg)
+        && (NULL != handle->readings.adclow_reg)
+        && (NULL != handle->readings.adchigh_reg);
+}
 
 static inline uint16_t retrieve_result_from_registers(void);
 static inline void isr_helper_extract_data_from_adc_regs(void);
@@ -97,7 +117,6 @@ adc_error_t adc_config_hal_reset(adc_config_hal_t * config)
     else
     {
         adc_config_hal_get_default(config);
-        adc_handle_reset(&config->handle);
     }
     return ret;
 }
@@ -118,6 +137,7 @@ adc_error_t adc_config_hal_get_default(adc_config_hal_t * config)
         config->trigger_sources = ADC_TRIGGER_FREE_RUNNING;
         config->running_mode = ADC_RUNNING_MODE_SINGLE_SHOT;
         config->using_interrupt = false;
+        adc_handle_reset(&config->handle);
     }
     return ret;
 }
@@ -162,41 +182,60 @@ adc_error_t adc_base_init(adc_config_hal_t * const config)
     {
         ret = ADC_ERROR_NULL_POINTER;
     }
+    else if (!is_handle_initialised(&config->handle))
+    {
+        ret = ADC_ERROR_NULL_HANDLE;
+    }
     else
     {
-        adc_stack_reset(&registered_channels);
-        /* First, copy configuration data to the internal cache */
-        adc_config_hal_copy(&(internal_configuration.base_config), config);
-        adc_handle_t * handle = &internal_configuration.base_config.handle;
-        *handle->mux_reg = (*handle->mux_reg & ~REF_MSK) | (config->ref << REFS0);            /* set reference voltage */
-        *handle->mux_reg = (*handle->mux_reg & ~ADLAR_MSK) | (config->alignment << ADLAR);    /* set result adjustment */
-        *handle->adcsra_reg = (*handle->adcsra_reg & ~ADPS_MSK) | (config->prescaler);        /* set precaler */
-        *handle->adcsrb_reg |= config->trigger_sources;
-        if (internal_configuration.base_config.using_interrupt)
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
         {
-            *handle->adcsra_reg |= (1 << ADIE);
-        }
-        if (ADC_RUNNING_MODE_SINGLE_SHOT == config->running_mode)
-        {
-            *handle->adcsra_reg &= ~(1 << ADATE);
-        }
-        else
-        {
-            *handle->adcsra_reg |= 1 << ADATE;
-        }
+            adc_handle_t * handle = &internal_configuration.base_config.handle;
+            if (internal_configuration.is_initialised && (NULL != handle->adcsra_reg))
+            {
+                /* Stop the previous instance before replacing its handle. */
+                *handle->adcsra_reg &= ~(ADIE_MSK | ADEN_MSK | ADSC_MSK);
+            }
+            internal_configuration.is_initialised = false;
+            adc_stack_reset(&registered_channels);
+            /* First, copy configuration data to the internal cache */
+            adc_config_hal_copy(&(internal_configuration.base_config), config);
+            handle = &internal_configuration.base_config.handle;
+            *handle->mux_reg = (*handle->mux_reg & ~REF_MSK) | (config->ref << REFS0);            /* set reference voltage */
+            *handle->mux_reg = (*handle->mux_reg & ~ADLAR_MSK) | (config->alignment << ADLAR);    /* set result adjustment */
+            *handle->adcsra_reg = (*handle->adcsra_reg & ~ADPS_MSK) | (config->prescaler);        /* set precaler */
+            *handle->adcsrb_reg |= config->trigger_sources;
+            if (internal_configuration.base_config.using_interrupt)
+            {
+                *handle->adcsra_reg |= (1 << ADIE);
+            }
+            if (ADC_RUNNING_MODE_SINGLE_SHOT == config->running_mode)
+            {
+                *handle->adcsra_reg &= ~(1 << ADATE);
+            }
+            else
+            {
+                *handle->adcsra_reg |= 1 << ADATE;
+            }
 
-        internal_configuration.is_initialised = true;
+            internal_configuration.is_initialised = true;
+        }
     }
     return ret;
 }
 
 void adc_base_deinit(void)
 {
-    internal_configuration.is_initialised = false;
-    adc_stack_reset(&registered_channels);
+    ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
     {
         adc_handle_t * handle = &internal_configuration.base_config.handle;
-        if (handle->mux_reg != NULL)
+        if (NULL != handle->adcsra_reg)
+        {
+            /* Disable interrupt sources before releasing the handle. */
+            *handle->adcsra_reg &= ~(ADIE_MSK | ADEN_MSK | ADSC_MSK);
+        }
+        internal_configuration.is_initialised = false;
+        if (is_handle_initialised(handle))
         {
             /* reset configured channels */
             *(handle->mux_reg) = 0;
@@ -205,14 +244,21 @@ void adc_base_deinit(void)
             *(handle->readings.adchigh_reg) = 0;
             *(handle->readings.adclow_reg) = 0;
         }
+        adc_stack_reset(&registered_channels);
+        adc_config_hal_reset(&internal_configuration.base_config);
     }
-    adc_config_hal_reset(&internal_configuration.base_config);
 }
 
 
 static inline adc_state_t check_initialisation(void)
 {
-    return (internal_configuration.is_initialised) ? ADC_STATE_READY : ADC_STATE_NOT_INITIALISED;
+    adc_state_t ret = ADC_STATE_NOT_INITIALISED;
+    if (internal_configuration.is_initialised
+        && is_handle_initialised(&internal_configuration.base_config.handle))
+    {
+        ret = ADC_STATE_READY;
+    }
+    return ret;
 }
 
 adc_state_t adc_start(void)
@@ -220,9 +266,12 @@ adc_state_t adc_start(void)
     adc_state_t init_state = check_initialisation();
     if (ADC_STATE_READY == init_state)
     {
-        volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
-        /* Enable and start the ADC peripheral */
-        *reg |= (1 << ADEN) | (1 << ADSC);
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        {
+            volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
+            /* Enable and start the ADC peripheral */
+            *reg |= (1 << ADEN) | (1 << ADSC);
+        }
     }
 
     return init_state;
@@ -233,11 +282,14 @@ adc_state_t adc_stop(void)
     adc_state_t init_state = check_initialisation();
     if (ADC_STATE_READY == init_state)
     {
-        volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
-        /* Disable the ADC peripheral */
-        *reg &= ~((1 << ADEN) | (1 << ADSC));
-        /* Disable ADC interrupt mode */
-        *reg &= ~(1 << ADIE);
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        {
+            volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
+            /* Disable the ADC peripheral */
+            *reg &= ~((1 << ADEN) | (1 << ADSC));
+            /* Disable ADC interrupt mode */
+            *reg &= ~(1 << ADIE);
+        }
     }
 
     return init_state;
@@ -371,7 +423,8 @@ adc_error_t adc_read_millivolt(const adc_mux_t channel, adc_millivolts_t * const
 #ifdef UNIT_TESTING
 void adc_isr_handler(void)
 {
-    if (internal_configuration.is_initialised)
+    if (internal_configuration.is_initialised
+        && is_handle_initialised(&internal_configuration.base_config.handle))
     {
         /* if using interrupt AND interrupt enable bit is ON
          AND Start Conversion bit is SET
@@ -394,8 +447,14 @@ void adc_isr_handler(void)
 #else
 void adc_isr_handler(void)
 {
-    isr_helper_extract_data_from_adc_regs();
-    /* Start next conversion */
-    *(internal_configuration.base_config.handle.adcsra_reg) |= (1 << ADSC) ;
+    if (internal_configuration.is_initialised
+        && internal_configuration.base_config.using_interrupt
+        && is_handle_initialised(&internal_configuration.base_config.handle)
+        && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK)))
+    {
+        isr_helper_extract_data_from_adc_regs();
+        /* Start next conversion */
+        *(internal_configuration.base_config.handle.adcsra_reg) |= (1 << ADSC) ;
+    }
 }
 #endif

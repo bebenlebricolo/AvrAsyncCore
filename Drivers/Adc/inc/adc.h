@@ -175,6 +175,11 @@ adc_error_t adc_handle_reset(adc_handle_t * const handle);
 
 /**
  * @brief adc module initialisation function
+ * @param[in]   config : pointer to configuration object, with every register pointer wired
+ * @return
+ *      ADC_ERROR_OK           : operation succeeded
+ *      ADC_ERROR_NULL_POINTER : given configuration pointer is NULL
+ *      ADC_ERROR_NULL_HANDLE  : one or more register pointers are NULL
 */
 adc_error_t adc_base_init(adc_config_hal_t * const config);
 

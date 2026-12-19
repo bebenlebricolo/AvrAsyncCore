@@ -48,6 +48,11 @@ driver_setup_error_t driver_init_adc(void)
     config.running_mode = ADC_RUNNING_MODE_SINGLE_SHOT;
     config.supply_voltage_mv = 5000;
     config.using_interrupt = true;
+    config.handle.mux_reg = &ADMUX;
+    config.handle.adcsra_reg = &ADCSRA;
+    config.handle.adcsrb_reg = &ADCSRB;
+    config.handle.readings.adclow_reg = &ADCL;
+    config.handle.readings.adchigh_reg = &ADCH;
 
 
     adc_error_t init_err = adc_base_init(&config);

@@ -109,6 +109,61 @@ TEST(adc_driver_tests, guard_null)
     }
 }
 
+TEST(adc_driver_tests, default_config_resets_handle)
+{
+    adc_config_hal_t config;
+    adc_register_stub_init_adc_handle(&config.handle, &adc_register_stub);
+
+    ASSERT_EQ(ADC_ERROR_OK, adc_config_hal_get_default(&config));
+    EXPECT_EQ(NULL, config.handle.mux_reg);
+    EXPECT_EQ(NULL, config.handle.adcsra_reg);
+    EXPECT_EQ(NULL, config.handle.adcsrb_reg);
+    EXPECT_EQ(NULL, config.handle.readings.adclow_reg);
+    EXPECT_EQ(NULL, config.handle.readings.adchigh_reg);
+}
+
+TEST_F(AdcTestFixture, guard_null_handle)
+{
+    adc_register_stub.mux_reg = 0x5A;
+    adc_register_stub.adcsra_reg = 0xA5;
+    adc_register_stub.adcsrb_reg = 0x3C;
+    adc_register_stub.readings.adclow_reg = 0x12;
+    adc_register_stub.readings.adchigh_reg = 0x34;
+
+    for (uint8_t field = 0U; field < 5U; field++)
+    {
+        const adc_handle_t saved_handle = config.handle;
+        switch (field)
+        {
+            case 0U:
+                config.handle.mux_reg = NULL;
+                break;
+            case 1U:
+                config.handle.adcsra_reg = NULL;
+                break;
+            case 2U:
+                config.handle.adcsrb_reg = NULL;
+                break;
+            case 3U:
+                config.handle.readings.adclow_reg = NULL;
+                break;
+            default:
+                config.handle.readings.adchigh_reg = NULL;
+                break;
+        }
+
+        EXPECT_EQ(ADC_ERROR_NULL_HANDLE, adc_base_init(&config)) << "handle field " << field;
+        EXPECT_EQ(0x5A, adc_register_stub.mux_reg);
+        EXPECT_EQ(0xA5, adc_register_stub.adcsra_reg);
+        EXPECT_EQ(0x3C, adc_register_stub.adcsrb_reg);
+        EXPECT_EQ(0x12, adc_register_stub.readings.adclow_reg);
+        EXPECT_EQ(0x34, adc_register_stub.readings.adchigh_reg);
+        config.handle = saved_handle;
+    }
+
+    EXPECT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+}
+
 TEST_F(AdcTestFixture, check_config_copy_ok)
 {
     adc_config_hal_t config_copy;
@@ -134,6 +189,20 @@ TEST_F(AdcTestFixture, adc_base_init_check)
     ASSERT_EQ(config.ref             , (adc_register_stub.mux_reg & REF_MSK) >> REFS0);
     ASSERT_EQ(config.prescaler       , (adc_register_stub.adcsra_reg & ADPS_MSK) >> ADPS0);
     ASSERT_EQ(config.trigger_sources , (adc_register_stub.adcsrb_reg & ADTS_MSK) >> ADTS0);
+}
+
+TEST_F(AdcTestFixture, adc_base_deinit_disables_peripheral)
+{
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_STATE_READY, adc_start());
+    adc_register_stub.adcsra_reg |= ADIF_MSK;
+
+    adc_base_deinit();
+
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & (ADIE_MSK | ADEN_MSK | ADSC_MSK));
+    EXPECT_EQ(0, adc_register_stub.mux_reg);
+    EXPECT_EQ(0, adc_register_stub.adcsrb_reg);
+    EXPECT_EQ(ADC_STATE_NOT_INITIALISED, adc_process());
 }
 
 TEST_F(AdcTestFixture, adc_base_init_check_2)
