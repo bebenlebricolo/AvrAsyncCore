@@ -191,6 +191,20 @@ TEST_F(AdcTestFixture, adc_base_init_check)
     ASSERT_EQ(config.trigger_sources , (adc_register_stub.adcsrb_reg & ADTS_MSK) >> ADTS0);
 }
 
+TEST_F(AdcTestFixture, adc_base_init_reconfigures_every_prescaler)
+{
+    ASSERT_EQ(0x07, ADPS_MSK);
+    config.prescaler = ADC_PRESCALER_128;
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+
+    for (uint8_t prescaler = 0U; prescaler <= ADC_PRESCALER_128; prescaler++)
+    {
+        config.prescaler = (adc_prescaler_t) prescaler;
+        ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+        EXPECT_EQ(prescaler, adc_register_stub.adcsra_reg & 0x07);
+    }
+}
+
 TEST_F(AdcTestFixture, adc_base_deinit_disables_peripheral)
 {
     ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));

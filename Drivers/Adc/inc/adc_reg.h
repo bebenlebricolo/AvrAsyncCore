@@ -67,7 +67,7 @@ extern "C"
 
 
 /* ADCSRA register masks */
-#define ADPS_MSK    0x03
+#define ADPS_MSK    0x07
 #define ADIE_MSK    (1 << ADIE)
 #define ADIF_MSK    (1 << ADIF)
 #define ADATE_MSK   (1 << ADATE)
