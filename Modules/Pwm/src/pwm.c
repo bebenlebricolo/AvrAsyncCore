@@ -1137,6 +1137,66 @@ static timer_generic_resolution_t derive_16_bit_timer_resolution_from_waveform_s
     return resolution;
 }
 
+/* Compute a compare value and escalate the prescaler while it exceeds the
+ * 16-bit range. minimum_value is checked before the optional toggle halving. */
+static pwm_error_t compute_16_bit_pwm_value(pwm_hard_static_config_t const * const timer_config,
+                                            const uint32_t * const clock_freq,
+                                            const uint32_t frequency,
+                                            const uint8_t factor,
+                                            const uint32_t minimum_value,
+                                            const bool subtract_one,
+                                            const bool halve,
+                                            timer_16_bit_prescaler_selection_t * const prescaler,
+                                            uint16_t * const prescaler_value,
+                                            uint32_t * const computed_value)
+{
+    for (;;)
+    {
+        if (0U == *prescaler_value)
+        {
+            return PWM_ERROR_CONFIG;
+        }
+
+        uint32_t quotient = (*clock_freq / ((uint32_t) *prescaler_value * factor * frequency));
+        if (0U == quotient)
+        {
+            return PWM_ERROR_CONFIG;
+        }
+
+        uint32_t value = subtract_one ? quotient - 1U : quotient;
+        if (value < minimum_value)
+        {
+            return PWM_ERROR_CONFIG;
+        }
+        if ((true == halve) && (value > 2U))
+        {
+            value /= 2U;
+        }
+        if (0U == value)
+        {
+            return PWM_ERROR_CONFIG;
+        }
+        if (value <= COUNTER_MAX_VALUE_16_BIT)
+        {
+            *computed_value = value;
+            return PWM_ERROR_OK;
+        }
+
+        // A larger prescaler is the only way to bring the value back into range
+        if (TIMER16BIT_CLK_PRESCALER_1024 == *prescaler)
+        {
+            return PWM_ERROR_CONFIG;
+        }
+        *prescaler = (timer_16_bit_prescaler_selection_t) (*prescaler + 1U);
+        *prescaler_value = timer_16_bit_prescaler_to_value(*prescaler);
+        timer_error_t timerr = timer_16_bit_set_prescaler(timer_config->timer_index, *prescaler);
+        if (TIMER_ERROR_OK != timerr)
+        {
+            return PWM_ERROR_TIMER_ISSUE;
+        }
+    }
+}
+
 /**
  * @brief Specifically targets and configures a single 16 bit hardware timer using PWM expected properties, PWM instance and current timer's input clock frequency
  *
@@ -1315,24 +1375,13 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
             // ICR value governs frequency, wheras OCRA/B govern duty cycle
             {
                 uint32_t computed_icr = 0U;
-                if (TIMER16BIT_WG_PWM_FAST_ICR_MAX == waveform)
+                const bool fast_mode = (TIMER16BIT_WG_PWM_FAST_ICR_MAX == waveform);
+                ret = compute_16_bit_pwm_value(timer_config, clock_freq, properties->frequency,
+                                               fast_mode ? 1U : 2U, 1U, fast_mode, false,
+                                               &prescaler, &prescaler_value, &computed_icr);
+                if (PWM_ERROR_OK != ret)
                 {
-                    // Fast PWM mode uses a single slope counter : f_OCnx = f_clk_I/O / (N * (1 + TOP))
-                    computed_icr = (*clock_freq / (prescaler_value * properties->frequency));
-                    if (computed_icr < 2U)
-                    {
-                        return PWM_ERROR_CONFIG;
-                    }
-                    computed_icr -= 1U;
-                }
-                else
-                {
-                    // Phase correct and phase and frequency correct PWM modes are based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
-                    computed_icr = (*clock_freq / (prescaler_value * 2U * properties->frequency));
-                }
-                if ((0U == computed_icr) || (computed_icr > COUNTER_MAX_VALUE_16_BIT))
-                {
-                    return PWM_ERROR_CONFIG;
+                    return ret;
                 }
                 uint16_t icr_value = (uint16_t) computed_icr;
                 ocr_value = ((uint32_t) properties->duty_cycle * icr_value) / 100U;
@@ -1363,38 +1412,29 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                 {
                     // In Phase correct PWM modes, the counter reaches the OCRA register (acting as the TOP value) once per period,
                     // so the toggling output pin needs two full periods to complete a single cycle : f_OCnA = f_clk_I/O / (2 * 2 * N * TOP)
-                    uint32_t computed_ocra = (*clock_freq / (prescaler_value * 4U * properties->frequency));
+                    uint32_t computed_ocra = 0U;
                     // As per datasheet, the minimum resolution allowed is 2-bit, achieved when OCRnA is set to 0x0003
-                    if((computed_ocra < 3U) || (computed_ocra > COUNTER_MAX_VALUE_16_BIT))
+                    ret = compute_16_bit_pwm_value(timer_config, clock_freq, properties->frequency,
+                                                   4U, 3U, false, false,
+                                                   &prescaler, &prescaler_value, &computed_ocra);
+                    if (PWM_ERROR_OK != ret)
                     {
-                        return PWM_ERROR_CONFIG;
+                        return ret;
                     }
                     ocr_value = (uint16_t) computed_ocra;
                 }
                 else
                 {
                     // Fast PWM mode : f_OCnA = f_clk_I/O / (2 * N * (1 + TOP))
-                    uint32_t quotient = (*clock_freq / (prescaler_value * properties->frequency));
-                    if (quotient < 2U)
+                    uint32_t computed_ocra = 0U;
+                    ret = compute_16_bit_pwm_value(timer_config, clock_freq, properties->frequency,
+                                                   1U, 4U, true, true,
+                                                   &prescaler, &prescaler_value, &computed_ocra);
+                    if (PWM_ERROR_OK != ret)
                     {
-                        return PWM_ERROR_CONFIG;
-                    }
-                    uint32_t computed_ocra = quotient - 1U;
-                    if (computed_ocra > COUNTER_MAX_VALUE_16_BIT)
-                    {
-                        return PWM_ERROR_CONFIG;
+                        return ret;
                     }
                     ocr_value = (uint16_t) computed_ocra;
-                    // We need to explicitely check that ocr value is greater than 4, because the OCR value has
-                    // to be greater than one, as written in the datasheets
-                    if(ocr_value >= 4U)
-                    {
-                        ocr_value = ocr_value / 2U;
-                    }
-                    else
-                    {
-                        return PWM_ERROR_CONFIG;
-                    }
                 }
                 timerr = timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocr_value);
 
@@ -1417,30 +1457,17 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                 // OCRB fine tunes the duty_cycle
 
                 // Ocr value will become the OCRB value, using OCRA as the limit counter value (TOP)
-                if ((TIMER16BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX == waveform) || (TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_OCRA_MAX == waveform))
+                const bool phase_mode = (TIMER16BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX == waveform) ||
+                                        (TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_OCRA_MAX == waveform);
+                uint32_t computed_ocra = 0U;
+                ret = compute_16_bit_pwm_value(timer_config, clock_freq, properties->frequency,
+                                               phase_mode ? 2U : 1U, 1U, !phase_mode, false,
+                                               &prescaler, &prescaler_value, &computed_ocra);
+                if (PWM_ERROR_OK != ret)
                 {
-                    // Phase correct and phase and frequency correct PWM modes are based on a dual slope operation : f_OCnx = f_clk_I/O / (2 * N * TOP)
-                    uint32_t computed_ocra = (*clock_freq / (prescaler_value * 2U * properties->frequency));
-                    if ((0U == computed_ocra) || (computed_ocra > COUNTER_MAX_VALUE_16_BIT))
-                    {
-                        return PWM_ERROR_CONFIG;
-                    }
-                    ocr_value = (uint16_t) computed_ocra;
+                    return ret;
                 }
-                else
-                {
-                    uint32_t quotient = (*clock_freq / (prescaler_value * properties->frequency));
-                    if (quotient < 2U)
-                    {
-                        return PWM_ERROR_CONFIG;
-                    }
-                    uint32_t computed_ocra = quotient - 1U;
-                    if (computed_ocra > COUNTER_MAX_VALUE_16_BIT)
-                    {
-                        return PWM_ERROR_CONFIG;
-                    }
-                    ocr_value = (uint16_t) computed_ocra;
-                }
+                ocr_value = (uint16_t) computed_ocra;
                 timerr = timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocr_value);
 
                 ocr_value = ((uint32_t) properties->duty_cycle * ocr_value) / 100U;
@@ -1895,12 +1922,16 @@ static pwm_error_t configure_timer_16_bit_complementary(pwm_hard_compl_config_t 
         case TIMER16BIT_WG_PWM_PHASE_CORRECT_ICR_MAX:
         case TIMER16BIT_WG_PWM_PHASE_AND_FREQ_CORRECT_ICR_MAX:
         {
-            top_value = (*clock_freq / (prescaler_value * 2U * config->properties.frequency));
+            uint32_t computed_top = 0U;
             // As per datasheet, the minimum resolution allowed is 2-bit, achieved when ICRn is set to 0x0003
-            if (top_value < 3U)
+            ret = compute_16_bit_pwm_value(timer_config, clock_freq, config->properties.frequency,
+                                           2U, 3U, false, false,
+                                           &prescaler, &prescaler_value, &computed_top);
+            if (PWM_ERROR_OK != ret)
             {
-                return PWM_ERROR_CONFIG;
+                return ret;
             }
+            top_value = (uint16_t) computed_top;
             timerr = timer_16_bit_set_icr_register_value(timer_config->timer_index, top_value);
             if (TIMER_ERROR_OK != timerr)
             {
