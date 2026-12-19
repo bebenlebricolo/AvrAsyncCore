@@ -133,6 +133,21 @@ TEST_F(PwmModuleTestSuite, test_single_soft_init)
 
 }
 
+TEST_F(PwmModuleTestSuite, test_init_maps_hard_failures_to_config)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    timer_8_bit_stub_set_initialised(true);
+    ASSERT_EQ(PWM_ERROR_OK, pwm_init());
+
+    pwm_config.hard[0].arch = (timer_arch_t) 0xFFU;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_init());
+
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    ASSERT_EQ(PWM_ERROR_OK, pwm_init());
+}
+
 TEST_F(PwmModuleTestSuite, config_single_null_pointers_rejected)
 {
     // Rewriting parts of pwm_config

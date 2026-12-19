@@ -101,14 +101,14 @@ pwm_error_t pwm_init(void)
 {
     pwm_error_t err = PWM_ERROR_OK;
 
-    // Check IO Driver is initialised
-    // And check Timebase module is initialised as well
-
-
     // Iterate over pwm_config and search hard configurations
     for (uint8_t i = 0 ; i < PWM_MAX_HARD_INSTANCES ; i++)
     {
-        err |= pwm_init_single_hard(&pwm_config.hard[i]);
+        const pwm_error_t current_err = pwm_init_single_hard(&pwm_config.hard[i]);
+        if ((PWM_ERROR_OK != current_err) && (PWM_ERROR_OK == err))
+        {
+            err = current_err;
+        }
     }
 
     if (err != PWM_ERROR_OK)

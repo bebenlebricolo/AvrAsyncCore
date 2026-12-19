@@ -206,10 +206,10 @@ typedef struct
  * This is done like so because it's quite difficult, from the PWM driver's point of view, to know exactly what the user wants.
  * So instead of providing a complete frontend (i.e : another wrapping api) to the Timer's stack, its easier and clearer to rely on proper
  * timer initialisation instead.
+ * @note Every hardware instance is processed. Any failure is reported as PWM_ERROR_CONFIG.
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
- *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_OK      : all hardware instances initialised successfully
+ *      PWM_ERROR_CONFIG  : at least one hardware instance is invalid or its timer is not initialised
 */
 pwm_error_t pwm_init(void);
 
