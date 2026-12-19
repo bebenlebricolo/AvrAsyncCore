@@ -16,7 +16,8 @@ retained as a historical snapshot; this section is the current status authority.
 hardware-in-the-loop test was run. `FIXED IN CODE` therefore means that the
 change and host/AVR build evidence exist, not that target hardware behavior is
 proven. ISR/main race freedom, real W1C behavior and peripheral timing still
-require target validation.
+require target validation. Target disassembly was inspected for ISR atomic
+removal, conditional process paths, SREG restoration and init publication order.
 
 Earlier severity interpretations remain valid: **ADC-M7** is CRITICAL for a
 reachable invalid handle dereference, not a guaranteed NULL dereference;
@@ -30,7 +31,7 @@ corruption.
 | **ADC-M1/M2** | **FIXED IN CODE** | ADPS/ADTS use three-bit masks and trigger replacement preserves ACME. Every prescaler and trigger value is tested across reinit using raw register bits. |
 | **ADC-M3** | **FIXED IN CODE** | Both ADLAR formats are decoded with ADCL-before-ADCH reads. The stub follows the configured alignment and literal vectors cover both formats. |
 | **ADC-M4/M9** | **FIXED IN CODE; TARGET VALIDATION PENDING** | Polling uses ADIF and explicit W1C clearing; the hardware ISR relies on vector-entry clearing and does not clear a newer flag. Init/reinit/stop/deinit clear pending ADIF. This supersedes the original suggestion to clear unconditionally in the shared helper. Free-running and missing-flag tests pass; no hardware storm was reproduced. |
-| **ADC-M5/M6** | **FIXED IN CODE; TARGET VALIDATION PENDING** | The static channel pointer is removed and SREG-saving atomic sections cover result, stack and ISR-shared configuration accesses. Reinit/unregister tests pass; single-threaded host tests do not prove interrupt exclusion. |
+| **ADC-M5/M6** | **FIXED IN CODE; TARGET VALIDATION PENDING** | The static channel pointer is removed. Atomic sections are limited to documented lifecycle/stack invariants, the interrupt-mode process transaction and the 16-bit result copy; polling process/read paths and the ISR wrapper have none. Init/deinit rebuild shared state outside critical sections under the ISR gate. Every retained block documents its race and invariant, and independent review approved the refactor. Single-threaded host tests do not prove interrupt exclusion. The conditional process paths add 42 bytes to the ADC object text. |
 | **ADC-M8** | **FIXED IN CODE** | REFS values match AREF/AVCC/internal 1.1 V encodings, with raw ADMUX and millivolt tests. ADC host targets no longer include the AVR sysroot, avoiding the C/C++ fixed-width ABI mismatch. |
 | **ADC-M10** | **ADDED + FIXED IN CODE** | New review finding: the first conversion could use a stale ADMUX channel. `adc_start()` and idle `adc_process()` now select the current channel before ADSC, with direct ADMUX tests including reinit. |
 | **ADC-N1/N2** | **FIXED IN CODE** | Lifecycle/process APIs return `adc_error_t`, all call sites are updated, the copy source is const, and comments/Doxygen match actual errors. The public return-type change is intentional. |

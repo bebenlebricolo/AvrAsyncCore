@@ -48,6 +48,9 @@ Branch `adc_fixes_after_analysis` contains fixes for **ADC-M1–M10** and
 channel before the first conversion); final review added **ADC-N7** (active-channel
 removal while enabled) and **ADC-N8** (NULL stack lookup outputs). All three are
 fixed on the branch and excluded from the original severity counts below.
+A subsequent maintainer-review refinement narrowed the ADC atomic sections to
+documented critical invariants; polling hot paths and the ISR wrapper no longer
+disable interrupts, while dynamic stack mutations remain transactional.
 
 Unlike the earlier read-only follow-up, this fix pass compiled and executed the
 tests: 29 ADC driver tests, 11 ADC stack tests, all 12 host suites, and the AVR

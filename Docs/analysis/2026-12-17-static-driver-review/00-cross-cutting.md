@@ -16,7 +16,7 @@ components.
 |---|---|---|
 | X-M1 | **PARTIAL; ADC FIXED ON ADC BRANCH** | The three timer drivers validate their handle fields and UART already had checks, so the original scope was too broad. ADC-M7 is fixed on `adc_fixes_after_analysis` with complete handle validation, deterministic defaults, ExampleApp wiring and lifecycle/ISR guards. IO register pointers remain unchecked. CRITICAL applies only to a reachable invalid dereference, not as a blanket label. |
 | X-M2 | **PARTIAL; ADC FIXED ON ADC BRANCH** | Timer TIFR writes use W1C masks. The cited I2C API sites were changed, but raw TWCR read-modify-writes and inverted host `clear_twint` semantics remain. On the ADC branch, polling clears ADIF explicitly, the hardware ISR relies on vector-entry clearing, and init/reinit/stop/deinit clear pending ADIF. Real target W1C validation remains pending; no ADC interrupt storm was reproduced. |
-| X-M3 | **PARTIAL; ADC FIXED IN CODE ON ADC BRANCH** | ADC-M5/M6 are addressed on `adc_fixes_after_analysis`: the static pair is removed and SREG-saving atomic sections cover result, stack and ISR-shared configuration accesses. Single-threaded host tests do not prove race freedom. UART, Timebase and I2C-M7 remain open; `volatile` alone does not protect a 16-bit pointer or counter. |
+| X-M3 | **PARTIAL; ADC FIXED IN CODE ON ADC BRANCH** | ADC-M5/M6 are addressed on `adc_fixes_after_analysis`: the static pair is removed and narrow SREG-saving sections protect documented lifecycle/stack invariants, the interrupt-mode process transaction and the 16-bit result copy. Polling hot paths and the ISR wrapper have no atomic section; every retained block documents its race and invariant. Single-threaded host tests do not prove race freedom. UART, Timebase and I2C-M7 remain open; `volatile` alone does not protect a 16-bit pointer or counter. |
 | X-M4 | **FIXED IN CODE** | All three timer init functions now return `ALREADY_INITIALISED` before reconfigure on `main`. The original line references are historical. |
 | X-N1 | **PARTIAL; ADC CONTRACTS FIXED ON ADC BRANCH** | ADC-N1/N2 are fixed on `adc_fixes_after_analysis`: lifecycle/process return types, const-correctness and Doxygen contracts are aligned and call sites updated. ADC-N7 also documents the stop-before-active-unregister contract. LCD contract issues, the I2C minimum-length contradiction and the IO `IO_ERROR_CONFIG` documentation gap remain. |
 | X-N2 | **STILL VALID** | Flat stubs still cannot prove TEMP order, real W1C behavior, or async timing. ADC host tests now use the correct host integer ABI and model ADLAR/ADIF behavior explicitly, but this does not prove target hardware semantics. Timer_16_bit TCNT was fixed; UART UBRR read order and I2C TWINT semantics remain concrete examples. |
@@ -42,14 +42,18 @@ ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
 ```
 
 The ADC fix branch applies this pattern in `Drivers/Adc/src/adc.c` with a
-deliberate `UNIT_TESTING` no-op abstraction. Its host tests do not claim to prove
-ISR/main race freedom.
+deliberate `UNIT_TESTING` no-op abstraction. Only documented critical invariants
+retain a block: polling hot paths use their single-writer contract, and the ISR
+relies on vector-entry interrupt exclusion. Every retained block states the race
+and invariant in a comment. Host tests do not claim to prove ISR/main race
+freedom.
 
 `ATOMIC_RESTORESTATE` saves and restores SREG, so it does not unexpectedly
 enable interrupts when the caller had disabled them. Use `ATOMIC_FORCEON` only
-when deliberately re-enabling interrupts is part of the contract. Keep the
-block short: do not put bus transactions, callbacks, or complete `process()`
-state machines inside it.
+when deliberately re-enabling interrupts is part of the contract. Keep blocks
+short and tied to their documented invariant: do not include bus transactions,
+callbacks or unrelated work. A complete `process()` transaction is justified
+only when all its steps form one explicit ISR/main invariant.
 
 This provides atomicity with respect to interrupts on a single-core AVR; it
 does not automatically preserve a multi-field invariant. Snapshot related
