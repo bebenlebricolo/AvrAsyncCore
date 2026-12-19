@@ -116,6 +116,23 @@ helper routines; target flash/cycle budget and ISR/main behavior still require
 target evaluation. See `11-timebase.md` for commit-level evidence and residual
 stub, lifecycle and pre-existing limitations.
 
+## PWM fix-pass amendment — 2026-12-19
+
+Branch `pwm_driver_fixes_after_analysis` at `702afe7`, based on `main` at
+`22b910b` (PR #48 merged), fixes **PWM-M1**, **PWM-M3–M9** and **PWM-N1–N3**.
+PWM-M2 was already fixed by PR #47. New IDs **PWM-M6**, **PWM-M7**, **PWM-M8**,
+**PWM-M9** and **PWM-N3** were added during this pass and are excluded from the
+original severity counts below.
+
+Validation: **63 PWM tests within 277 host tests across 12 executables**, five
+final shuffled GoogleTest seeds (20 additional seeds during the pass), and the
+AVR `MinSizeRel` build pass. Independent safety and contract reviews, including
+follow-up rounds, report no remaining blocker or new regression. **No
+hardware-in-the-loop validation was run.** Final review also confirmed explicit
+32-bit OCR/ICR/TOP increments to prevent AVR denominator wrap and frequency
+reporting only after successful register writes. See `10-pwm.md` for
+commit-level evidence and residual hardware, stub and pre-existing limitations.
+
 ## Amendment — 2026-12-17 (second independent pass merged)
 
 This report was amended on 2026-12-17 after a second, fully independent static review
@@ -205,7 +222,7 @@ assigned under the 2026-12-17 legend and are retained only as historical counts.
 | Timer_16_bit | 1 | 5 | 1 | C/M code fixes present on `main`; handle count corrected to 13; N1 open. T16-C2 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`3bceb0b`). | [07-timer-16-bit.md](07-timer-16-bit.md) |
 | Timer_generic | 0 | 1 | 4 | M1/N4 fixed; N1–N3 open; no follow-up severity change. | [08-timer-generic.md](08-timer-generic.md) |
 | Uart | 1 | 4 | 5 | M1–M4 open; UART-C1 not confirmed as described; UART-N2 severity depends on the callback contract. | [09-uart.md](09-uart.md) |
-| Pwm | 1 | 4 | 2 | PWM-M2 (CRITICAL) FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`c0a4897`); all other findings open; PWM-M3/M5 overlap noted. | [10-pwm.md](10-pwm.md) |
+| Pwm | 1 | 4 | 2 | PWM-M2 fixed on `main` via PR #47. PWM-M1, PWM-M3–M9 and PWM-N1–N3 FIXED IN CODE on `pwm_driver_fixes_after_analysis` at `702afe7`; new IDs are excluded from the original counts. Target validation and residual stub/pre-existing limitations remain documented. | [10-pwm.md](10-pwm.md) |
 | Timebase | 1 | 7 | 2 | TB-C1/TB-M5 fixed on `main` via PR #47. TB-C2, TB-M1–M4, TB-M6–M8 and TB-N1–N4 FIXED IN CODE on `timebase_module_fixes_after_analysis` at `8aae367`; new IDs are excluded from the original counts. Target validation and residual stub/lifecycle limitations remain documented. | [11-timebase.md](11-timebase.md) |
 | Cross-cutting | — | — | — | Original systemic statements are historical; see the dated status table in the file. | [00-cross-cutting.md](00-cross-cutting.md) |
 

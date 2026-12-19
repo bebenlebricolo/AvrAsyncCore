@@ -4,14 +4,67 @@ Static review of `inc/pwm.h`, `src/pwm.c` (3252 lines: hard PWM on 8/16-bit time
 complementary outputs with dead time, software PWM) and `Tests/` (2409 lines).
 Findings sorted by severity.
 
-## Transverse fix pass status — 2026-12-19
+## PWM fix pass status — 2026-12-19
+
+Branch `pwm_driver_fixes_after_analysis` at `702afe7`, based on `main` at
+`22b910b` (PR #48 merged), is the current status authority for this component.
+It supersedes the earlier status sections below for the IDs listed here. The
+original findings, references and severity counts remain unchanged as a
+historical snapshot. **PWM-M6**, **PWM-M7**, **PWM-M8**, **PWM-M9** and
+**PWM-N3** were added during this pass and are excluded from the original counts.
+
+**Validation performed:** 63 PWM tests pass within 277 tests across 12 host
+executables; five final shuffled GoogleTest seeds pass (20 additional seeds
+also passed during the pass); the AVR `MinSizeRel` build passes. Independent
+safety and contract reviews, including follow-up rounds, report no remaining
+blocker or new regression. No hardware-in-the-loop test was run. **FIXED IN
+CODE** therefore does not prove target hardware behavior, real register timing
+or absence of undefined behavior on every AVR target.
+
+| Finding(s) | Status | Evidence and remaining limits |
+|---|---|---|
+| **PWM-M1** | **FIXED IN CODE** | `7b2bb88`: all ten single-PWM timer calls now use `timer_config->timer_index`. Timer stubs have two isolated instances with `get_config_for(id)`; cross-instance tests cover every affected path and prove the other instance is untouched. |
+| **PWM-M2** | **FIXED ON MAIN** | Previous PR #47 commits `c0a4897` and `e1f92e3` remain in the branch base. |
+| **PWM-M3** | **FIXED IN CODE** | `c602612`: zero clock/frequency and duty cycle above 100 are rejected, prescaler computation errors are propagated, and OCR/ICR quotients are checked before narrowing casts. Invalid-input, overflow and register-sentinel tests added. |
+| **PWM-M4** | **FIXED IN CODE** | `e92e5a1`: software start requires a non-zero period, and a zero period returned by the timebase is rejected instead of checking stale initialisation state. A `UNIT_TESTING`-only state reset makes the tests deterministic. |
+| **PWM-M5** | **FIXED IN CODE** | `c602612`: subtraction and toggle halving are ordered before range checks, preventing underflow and zero-TOP configurations from returning OK. Existing valid formulas and minimums are preserved. |
+| **PWM-M6** (new, MAJOR) | **FIXED IN CODE** | `86e769d`, tests strengthened in `75dd337`: all three probes reject a zero numeric prescaler before division. Tests use valid compare modes and genuinely unmapped `0xFF` prescalers, so they fail on the vulnerable code. |
+| **PWM-M7** (new, MAJOR) | **FIXED IN CODE** | `75dd337`: phase-correct 16-bit probes reject a zero ICR TOP before changing output properties or dividing. Fast ICR remains valid because its denominator is TOP+1. |
+| **PWM-M8** (new, MAJOR) | **FIXED IN CODE** | `4a217e7`: invalid PWM types return `PWM_ERROR_CONFIG` before dispatch or array access, including when software instances outnumber hardware instances. `index_valid` also rejects unknown types defensively. |
+| **PWM-M9** (new, MAJOR) | **FIXED IN CODE** | `3efc7ec`: a shared 16-bit helper checks minimums, orders subtraction and toggle halving, then escalates the prescaler while the value exceeds 65535. Achievable frequencies are accepted with exact register values instead of being truncated or rejected prematurely. |
+| **PWM-N1** | **FIXED IN CODE** | `6eb62c7`: bitwise-OR on error enums is removed. The first init error is captured while all instances are processed, and the existing `PWM_ERROR_CONFIG` mapping is preserved. |
+| **PWM-N2** | **FIXED IN CODE** | `05d1bc3`: `pwm_process` keeps the first error while processing every started instance. A two-instance error-then-success test proves both first-error reporting and continued processing. |
+| **PWM-N3** (new, MINOR) | **FIXED IN CODE** | `954c328`, followed by `702afe7`: reported frequency is recomputed from the final prescaler and ICR/OCRA after all related writes succeed. OCR/ICR/TOP increments are explicitly 32-bit, preventing AVR wrap to a zero denominator, including OCRA=65535. |
+
+### Residual limits and review notes
+
+- No target-hardware validation was performed. Flat host stubs cannot prove
+  register access order, real timer behavior or AVR integer-promotion edge
+  cases; the final 32-bit denominator casts were verified by source review and
+  AVR builds in addition to host tests.
+- Prescaler registers may remain modified when configuration fails during or
+  after escalation, matching the pre-existing 8-bit escalation pattern. A
+  failed `set_ocra` can also be followed by an attempted `set_ocrb` because of
+  the existing `timerr |=` accumulation.
+- Pre-existing non-blocking issues retained: FAST probe configurations with
+  TOP=0 can report a duty cycle above 100 before narrowing to `uint8_t`;
+  `timerr |=` remains in several 16-bit paths; and the toggle fast path has a
+  pre-existing round-trip approximation instability.
+- Remaining test gaps: timer `next_error` and timebase error injection,
+  two-distinct-error process scenarios, observable multi-hard-instance init
+  aggregation, and a shared timebase FIFO that does not model identical ticks
+  for multiple software instances on the same timebase.
+- The helper relies on public input validation for non-zero frequency; this is
+  defensive only because all current call sites already enforce it.
+
+## Transverse fix pass status — 2026-12-19 (historical)
 
 On branch `flat_oob_memory_sanity_fixes` (base main `2008257`), **PWM-M2** is
 **FIXED IN CODE**; every other PWM finding below remains **OPEN**. The original
 findings, references and severity counts (including PWM-M2's historical placement
 under the MAJOR heading and its later recalibration to CRITICAL) are retained
-unchanged as a historical snapshot; this section is the current status authority
-and supersedes the earlier 2026-12-19 follow-up note below only for PWM-M2.
+unchanged as a historical snapshot; this section was the status authority at
+the time and is superseded by the PWM fix pass section above for later IDs.
 
 **Validation performed:** 35 PWM tests pass, within the transverse branch total
 of 233 tests across 12 host executables plus a successful AVR `MinSizeRel`
