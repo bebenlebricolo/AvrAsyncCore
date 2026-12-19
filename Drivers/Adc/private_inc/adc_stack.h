@@ -69,6 +69,7 @@ typedef struct
  * @brief Packs all registered channels alongside their values in one place
  * This structure helps manipulate adc results and provide a standardised access
  * interface to iterate over registered channels
+ * ISR/main accesses are serialised by the ADC driver with atomic sections
 */
 typedef struct
 {

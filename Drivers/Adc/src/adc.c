@@ -57,6 +57,7 @@ static struct
 } internal_configuration = {.base_config = {0},
                             .is_initialised = false};
 
+/* All ISR/main accesses to this stack are serialised with ADC_ATOMIC_BLOCK. */
 static volatile adc_stack_t registered_channels;
 
 static inline bool is_handle_initialised(const adc_handle_t * const handle)
@@ -308,10 +309,13 @@ adc_state_t adc_stop(void)
 adc_error_t adc_register_channel(const adc_mux_t channel)
 {
     adc_error_t ret = ADC_ERROR_OK;
-    adc_stack_error_t err = adc_stack_register_channel(&registered_channels, channel);
-    if (ADC_STACK_ERROR_OK != err)
+    ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
     {
-        ret = ADC_ERROR_CONFIG;
+        adc_stack_error_t err = adc_stack_register_channel(&registered_channels, channel);
+        if (ADC_STACK_ERROR_OK != err)
+        {
+            ret = ADC_ERROR_CONFIG;
+        }
     }
     return ret;
 }
@@ -319,10 +323,13 @@ adc_error_t adc_register_channel(const adc_mux_t channel)
 adc_error_t adc_unregister_channel(const adc_mux_t channel)
 {
     adc_error_t ret = ADC_ERROR_OK;
-    adc_stack_error_t err = adc_stack_unregister_channel(&registered_channels, channel);
-    if (ADC_STACK_ERROR_OK != err)
+    ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
     {
-        ret = ADC_ERROR_CONFIG;
+        adc_stack_error_t err = adc_stack_unregister_channel(&registered_channels, channel);
+        if (ADC_STACK_ERROR_OK != err)
+        {
+            ret = ADC_ERROR_CONFIG;
+        }
     }
     return ret;
 }
