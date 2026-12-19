@@ -257,6 +257,18 @@ TEST_F(AdcTestFixture, adc_base_init_selects_datasheet_voltage_reference)
     }
 }
 
+TEST_F(AdcTestFixture, adc_start_rejects_empty_stack)
+{
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+
+    EXPECT_EQ(ADC_ERROR_CONFIG, adc_start());
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & (ADEN_MSK | ADSC_MSK));
+
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+    EXPECT_EQ(ADC_ERROR_OK, adc_start());
+    EXPECT_NE(0, adc_register_stub.adcsra_reg & (ADEN_MSK | ADSC_MSK));
+}
+
 TEST_F(AdcTestFixture, adc_start_selects_channel_before_conversion)
 {
     ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
@@ -342,7 +354,11 @@ TEST_F(AdcTestFixture, adc_base_init_check_2)
     const auto& init_result = adc_base_init(&config);
     ASSERT_EQ(init_result, ADC_ERROR_OK);
 
-    // Shall be ok now
+    const auto& empty_result = adc_process();
+    ASSERT_EQ(empty_result, ADC_ERROR_CONFIG);
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & ADSC_MSK);
+
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
     const auto& process_result = adc_process();
     ASSERT_EQ(process_result, ADC_ERROR_OK);
 }
@@ -491,6 +507,18 @@ TEST_F(AdcTestFixture, adc_process_waits_for_conversion_complete_flag)
     ASSERT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC0, &result));
     EXPECT_EQ(0U, result);
     EXPECT_NE(0, adc_register_stub.adcsra_reg & ADSC_MSK);
+}
+
+TEST_F(AdcTestFixture, adc_isr_ignores_empty_stack)
+{
+    config.using_interrupt = true;
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    adc_register_stub.adcsra_reg |= ADIF_MSK;
+
+    adc_isr_handler();
+
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & ADIF_MSK);
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & ADSC_MSK);
 }
 
 TEST_F(AdcTestFixture, adc_isr_harvests_free_running_result)

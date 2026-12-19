@@ -313,6 +313,10 @@ adc_error_t adc_start(void)
                 /* Select the channel before enabling and starting the ADC. */
                 *reg |= (1 << ADEN) | (1 << ADSC);
             }
+            else
+            {
+                ret = ADC_ERROR_CONFIG;
+            }
         }
     }
 
@@ -448,15 +452,22 @@ adc_error_t adc_process(void)
     {
         ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
         {
-            bool extracted = process_helper_extract_data_from_adc_regs();
-            volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
-            if (!extracted && (0 == (*reg & ADSC_MSK)))
+            if (0U == registered_channels.count)
             {
-                /* An idle conversion needs its channel selected before ADSC. */
-                (void)select_current_channel();
+                ret = ADC_ERROR_CONFIG;
             }
-            /* Start next conversion */
-            *reg |= 1U << ADSC ;
+            else
+            {
+                bool extracted = process_helper_extract_data_from_adc_regs();
+                volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
+                if (!extracted && (0 == (*reg & ADSC_MSK)))
+                {
+                    /* An idle conversion needs its channel selected before ADSC. */
+                    (void)select_current_channel();
+                }
+                /* Start next conversion */
+                *reg |= 1U << ADSC ;
+            }
         }
     }
     return ret;
@@ -510,10 +521,13 @@ void adc_isr_handler(void)
         {
             /* Simulate the automatic ADIF clear on ADC vector entry. */
             clear_conversion_interrupt_flag();
-            (void)extract_data_from_adc_regs();
+            if (0U < registered_channels.count)
+            {
+                (void)extract_data_from_adc_regs();
 
-            /* Start next conversion */
-            (*internal_configuration.base_config.handle.adcsra_reg) |= 1U << ADSC ;
+                /* Start next conversion */
+                (*internal_configuration.base_config.handle.adcsra_reg) |= 1U << ADSC ;
+            }
         }
     }
 }
@@ -528,9 +542,12 @@ void adc_isr_handler(void)
             && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK)))
         {
             /* ADC vector entry cleared ADIF and proves that a conversion completed. */
-            (void)extract_data_from_adc_regs();
-            /* Start next conversion */
-            *(internal_configuration.base_config.handle.adcsra_reg) |= (1 << ADSC) ;
+            if (0U < registered_channels.count)
+            {
+                (void)extract_data_from_adc_regs();
+                /* Start next conversion */
+                *(internal_configuration.base_config.handle.adcsra_reg) |= (1 << ADSC) ;
+            }
         }
     }
 }

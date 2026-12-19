@@ -205,6 +205,7 @@ adc_error_t adc_base_deinit(void);
  *    - adc_stop()      // stops the adc
  * @return
  *      ADC_ERROR_OK           : operation succeeded
+ *      ADC_ERROR_CONFIG       : no channel is registered
  *      ADC_ERROR_NOT_INITIALISED : driver is not initialised
  *      ADC_ERROR_NULL_HANDLE  : one or more register pointers are NULL
 */
@@ -223,6 +224,7 @@ adc_error_t adc_stop(void);
  * @brief starts conversions and retrieves results (using asynchronous, non interrupting mode)
  * @return
  *      ADC_ERROR_OK           : operation succeeded
+ *      ADC_ERROR_CONFIG       : no channel is registered
  *      ADC_ERROR_NOT_INITIALISED : driver is not initialised
  *      ADC_ERROR_NULL_HANDLE  : one or more register pointers are NULL
 */
