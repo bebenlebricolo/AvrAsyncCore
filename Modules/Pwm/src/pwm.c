@@ -1390,6 +1390,14 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                 {
                     return PWM_ERROR_TIMER_ISSUE;
                 }
+                if (TIMER16BIT_WG_PWM_FAST_ICR_MAX == waveform)
+                {
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) icr_value + 1U));
+                }
+                else
+                {
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * icr_value);
+                }
                 if( PWM_HARD_TIMER_UNIT_A == timer_config->unit)
                 {
                     timerr |= timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocr_value);
@@ -1469,6 +1477,17 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                 }
                 ocr_value = (uint16_t) computed_ocra;
                 timerr = timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocr_value);
+                if (TIMER_ERROR_OK == timerr)
+                {
+                    if (true == phase_mode)
+                    {
+                        properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * ocr_value);
+                    }
+                    else
+                    {
+                        properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U));
+                    }
+                }
 
                 ocr_value = ((uint32_t) properties->duty_cycle * ocr_value) / 100U;
                 timerr |= timer_16_bit_set_ocrb_register_value(timer_config->timer_index, &ocr_value);

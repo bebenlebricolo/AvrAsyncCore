@@ -173,6 +173,10 @@ TEST_F(PwmModuleTestSuite, config_single_null_pointers_rejected)
     // Index validation takes precedence over NULL pointer rejection
     EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_config_single(PWM_MAX_HARD_INSTANCES, PWM_TYPE_HARDWARE, nullptr, nullptr));
     EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_config_single(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE, nullptr, nullptr));
+
+    // NULL pointers take precedence over invalid configuration values
+    const uint32_t null_clock = 0U;
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_config_single(0U, PWM_TYPE_HARDWARE, nullptr, &null_clock));
 }
 
 TEST_F(PwmModuleTestSuite, probe_config_null_pointers_rejected)
@@ -200,6 +204,10 @@ TEST_F(PwmModuleTestSuite, probe_config_null_pointers_rejected)
     // Index validation takes precedence over NULL pointer rejection
     EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_probe_config(PWM_MAX_HARD_INSTANCES, PWM_TYPE_HARDWARE, nullptr, nullptr));
     EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_probe_config(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE, nullptr, nullptr));
+
+    // NULL pointers take precedence over invalid configuration values
+    const uint32_t null_clock = 0U;
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_probe_config(0U, PWM_TYPE_HARDWARE, nullptr, &null_clock));
 }
 
 TEST_F(PwmModuleTestSuite, single_8_bit_pwm_hard_configuration_waveforms)
@@ -2504,6 +2512,96 @@ TEST_F(PwmModule16BitTimerTestSuite, test_complementary_icr_frequency_scales_pre
     EXPECT_EQ(target->icr, 10000U);
     EXPECT_EQ(target->ocra, 4000U);
     EXPECT_EQ(target->ocrb, 5000U);
+}
+
+TEST_F(PwmModule16BitTimerTestSuite, test_icr_frequency_reports_actual_value)
+{
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_config.hard[0].arch = TIMER_ARCH_16_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    {
+        timer_16_bit_stub_reset();
+        timer_16_bit_stub_set_initialised(true);
+        (void) timer_16_bit_set_waveform_generation(0U, TIMER16BIT_WG_PWM_FAST_ICR_MAX);
+        pwm_props_t properties = { .frequency = 4063U, .duty_cycle = 50U, .pol = PWM_POLARITY_NORMAL };
+        ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+        auto * target = timer_16_bit_stub_get_config();
+        EXPECT_EQ(target->prescaler, TIMER16BIT_CLK_PRESCALER_1);
+        EXPECT_EQ(target->icr, 3936U);
+        EXPECT_EQ(properties.frequency, 4064U);
+
+        pwm_props_t probed = { .frequency = 0U, .duty_cycle = 0U, .pol = PWM_POLARITY_NORMAL };
+        ASSERT_EQ(PWM_ERROR_OK, pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq));
+        EXPECT_EQ(probed.frequency, 4064U);
+        EXPECT_EQ(probed.duty_cycle, 50U);
+    }
+
+    {
+        timer_16_bit_stub_reset();
+        timer_16_bit_stub_set_initialised(true);
+        (void) timer_16_bit_set_waveform_generation(0U, TIMER16BIT_WG_PWM_PHASE_CORRECT_ICR_MAX);
+        pwm_props_t properties = { .frequency = 2848U, .duty_cycle = 50U, .pol = PWM_POLARITY_NORMAL };
+        ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+        auto * target = timer_16_bit_stub_get_config();
+        EXPECT_EQ(target->prescaler, TIMER16BIT_CLK_PRESCALER_1);
+        EXPECT_EQ(target->icr, 2808U);
+        EXPECT_EQ(properties.frequency, 2849U);
+
+        pwm_props_t probed = { .frequency = 0U, .duty_cycle = 0U, .pol = PWM_POLARITY_NORMAL };
+        ASSERT_EQ(PWM_ERROR_OK, pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq));
+        EXPECT_EQ(probed.frequency, 2849U);
+        EXPECT_EQ(probed.duty_cycle, 50U);
+    }
+}
+
+TEST_F(PwmModule16BitTimerTestSuite, test_unit_b_frequency_reports_actual_value)
+{
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_config.hard[0].arch = TIMER_ARCH_16_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_B;
+
+    {
+        timer_16_bit_stub_reset();
+        timer_16_bit_stub_set_initialised(true);
+        (void) timer_16_bit_set_waveform_generation(0U, TIMER16BIT_WG_PWM_FAST_OCRA_MAX);
+        pwm_props_t properties = { .frequency = 4063U, .duty_cycle = 25U, .pol = PWM_POLARITY_NORMAL };
+        ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+        auto * target = timer_16_bit_stub_get_config();
+        EXPECT_EQ(target->prescaler, TIMER16BIT_CLK_PRESCALER_1);
+        EXPECT_EQ(target->ocra, 3936U);
+        EXPECT_EQ(target->ocrb, 984U);
+        EXPECT_EQ(properties.frequency, 4064U);
+
+        pwm_props_t probed = { .frequency = 0U, .duty_cycle = 0U, .pol = PWM_POLARITY_NORMAL };
+        ASSERT_EQ(PWM_ERROR_OK, pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq));
+        EXPECT_EQ(probed.frequency, 4064U);
+        EXPECT_EQ(probed.duty_cycle, 25U);
+    }
+
+    {
+        timer_16_bit_stub_reset();
+        timer_16_bit_stub_set_initialised(true);
+        (void) timer_16_bit_set_waveform_generation(0U, TIMER16BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX);
+        pwm_props_t properties = { .frequency = 2848U, .duty_cycle = 25U, .pol = PWM_POLARITY_NORMAL };
+        ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+        auto * target = timer_16_bit_stub_get_config();
+        EXPECT_EQ(target->prescaler, TIMER16BIT_CLK_PRESCALER_1);
+        EXPECT_EQ(target->ocra, 2808U);
+        EXPECT_EQ(target->ocrb, 702U);
+        EXPECT_EQ(properties.frequency, 2849U);
+
+        pwm_props_t probed = { .frequency = 0U, .duty_cycle = 0U, .pol = PWM_POLARITY_NORMAL };
+        ASSERT_EQ(PWM_ERROR_OK, pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq));
+        EXPECT_EQ(probed.frequency, 2849U);
+        EXPECT_EQ(probed.duty_cycle, 25U);
+    }
 }
 
 TEST_F(PwmModuleTestSuite, test_config_single_rejects_invalid_properties)
