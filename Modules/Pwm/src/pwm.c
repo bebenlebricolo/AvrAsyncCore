@@ -2415,6 +2415,10 @@ static pwm_error_t probe_timer_16_bit_single(const uint8_t index, pwm_props_t * 
             {
                 return PWM_ERROR_TIMER_ISSUE;
             }
+            if ((TIMER16BIT_WG_PWM_FAST_ICR_MAX != waveform) && (0U == top_value))
+            {
+                return PWM_ERROR_CONFIG;
+            }
 
             // Probe the compare output mode and the OCR value of the targeted hardware unit
             if (PWM_HARD_TIMER_UNIT_A == timer_config->unit)

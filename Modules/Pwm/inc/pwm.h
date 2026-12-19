@@ -316,6 +316,7 @@ pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_pr
  * or the state driven by the compare output mode for hardware based ones).
  * Those probed properties can then be fed back to @see pwm_config_single to reproduce the very same configuration.
  * @note The underlying timer prescaler shall map to a non-zero value.
+ * @note Phase-correct probes also require a non-zero TOP value.
  *
  * @param[in]  index        : index of the targeted PWM instance within the configuration structure @see pwm_config
  * @param[in]  type         : kind of PWM driver used (either software based or hardware based)
