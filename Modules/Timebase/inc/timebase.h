@@ -172,7 +172,8 @@ timebase_error_t timebase_deinit(const uint8_t id);
 timebase_error_t timebase_get_tick(const uint8_t id, uint16_t * const tick);
 
 /**
- * @brief Computes a duration using two reference ticks
+ * @brief Computes a duration using two reference ticks, assuming the interval is shorter than 65536 ticks.
+ * Note: two 16-bit snapshots cannot distinguish multiple wraps; longer intervals produce an ambiguous duration.
  * @param[in]  reference : input reference tick (used as a 'start' time)
  * @param[in]  new_tick  : tick to be compared against the reference
  * @param[out] duration  : calculated duration
@@ -183,7 +184,8 @@ timebase_error_t timebase_get_tick(const uint8_t id, uint16_t * const tick);
 timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_t const * const new_tick, uint16_t * const duration);
 
 /**
- * @brief Computes the duration between a reference tick and now (fetched when this function is called)
+ * @brief Computes the duration between a reference tick and now, assuming the interval is shorter than 65536 ticks.
+ * Note: two 16-bit snapshots cannot distinguish multiple wraps; longer intervals produce an ambiguous duration.
  * @param[in]  id          : index of targeted timebase module
  * @param[in]  reference   : input reference tick (used as a 'start' time)
  * @param[out] duration    : calculated duration

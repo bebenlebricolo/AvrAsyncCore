@@ -681,9 +681,8 @@ timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_
         return TIMEBASE_ERROR_NULL_POINTER;
     }
 
-    // Tick counter has overflowed ! As there is no particular event triggered by the overflowing of
-    // any tick variable, we can assume that overflowing happened only once and compute the absolute distance
-    // between the two variables
+    // Two 16-bit snapshots can only resolve intervals shorter than 65536 ticks.
+    // If the counter wrapped, compute the distance across the single possible wrap.
     if (*reference > *new_tick)
     {
         uint32_t offset_tick = (uint32_t) *new_tick + (USHRT_MAX + 1UL);
