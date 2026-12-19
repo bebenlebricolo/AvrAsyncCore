@@ -157,6 +157,18 @@ TEST(adc_stack_tests, remove_last_channel_resets_scan_index)
     EXPECT_EQ(ADC_MUX_ADC1, pair->channel);
 }
 
+TEST(adc_stack_tests, empty_stack_lookups)
+{
+    volatile adc_stack_t registered_channels;
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_reset(&registered_channels));
+    volatile adc_channel_pair_t * pair = NULL;
+
+    EXPECT_EQ(ADC_STACK_ERROR_EMPTY, adc_stack_find_channel(&registered_channels, ADC_MUX_ADC0, &pair));
+    EXPECT_EQ(NULL, pair);
+    EXPECT_EQ(ADC_STACK_ERROR_EMPTY, adc_stack_get_current(&registered_channels, &pair));
+    EXPECT_EQ(NULL, pair);
+}
+
 TEST(adc_stack_tests, adc_stack_guard_null)
 {
     volatile adc_stack_t * registered_channels = NULL;
@@ -179,7 +191,12 @@ TEST(adc_stack_tests, adc_stack_guard_null)
     }
     {
         volatile adc_channel_pair_t * pair = NULL;
-        const auto result = adc_stack_get_next(registered_channels , &pair);
+        const auto result = adc_stack_get_current(registered_channels, &pair);
+        ASSERT_EQ(result, ADC_STACK_ERROR_NULL_POINTER);
+    }
+    {
+        volatile adc_channel_pair_t * pair = NULL;
+        const auto result = adc_stack_find_channel(registered_channels, ADC_MUX_ADC0, &pair);
         ASSERT_EQ(result, ADC_STACK_ERROR_NULL_POINTER);
     }
 }
