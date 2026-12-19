@@ -312,6 +312,27 @@ TEST(timebase_module_tests, test_uninitialised_timer_error)
     ASSERT_EQ(TIMEBASE_ERROR_TIMER_UNINITIALISED, err);
 }
 
+TEST_F(TimebaseModuleBasicConfig, test_init_failure_leaves_timebase_uninitialised)
+{
+    const timer_arch_t timer_types[] =
+    {
+        TIMER_ARCH_8_BIT,
+        TIMER_ARCH_8_BIT_ASYNC,
+        TIMER_ARCH_16_BIT,
+    };
+    timebase_static_config[0].timer.index = 1U;
+
+    for (const auto timer_type : timer_types)
+    {
+        timebase_static_config[0].timer.type = timer_type;
+        ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_init(0U));
+
+        bool initialised = true;
+        ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_is_initialised(0U, &initialised));
+        ASSERT_FALSE(initialised);
+    }
+}
+
 TEST_F(TimebaseModuleBasicConfig, test_timer_initialisation)
 {
     timer_8_bit_stub_set_initialised(true);

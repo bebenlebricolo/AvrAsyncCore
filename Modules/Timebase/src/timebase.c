@@ -311,6 +311,7 @@ timebase_error_t timebase_init(const uint8_t id)
         return TIMEBASE_ERROR_INVALID_INDEX;
     }
 
+    timebase_internal_config[id].initialised = false;
     timebase_internal_config[id].timer_id = timebase_static_config[id].timer.index;
     timebase_internal_config[id].arch = timebase_static_config[id].timer.type;
     uint32_t target_freq = 0;
@@ -340,7 +341,10 @@ timebase_error_t timebase_init(const uint8_t id)
             return TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE;
     }
 
-    timebase_internal_config[id].initialised = true;
+    if (TIMEBASE_ERROR_OK == ret)
+    {
+        timebase_internal_config[id].initialised = true;
+    }
     return ret;
 }
 
