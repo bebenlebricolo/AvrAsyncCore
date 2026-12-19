@@ -22,7 +22,8 @@ typedef enum
     IO_ERROR_ALREADY_INITIALISED, /**< Io driver was already initialised                            */
     IO_ERROR_NOT_INITIALISED,     /**< Used to reject actions on pins if driver is not initialised  */
     IO_ERROR_INDEX_OUT_OF_RANGE,  /**< User tried to use an IO index greater than registered        */
-    IO_ERROR_NULL_POINTER         /**< A NULL pointer was provided where a valid pointer is required */
+    IO_ERROR_NULL_POINTER,        /**< A NULL pointer was provided where a valid pointer is required */
+    IO_ERROR_NULL_HANDLE          /**< One or more io_reg_config register pointers are NULL         */
 } io_error_t;
 
 /**
@@ -129,6 +130,8 @@ extern io_reg_config_t io_reg_config;
  *      IO_ERROR_NULL_POINTER       : state is NULL
  *      IO_ERROR_INDEX_OUT_OF_RANGE : given index is greater than registered IO_MAX_PINS macro
  *      IO_ERROR_NOT_INITIALISED    : io driver was not initialised
+ *      IO_ERROR_CONFIG             : the LUT entry has an invalid port/pin
+ *      IO_ERROR_NULL_HANDLE        : selected port register pin_reg is NULL in io_reg_config
 */
 io_error_t io_read(const uint8_t index, io_state_t * const state);
 
@@ -142,6 +145,8 @@ io_error_t io_read(const uint8_t index, io_state_t * const state);
  *      IO_ERROR_OK                 : operation succeeded
  *      IO_ERROR_CONFIG             : input state is still set to undefined, or the LUT entry has an invalid port/pin
  *      IO_ERROR_INDEX_OUT_OF_RANGE : given index is greater than registered IO_MAX_PINS macro
+ *      IO_ERROR_NOT_INITIALISED    : io driver was not initialised
+ *      IO_ERROR_NULL_HANDLE        : selected port register port_reg is NULL in io_reg_config
 */
 io_error_t io_write(const uint8_t index, const io_state_t state);
 
@@ -151,6 +156,7 @@ io_error_t io_write(const uint8_t index, const io_state_t state);
  *      IO_ERROR_OK                  : operation succeeded
  *      IO_ERROR_ALREADY_INITIALISED : io driver was already initialised
  *      IO_ERROR_CONFIG              : an application-provided LUT entry has an invalid port or pin
+ *      IO_ERROR_NULL_HANDLE         : one or more io_reg_config register pointers are NULL
 */
 io_error_t io_init(void);
 
@@ -159,6 +165,7 @@ io_error_t io_init(void);
  * @return
  *      IO_ERROR_OK                : operation succeeded
  *      IO_ERROR_NOT_INITIALISED   : io driver was not initialised
+ *      IO_ERROR_NULL_HANDLE       : one or more io_reg_config register pointers are NULL
  */
 io_error_t io_deinit(void);
 

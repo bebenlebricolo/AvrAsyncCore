@@ -28,6 +28,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 #include <gtest/gtest.h>
+#include <string.h>
 #include "io.h"
 #include "config.h"
 
@@ -279,6 +280,110 @@ TEST_F(IoDriverTests, test_init_output_undefined_state_leaves_level_untouched)
 
     // Restore the original configuration for the other tests
     io_pins_lut[PIN_MOSFET_HIGH_SIDE] = saved;
+}
+
+TEST_F(IoDriverTests, test_init_rejects_null_register_pointers)
+{
+    // Every one of the 13 register pointers of io_reg_config must be validated at init
+    volatile uint8_t * * fields[13] =
+    {
+        &io_reg_config.mcucr_reg,
+        &io_reg_config.porta_cfg.port_reg, &io_reg_config.porta_cfg.pin_reg, &io_reg_config.porta_cfg.ddr_reg,
+        &io_reg_config.portb_cfg.port_reg, &io_reg_config.portb_cfg.pin_reg, &io_reg_config.portb_cfg.ddr_reg,
+        &io_reg_config.portc_cfg.port_reg, &io_reg_config.portc_cfg.pin_reg, &io_reg_config.portc_cfg.ddr_reg,
+        &io_reg_config.portd_cfg.port_reg, &io_reg_config.portd_cfg.pin_reg, &io_reg_config.portd_cfg.ddr_reg
+    };
+
+    auto stubs = get_stubbed_registers();
+    stubbed_registers_t expected;
+    memset(&expected, 0xFF, sizeof(stubbed_registers_t));
+
+    for (uint8_t i = 0U ; i < 13U ; i++)
+    {
+        volatile uint8_t * saved = *fields[i];
+        *fields[i] = nullptr;
+
+        // Preset all registers to detect any write performed before the rejection
+        memset(stubs, 0xFF, sizeof(stubbed_registers_t));
+
+        io_error_t err = io_init();
+        bool init_state = io_is_initialised();
+
+        // Restore the pointer before asserting so a failure cannot corrupt the other tests
+        *fields[i] = saved;
+
+        ASSERT_EQ(IO_ERROR_NULL_HANDLE, err) << "register pointer index " << (int) i;
+        ASSERT_FALSE(init_state) << "register pointer index " << (int) i;
+        // No register write may happen before the rejection
+        ASSERT_EQ(0, memcmp(stubs, &expected, sizeof(stubbed_registers_t))) << "register pointer index " << (int) i;
+
+        memset(stubs, 0, sizeof(stubbed_registers_t));
+    }
+}
+
+TEST_F(IoDriverTests, test_deinit_rejects_null_handle_and_preserves_state)
+{
+    ASSERT_EQ(IO_ERROR_OK, io_init());
+    ASSERT_TRUE(io_is_initialised());
+
+    // Corrupt the handle after init: deinit must refuse before any register access
+    volatile uint8_t * saved_mcucr = io_reg_config.mcucr_reg;
+    io_reg_config.mcucr_reg = nullptr;
+
+    auto stubs = get_stubbed_registers();
+    stubbed_registers_t before;
+    memcpy(&before, stubs, sizeof(stubbed_registers_t));
+
+    io_error_t err = io_deinit();
+    bool init_state = io_is_initialised();
+
+    io_reg_config.mcucr_reg = saved_mcucr;
+
+    ASSERT_EQ(IO_ERROR_NULL_HANDLE, err);
+    // A failed deinit leaves the driver initialised so the app can fix the wiring and retry
+    ASSERT_TRUE(init_state);
+    // No register may have been written by the rejected deinit
+    ASSERT_EQ(0, memcmp(stubs, &before, sizeof(stubbed_registers_t)));
+
+    // Once the wiring is restored, deinit succeeds
+    ASSERT_EQ(IO_ERROR_OK, io_deinit());
+    ASSERT_FALSE(io_is_initialised());
+}
+
+TEST_F(IoDriverTests, test_read_rejects_null_selected_pin_reg)
+{
+    ASSERT_EQ(IO_ERROR_OK, io_init());
+
+    // PIN_POWER_SWITCH is wired on port C: corrupt only that port's pin_reg
+    volatile uint8_t * saved = io_reg_config.portc_cfg.pin_reg;
+    io_reg_config.portc_cfg.pin_reg = nullptr;
+
+    io_state_t state = IO_STATE_UNDEFINED;
+    io_error_t err = io_read(PIN_POWER_SWITCH, &state);
+
+    io_reg_config.portc_cfg.pin_reg = saved;
+
+    ASSERT_EQ(IO_ERROR_NULL_HANDLE, err);
+    // The output must not have been written on the rejected path
+    ASSERT_EQ(IO_STATE_UNDEFINED, state);
+}
+
+TEST_F(IoDriverTests, test_write_rejects_null_selected_port_reg)
+{
+    ASSERT_EQ(IO_ERROR_OK, io_init());
+    auto stubs = get_stubbed_registers();
+
+    // PIN_FAN_RIGHT is wired on port B: corrupt only that port's port_reg
+    volatile uint8_t * saved = io_reg_config.portb_cfg.port_reg;
+    io_reg_config.portb_cfg.port_reg = nullptr;
+
+    io_error_t err = io_write(PIN_FAN_RIGHT, IO_STATE_HIGH);
+
+    io_reg_config.portb_cfg.port_reg = saved;
+
+    ASSERT_EQ(IO_ERROR_NULL_HANDLE, err);
+    // The register must not have been written on the rejected path (init left it at 0x02)
+    ASSERT_EQ(0x02, stubs->st_portb.st_port_reg);
 }
 
 int main(int argc, char **argv)
