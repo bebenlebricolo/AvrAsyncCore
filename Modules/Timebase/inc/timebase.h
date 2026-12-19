@@ -150,6 +150,7 @@ timebase_error_t timebase_is_initialised(const uint8_t id, bool * const initiali
 
 /**
  * @brief Deinitialises the targeted timebase, disables its compare A interrupt and stops the underlying timer without deinitialising it.
+ * Note: if stopping fails after the interrupt was disabled, the module remains initialised so deinit can be retried.
  * @param[in] id    :   targeted timebase module index
  * @return
  *          TIMEBASE_ERROR_OK                   :   operation succeeded
@@ -213,6 +214,7 @@ void timebase_interrupt_callback(const uint8_t id);
  * @param[in] frequency  : input absolute frequency to be converted into an amount of ticks from that timebase
  * @param[in] funit      : unit of the input frequency (either Hz or milli-Hz, to support sub-Hz frequencies)
  * @param[out] period    : output period calculated in ticks of this specific timebase instance
+ * Note: error precedence is invalid index, NULL pointers, unsupported timescale, then frequency range checks.
  * @return
  *          TIMEBASE_ERROR_OK               :   operation succeeded
  *          TIMEBASE_ERROR_INVALID_INDEX    :   given module id is out of bounds
@@ -231,6 +233,7 @@ timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32
  * @param[in] period     : input period, expressed in ticks of the targeted timebase instance
  * @param[in] funit      : unit of the output frequency (either Hz or milli-Hz, to support sub-Hz frequencies)
  * @param[out] frequency : output frequency which best matches the input period, given the timebase timescale
+ * Note: error precedence is invalid index, NULL pointers, zero period, unsupported timescale, then output range checks.
  * @return
  *          TIMEBASE_ERROR_OK                :   operation succeeded
  *          TIMEBASE_ERROR_INVALID_INDEX     :   given module id is out of bounds

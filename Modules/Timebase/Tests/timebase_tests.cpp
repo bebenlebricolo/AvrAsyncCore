@@ -85,7 +85,7 @@ public:
     }
 };
 
-TEST(timebase_module_tests, test_compute_timer_parameters)
+TEST_F(TimebaseModuleBasicConfig, test_compute_timer_parameters)
 {
     timebase_static_config[0].clock_freq = 16'000'000;
     timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_MILLISECONDS;
@@ -123,7 +123,7 @@ TEST(timebase_module_tests, test_compute_timer_parameters)
     ASSERT_EQ(ocr_value, 127U);
 }
 
-TEST(timebase_module_tests, test_compute_timer_parameters_rejects_invalid_id_and_null_pointers)
+TEST_F(TimebaseModuleBasicConfig, test_compute_timer_parameters_rejects_invalid_id_and_null_pointers)
 {
     uint16_t prescaler = 0U;
     uint16_t ocr_value = 0U;
@@ -147,7 +147,7 @@ TEST(timebase_module_tests, test_compute_timer_parameters_rejects_invalid_id_and
     ASSERT_EQ(TIMEBASE_ERROR_NULL_POINTER, ret);
 }
 
-TEST(timebase_module_test, test_guard_wrong_parameters)
+TEST_F(TimebaseModuleBasicConfig, test_guard_wrong_parameters)
 {
     {
         memset(&timebase_static_config[0], 0, sizeof(timebase_config_t));
@@ -227,7 +227,7 @@ TEST(timebase_module_test, test_guard_wrong_parameters)
     }
 }
 
-TEST(timebase_module_tests, test_compute_period_from_frequency_rejects_invalid_id_and_null_pointers)
+TEST_F(TimebaseModuleBasicConfig, test_compute_period_from_frequency_rejects_invalid_id_and_null_pointers)
 {
     uint32_t frequency = 1000U;
     uint16_t period = 0U;
@@ -248,7 +248,7 @@ TEST(timebase_module_tests, test_compute_period_from_frequency_rejects_invalid_i
     ASSERT_EQ(TIMEBASE_ERROR_NULL_POINTER, ret);
 }
 
-TEST(timebase_module_tests, test_compute_frequency_from_period_rejects_invalid_id_and_null_pointers)
+TEST_F(TimebaseModuleBasicConfig, test_compute_frequency_from_period_rejects_invalid_id_and_null_pointers)
 {
     uint16_t period = 1000U;
     uint32_t frequency = 0U;
@@ -269,7 +269,7 @@ TEST(timebase_module_tests, test_compute_frequency_from_period_rejects_invalid_i
     ASSERT_EQ(TIMEBASE_ERROR_NULL_POINTER, ret);
 }
 
-TEST(timebase_module_tests, test_wrong_index_error_forwarding)
+TEST_F(TimebaseModuleBasicConfig, test_wrong_index_error_forwarding)
 {
     timebase_static_config[0].clock_freq = 16'000'000;
     timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_MILLISECONDS;
@@ -295,7 +295,7 @@ TEST(timebase_module_tests, test_wrong_index_error_forwarding)
     ASSERT_EQ(TIMEBASE_ERROR_INVALID_INDEX, err);
 }
 
-TEST(timebase_module_tests, test_uninitialised_timer_error)
+TEST_F(TimebaseModuleBasicConfig, test_uninitialised_timer_error)
 {
     timebase_static_config[0].clock_freq = 16'000'000;
     timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_MILLISECONDS;
@@ -492,6 +492,7 @@ TEST_F(TimebaseModuleBasicConfig, test_deinit_errors_preserve_initialised_state)
         timebase_internal_config[0].arch = TIMER_ARCH_8_BIT;
         timebase_internal_config[0].timer_id = 0U;
         timebase_internal_config[0].tick = 7U;
+        timer_8_bit_stub_set_initialised(true);
         timer_8_bit_stub_set_stop_error(TIMER_ERROR_CONFIG);
 
         ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_deinit(0U));
@@ -505,6 +506,7 @@ TEST_F(TimebaseModuleBasicConfig, test_deinit_errors_preserve_initialised_state)
         timebase_internal_config[0].arch = TIMER_ARCH_8_BIT_ASYNC;
         timebase_internal_config[0].timer_id = 0U;
         timebase_internal_config[0].tick = 7U;
+        timer_8_bit_async_stub_set_initialised(true);
         timer_8_bit_async_stub_set_stop_error(TIMER_ERROR_CONFIG);
 
         ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_deinit(0U));
@@ -518,6 +520,7 @@ TEST_F(TimebaseModuleBasicConfig, test_deinit_errors_preserve_initialised_state)
         timebase_internal_config[0].arch = TIMER_ARCH_16_BIT;
         timebase_internal_config[0].timer_id = 0U;
         timebase_internal_config[0].tick = 7U;
+        timer_16_bit_stub_set_initialised(true);
         timer_16_bit_stub_set_stop_error(TIMER_ERROR_CONFIG);
 
         ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_deinit(0U));
@@ -568,6 +571,19 @@ TEST_F(TimebaseModuleBasicConfig, test_reinit_validation_errors_preserve_previou
     ASSERT_EQ(2U, timer_8_bit_stub_get_stop_count());
 }
 
+TEST_F(TimebaseModuleBasicConfig, test_deinit_rejects_uninitialised_underlying_timer)
+{
+    timebase_internal_config[0].initialised = true;
+    timebase_internal_config[0].arch = TIMER_ARCH_8_BIT;
+    timebase_internal_config[0].timer_id = 0U;
+    timebase_internal_config[0].tick = 7U;
+
+    ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_deinit(0U));
+    ASSERT_TRUE(timebase_internal_config[0].initialised);
+    ASSERT_EQ(7U, timebase_internal_config[0].tick);
+    ASSERT_EQ(1U, timer_8_bit_stub_get_stop_count());
+}
+
 TEST_F(TimebaseModuleBasicConfig, test_timer_initialisation)
 {
     timer_8_bit_stub_set_initialised(true);
@@ -608,6 +624,44 @@ TEST_F(TimebaseModuleBasicConfig, test_tick_wrap_from_interrupt_callback)
     // Host tests check functional behavior only, not AVR interrupt exclusion
 }
 
+TEST_F(TimebaseModuleBasicConfig, test_interrupt_callback_uses_programmed_accumulator)
+{
+    timebase_internal_config[0].initialised = true;
+    timebase_internal_config[0].accumulator.programmed = 2U;
+    timebase_internal_config[0].accumulator.running = 0U;
+    timebase_internal_config[0].tick = 0U;
+
+    // A programmed value of 2 produces one tick every three compare interrupts
+    for (uint8_t interrupt = 1U; interrupt <= 6U; interrupt++)
+    {
+        timebase_interrupt_callback(0U);
+        ASSERT_EQ(interrupt % 3U, timebase_internal_config[0].accumulator.running);
+        ASSERT_EQ(interrupt / 3U, timebase_internal_config[0].tick);
+    }
+}
+
+TEST_F(TimebaseModuleBasicConfig, test_interrupt_callback_uses_timebase_id_and_rejects_invalid_id)
+{
+    timebase_internal_config[0].initialised = true;
+    timebase_internal_config[0].accumulator.programmed = 0U;
+    timebase_internal_config[0].tick = 10U;
+    timebase_internal_config[1].initialised = true;
+    timebase_internal_config[1].accumulator.programmed = 0U;
+    timebase_internal_config[1].tick = 20U;
+
+    timebase_interrupt_callback(1U);
+    ASSERT_EQ(10U, timebase_internal_config[0].tick);
+    ASSERT_EQ(21U, timebase_internal_config[1].tick);
+
+    timebase_interrupt_callback(TIMEBASE_MAX_MODULES);
+    ASSERT_EQ(10U, timebase_internal_config[0].tick);
+    ASSERT_EQ(21U, timebase_internal_config[1].tick);
+
+    timebase_internal_config[1].initialised = false;
+    timebase_interrupt_callback(1U);
+    ASSERT_EQ(21U, timebase_internal_config[1].tick);
+}
+
 TEST_F(TimebaseModule8BitInitialised, test_ticks_and_durations)
 {
     uint16_t tick = 0;
@@ -632,10 +686,10 @@ TEST_F(TimebaseModule8BitInitialised, test_ticks_and_durations)
     reference = 12563;
     err = timebase_get_duration_now(0U, &reference, &duration);
     ASSERT_EQ(err, TIMEBASE_ERROR_OK);
-    ASSERT_EQ(duration,((uint32_t) (timebase_internal_config[0U].tick) + (USHRT_MAX + 1UL)) - (uint32_t) reference);
+    ASSERT_EQ(53329U, duration);
 }
 
-TEST(timebase_module_tests, test_duration_wrap_uses_full_counter_range)
+TEST_F(TimebaseModuleBasicConfig, test_duration_wrap_uses_full_counter_range)
 {
     uint16_t reference = USHRT_MAX;
     uint16_t new_tick = 0U;
@@ -708,6 +762,15 @@ TEST_F(TimebaseModuleBasicConfig, test_period_from_frequency_rejects_zero)
 
     timebase_error_t err = timebase_compute_period_from_frequency(0U, &frequency, TIMEBASE_FREQUENCY_HZ, &period);
     ASSERT_EQ(TIMEBASE_ERROR_FREQUENCY_TOO_LOW, err);
+    ASSERT_EQ(123U, period);
+
+    err = timebase_compute_period_from_frequency(0U, &frequency, TIMEBASE_FREQUENCY_MILLI_HZ, &period);
+    ASSERT_EQ(TIMEBASE_ERROR_FREQUENCY_TOO_LOW, err);
+    ASSERT_EQ(123U, period);
+
+    timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_UNDEFINED;
+    err = timebase_compute_period_from_frequency(0U, &frequency, TIMEBASE_FREQUENCY_HZ, &period);
+    ASSERT_EQ(TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE, err);
     ASSERT_EQ(123U, period);
 }
 
@@ -809,6 +872,17 @@ TEST_F(TimebaseModuleBasicConfig, test_frequency_from_period_checks_output_range
     period = USHRT_MAX;
     err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_HZ, &frequency);
     ASSERT_EQ(TIMEBASE_ERROR_FREQUENCY_TOO_LOW, err);
+    ASSERT_EQ(123U, frequency);
+
+    timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_UNDEFINED;
+    period = 0U;
+    err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_HZ, &frequency);
+    ASSERT_EQ(TIMEBASE_ERROR_FREQUENCY_TOO_HIGH, err);
+    ASSERT_EQ(123U, frequency);
+
+    period = 1U;
+    err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_HZ, &frequency);
+    ASSERT_EQ(TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE, err);
     ASSERT_EQ(123U, frequency);
 }
 

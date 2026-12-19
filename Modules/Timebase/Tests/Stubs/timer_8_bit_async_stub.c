@@ -436,6 +436,10 @@ timer_error_t timer_8_bit_async_stop(uint8_t id)
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
     configuration.stop_count++;
+    if (false == configuration.initialised)
+    {
+        return TIMER_ERROR_NOT_INITIALISED;
+    }
     if (TIMER_ERROR_OK != configuration.stop_error)
     {
         return configuration.stop_error;

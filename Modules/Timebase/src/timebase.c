@@ -90,8 +90,8 @@ static inline void publish_accumulator(const uint8_t id, const uint16_t programm
 
 static void reset_internal_config(const uint8_t id)
 {
-    /* Critical: reset all ISR-shared fields together so the compare ISR cannot
-     * observe a partial 16-bit tick/accumulator state. */
+    /* Critical: reset all multi-byte ISR-shared fields together so the compare
+     * ISR cannot observe a partial 16-bit tick/accumulator state. */
     TIMEBASE_ATOMIC_BLOCK(TIMEBASE_ATOMIC_RESTORESTATE)
     {
         timebase_internal_config[id].accumulator.programmed = 0U;
