@@ -62,7 +62,7 @@ timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_
 
 timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32_t const * const frequency, const timebase_frequency_t funit, uint16_t * const period)
 {
-    // Aligned with the real driver contract : index validation first, then NULL pointers
+    // Aligned with the real driver contract : index validation first, then NULL pointers and zero frequency
     if (id >= TIMEBASE_MAX_MODULES)
     {
         return TIMEBASE_ERROR_INVALID_INDEX;
@@ -71,6 +71,11 @@ timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32
     if ((NULL == frequency) || (NULL == period))
     {
         return TIMEBASE_ERROR_NULL_POINTER;
+    }
+
+    if (0U == *frequency)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_LOW;
     }
 
     (void) funit;

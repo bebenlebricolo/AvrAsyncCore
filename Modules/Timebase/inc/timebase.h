@@ -57,6 +57,7 @@ typedef enum
     TIMEBASE_ERROR_FREQUENCY_TOO_HIGH,      /**< Targeted timebase instance could not implement given frequency */
     TIMEBASE_ERROR_TIMER_UNINITIALISED,     /**< Underlying timer is not initialised                            */
     TIMEBASE_ERROR_TIMER_ERROR,             /**< Encountered an error while using underlying timer driver       */
+    TIMEBASE_ERROR_FREQUENCY_TOO_LOW,       /**< Given frequency is zero or requires a period beyond 16 bits    */
 } timebase_error_t;
 
 /**
@@ -202,11 +203,12 @@ void timebase_interrupt_callback(const uint8_t id);
  * @param[in] frequency  : input absolute frequency to be converted into an amount of ticks from that timebase
  * @param[in] funit      : unit of the input frequency (either Hz or milli-Hz, to support sub-Hz frequencies)
  * @param[out] period    : output period calculated in ticks of this specific timebase instance
- * * @return
+ * @return
  *          TIMEBASE_ERROR_OK               :   operation succeeded
  *          TIMEBASE_ERROR_INVALID_INDEX    :   given module id is out of bounds
  *          TIMEBASE_ERROR_NULL_POINTER     :   frequency or period pointer is NULL
- *          TIMEBASE_ERROR_FREQUENCY_TOO_HIGH :   requested frequency too high for the targeted timebase
+ *          TIMEBASE_ERROR_FREQUENCY_TOO_HIGH :   requested frequency produces a period lower than two ticks
+ *          TIMEBASE_ERROR_FREQUENCY_TOO_LOW  :   frequency is zero or requested period exceeds 65535 ticks
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE : targeted timebase instance has no valid timescale
  */
 timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32_t const * const frequency, const timebase_frequency_t funit, uint16_t * const period);
