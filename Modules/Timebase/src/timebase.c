@@ -483,7 +483,7 @@ timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_
     // between the two variables
     if (*reference > *new_tick)
     {
-        uint32_t offset_tick = *new_tick + USHRT_MAX;
+        uint32_t offset_tick = (uint32_t) *new_tick + (USHRT_MAX + 1UL);
         *duration = (offset_tick - (uint32_t) *reference);
     }
     else

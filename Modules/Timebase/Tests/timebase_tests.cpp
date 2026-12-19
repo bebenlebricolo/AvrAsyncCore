@@ -358,7 +358,24 @@ TEST_F(TimebaseModule8BitInitialised, test_ticks_and_durations)
     reference = 12563;
     err = timebase_get_duration_now(0U, &reference, &duration);
     ASSERT_EQ(err, TIMEBASE_ERROR_OK);
-    ASSERT_EQ(duration,((uint32_t) (timebase_internal_config[0U].tick) + USHRT_MAX) - (uint32_t) reference);
+    ASSERT_EQ(duration,((uint32_t) (timebase_internal_config[0U].tick) + (USHRT_MAX + 1UL)) - (uint32_t) reference);
+}
+
+TEST(timebase_module_tests, test_duration_wrap_uses_full_counter_range)
+{
+    uint16_t reference = USHRT_MAX;
+    uint16_t new_tick = 0U;
+    uint16_t duration = 0U;
+
+    timebase_error_t err = timebase_get_duration(&reference, &new_tick, &duration);
+    ASSERT_EQ(TIMEBASE_ERROR_OK, err);
+    ASSERT_EQ(1U, duration);
+
+    reference = 2U;
+    new_tick = 1U;
+    err = timebase_get_duration(&reference, &new_tick, &duration);
+    ASSERT_EQ(TIMEBASE_ERROR_OK, err);
+    ASSERT_EQ(USHRT_MAX, duration);
 }
 
 TEST_F(TimebaseModule8BitInitialised, test_period_from_frequency_calculations)
