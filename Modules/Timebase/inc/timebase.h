@@ -122,12 +122,16 @@ typedef struct
 timebase_error_t timebase_compute_timer_parameters(const uint8_t id, uint16_t * const prescaler_val, uint16_t * const ocr_value, uint16_t * const accumulator);
 
 /**
- * @brief Initialises the timebase module using an id and a configuration.
+ * @brief Initialises the targeted timebase and configures its underlying timer without starting it.
+ * Note: the application must call the matching timer_*_start() after a successful initialisation to start tick generation.
  * @param[in] id     :  index of timebase module to be initialised
  * @return
- *          TIMEBASE_ERROR_OK               :   operation succeeded
- *          TIMEBASE_ERROR_NULL_POINTER     :   given parameter is uninitialised
- *          TIMEBASE_ERROR_INVALID_INDEX    :   given module id is out of bounds
+ *          TIMEBASE_ERROR_OK                   :   operation succeeded
+ *          TIMEBASE_ERROR_INVALID_INDEX        :   given module id is out of bounds
+ *          TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE : targeted timer type does not exist
+ *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE : targeted timescale is not supported
+ *          TIMEBASE_ERROR_TIMER_UNINITIALISED  :   underlying timer is not initialised
+ *          TIMEBASE_ERROR_TIMER_ERROR          :   underlying timer setup failed
 */
 timebase_error_t timebase_init(const uint8_t id);
 
