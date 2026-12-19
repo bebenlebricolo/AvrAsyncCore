@@ -709,6 +709,20 @@ TEST(timer_8_bit_driver_tests, test_parameters_computation_guards)
     ASSERT_EQ(TIMER_ERROR_CONFIG, ret);
 }
 
+TEST(timer_8_bit_driver_tests, prescaler_from_value_null_guard)
+{
+    /* T8-C3 regression : NULL input must not be dereferenced and returns the documented NO_CLOCK sentinel */
+    ASSERT_EQ(TIMER8BIT_CLK_NO_CLOCK, timer_8_bit_prescaler_from_value(NULL));
+
+    /* Valid lookup : a table value is translated back to its enum counterpart */
+    uint16_t value = 64U;
+    ASSERT_EQ(TIMER8BIT_CLK_PRESCALER_64, timer_8_bit_prescaler_from_value(&value));
+
+    /* Unknown value : no equivalent in the table, returns the NO_CLOCK sentinel */
+    value = 3U;
+    ASSERT_EQ(TIMER8BIT_CLK_NO_CLOCK, timer_8_bit_prescaler_from_value(&value));
+}
+
 TEST(timer_8_bit_driver_tests, test_find_closest_prescaler_function)
 {
     timer_error_t err = TIMER_ERROR_OK;

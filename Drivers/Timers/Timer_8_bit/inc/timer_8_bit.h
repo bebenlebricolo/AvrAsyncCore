@@ -441,6 +441,7 @@ uint16_t timer_8_bit_prescaler_to_value(const timer_8_bit_prescaler_selection_t 
 /**
  * @brief Translates back a plain prescaler value to its enum counterpart.
  * If no direct equivalent is found, returns the TIMER8BIT_CLK_NO_CLOCK enum value
+ * Note: a NULL input_prescaler pointer also returns TIMER8BIT_CLK_NO_CLOCK.
  * @param input_prescaler  : input prescaler parameter
  * @return enum value
  */
