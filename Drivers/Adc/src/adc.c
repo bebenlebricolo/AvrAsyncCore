@@ -204,7 +204,7 @@ adc_error_t adc_base_init(adc_config_hal_t * const config)
             *handle->mux_reg = (*handle->mux_reg & ~REF_MSK) | (config->ref << REFS0);            /* set reference voltage */
             *handle->mux_reg = (*handle->mux_reg & ~ADLAR_MSK) | (config->alignment << ADLAR);    /* set result adjustment */
             *handle->adcsra_reg = (*handle->adcsra_reg & ~ADPS_MSK) | (config->prescaler);        /* set precaler */
-            *handle->adcsrb_reg |= config->trigger_sources;
+            *handle->adcsrb_reg = (*handle->adcsrb_reg & ~ADTS_MSK) | (config->trigger_sources & ADTS_MSK);
             if (internal_configuration.base_config.using_interrupt)
             {
                 *handle->adcsra_reg |= (1 << ADIE);

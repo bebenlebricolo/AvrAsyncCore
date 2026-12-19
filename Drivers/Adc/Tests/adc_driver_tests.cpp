@@ -205,6 +205,22 @@ TEST_F(AdcTestFixture, adc_base_init_reconfigures_every_prescaler)
     }
 }
 
+TEST_F(AdcTestFixture, adc_base_init_reconfigures_every_trigger_source)
+{
+    ASSERT_EQ(0x07, ADTS_MSK);
+    adc_register_stub.adcsrb_reg = ACME_MSK;
+    config.trigger_sources = ADC_TRIGGER_TIMER1_CAPTURE_EVT;
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+
+    for (uint8_t trigger = 0U; trigger <= ADC_TRIGGER_TIMER1_CAPTURE_EVT; trigger++)
+    {
+        config.trigger_sources = (adc_autotrigger_sources_t) trigger;
+        ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+        EXPECT_EQ(trigger, adc_register_stub.adcsrb_reg & 0x07);
+        EXPECT_EQ(ACME_MSK, adc_register_stub.adcsrb_reg & ACME_MSK);
+    }
+}
+
 TEST_F(AdcTestFixture, adc_base_deinit_disables_peripheral)
 {
     ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
