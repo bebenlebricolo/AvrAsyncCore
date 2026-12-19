@@ -41,6 +41,7 @@ typedef enum
     PWM_ERROR_TIMER_ISSUE,          /**< Timer drivers encountered some errors          */
     PWM_ERROR_TIMEBASE_ISSUE,       /**< Software timebase has encountered some errors  */
     PWM_ERROR_INDEX_OUT_OF_RANGE,   /**< Given pwm instance index is out of range       */
+    PWM_ERROR_NULL_POINTER,         /**< A NULL pointer was given where a valid pointer is required */
 } pwm_error_t;
 
 /**
@@ -293,6 +294,7 @@ pwm_error_t pwm_stop_all(void);
  *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
  *      PWM_ERROR_TIMER_ISSUE   : operation did not succeed because of timer drivers errors
  *      PWM_ERROR_CONFIG        : PWM configuration error, driver or dependencies were not configured correctly
+ *      PWM_ERROR_NULL_POINTER  : given properties or clock_freq pointer is NULL
 */
 pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_props_t * const properties, const uint32_t * clock_freq);
 
@@ -317,6 +319,7 @@ pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_pr
  *      PWM_ERROR_CONFIG               : targeted instance is not configured as a valid PWM
  *      PWM_ERROR_TIMER_ISSUE          : encountered issues when reading underlying timer's registers
  *      PWM_ERROR_TIMEBASE_ISSUE       : encountered issues when interacting with the timebase module (software PWMs)
+ *      PWM_ERROR_NULL_POINTER         : given properties or clock_freq pointer is NULL
  */
 pwm_error_t pwm_probe_config(const uint8_t index, const pwm_type_t type, pwm_props_t * const properties, const uint32_t * clock_freq);
 

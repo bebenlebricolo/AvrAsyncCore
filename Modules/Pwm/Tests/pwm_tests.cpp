@@ -132,6 +132,60 @@ TEST_F(PwmModuleTestSuite, test_single_soft_init)
 
 }
 
+TEST_F(PwmModuleTestSuite, config_single_null_pointers_rejected)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    pwm_props_t properties =
+    {
+        .frequency = 1 MHz,
+        .duty_cycle = 50U,
+        .pol = PWM_POLARITY_NORMAL
+    };
+    const uint32_t cpu_freq = 16 MHz;
+
+    // NULL pointers are rejected before any dispatch, so no timer or
+    // timebase initialisation is required to reach the check
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_config_single(0U, PWM_TYPE_HARDWARE, nullptr, &cpu_freq));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, nullptr));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_config_single(0U, PWM_TYPE_SOFTWARE, nullptr, &cpu_freq));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, nullptr));
+
+    // Index validation takes precedence over NULL pointer rejection
+    EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_config_single(PWM_MAX_HARD_INSTANCES, PWM_TYPE_HARDWARE, nullptr, nullptr));
+    EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_config_single(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE, nullptr, nullptr));
+}
+
+TEST_F(PwmModuleTestSuite, probe_config_null_pointers_rejected)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    pwm_props_t properties =
+    {
+        .frequency = 1 MHz,
+        .duty_cycle = 50U,
+        .pol = PWM_POLARITY_NORMAL
+    };
+    const uint32_t cpu_freq = 16 MHz;
+
+    // NULL pointers are rejected before any dispatch, so no timer or
+    // timebase initialisation is required to reach the check
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_probe_config(0U, PWM_TYPE_HARDWARE, nullptr, &cpu_freq));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_probe_config(0U, PWM_TYPE_HARDWARE, &properties, nullptr));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_probe_config(0U, PWM_TYPE_SOFTWARE, nullptr, &cpu_freq));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_probe_config(0U, PWM_TYPE_SOFTWARE, &properties, nullptr));
+
+    // Index validation takes precedence over NULL pointer rejection
+    EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_probe_config(PWM_MAX_HARD_INSTANCES, PWM_TYPE_HARDWARE, nullptr, nullptr));
+    EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_probe_config(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE, nullptr, nullptr));
+}
+
 TEST_F(PwmModuleTestSuite, single_8_bit_pwm_hard_configuration_waveforms)
 {
     // Rewriting parts of pwm_config

@@ -382,6 +382,11 @@ pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_pr
         return PWM_ERROR_INDEX_OUT_OF_RANGE;
     }
 
+    if ((NULL == properties) || (NULL == clock_freq))
+    {
+        return PWM_ERROR_NULL_POINTER;
+    }
+
     if (PWM_TYPE_HARDWARE == type)
     {
         pwm_hard_static_config_t * timer_config = &pwm_config.hard[index];
@@ -1358,6 +1363,11 @@ pwm_error_t pwm_probe_config(const uint8_t index, const pwm_type_t type, pwm_pro
     if (!index_valid(index, type))
     {
         return PWM_ERROR_INDEX_OUT_OF_RANGE;
+    }
+
+    if ((NULL == properties) || (NULL == clock_freq))
+    {
+        return PWM_ERROR_NULL_POINTER;
     }
 
     if (PWM_TYPE_HARDWARE == type)
