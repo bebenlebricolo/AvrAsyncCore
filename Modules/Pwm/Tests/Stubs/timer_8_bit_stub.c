@@ -32,7 +32,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 
 
-static timer_8_bit_stub_configuration_t configuration = {0};
+static timer_8_bit_stub_configuration_t configuration[TIMER_8_BIT_STUB_MAX_INSTANCES] = {0};
 static timer_error_t next_error = TIMER_ERROR_OK;
 
 static inline bool id_is_valid(const uint8_t id)
@@ -42,29 +42,38 @@ static inline bool id_is_valid(const uint8_t id)
 
 timer_8_bit_stub_configuration_t* timer_8_bit_stub_get_config(void)
 {
-    return &configuration;
+    return &configuration[0];
+}
+
+timer_8_bit_stub_configuration_t* timer_8_bit_stub_get_config_for(const uint8_t id)
+{
+    if (!id_is_valid(id))
+    {
+        return NULL;
+    }
+    return &configuration[id];
 }
 
 void timer_8_bit_stub_set_next_parameters(const timer_8_bit_prescaler_selection_t prescaler, const uint8_t ocra, const uint32_t accumulator)
 {
-    configuration.prescaler = prescaler;
-    configuration.ocra = ocra;
-    configuration.accumulator = accumulator;
+    configuration[0].prescaler = prescaler;
+    configuration[0].ocra = ocra;
+    configuration[0].accumulator = accumulator;
 }
 
 void timer_8_bit_stub_set_initialised(const bool initialised)
 {
-    configuration.initialised = initialised;
+    configuration[0].initialised = initialised;
 }
 
 void timer_8_bit_stub_reset(void)
 {
-    memset(&configuration, 0, sizeof(timer_8_bit_stub_configuration_t));
+    memset(configuration, 0, sizeof(configuration));
 }
 
 void timer_8_bit_stub_get_driver_configuration(timer_8_bit_config_t * const config)
 {
-    *config = configuration.driver_config;
+    *config = configuration[0].driver_config;
 }
 
 timer_error_t timer_8_bit_compute_matching_parameters(const uint32_t * const clock_freq,
@@ -75,9 +84,9 @@ timer_error_t timer_8_bit_compute_matching_parameters(const uint32_t * const clo
 {
     (void) clock_freq;
     (void) target_freq;
-    *prescaler = configuration.prescaler;
-    *ocra = configuration.ocra;
-    *accumulator = configuration.accumulator;
+    *prescaler = configuration[0].prescaler;
+    *ocra = configuration[0].ocra;
+    *accumulator = configuration[0].accumulator;
     return TIMER_ERROR_OK;
 }
 
@@ -175,7 +184,10 @@ timer_error_t timer_8_bit_get_default_config(timer_8_bit_config_t * config)
 timer_error_t timer_8_bit_set_handle(uint8_t id, timer_8_bit_handle_t * const handle)
 {
     (void) handle;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
     return next_error;
 }
 
@@ -191,181 +203,256 @@ timer_error_t timer_8_bit_get_handle(uint8_t id, timer_8_bit_handle_t * const ha
 
 timer_error_t timer_8_bit_set_force_compare_config(uint8_t id, timer_8_bit_force_compare_config_t * const force_comp_config)
 {
-    configuration.force_comp = *force_comp_config;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].force_comp = *force_comp_config;
     return next_error;
 }
 
 timer_error_t timer_8_bit_get_force_compare_config(uint8_t id, timer_8_bit_force_compare_config_t * force_comp_config)
 {
-    *force_comp_config = configuration.force_comp;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *force_comp_config = configuration[id].force_comp;
     return next_error;
 }
 
 timer_error_t timer_8_bit_set_interrupt_config(uint8_t id, timer_8_bit_interrupt_config_t * const it_config)
 {
-    configuration.it_config = *it_config;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].it_config = *it_config;
     return next_error;
 }
 
 timer_error_t timer_8_bit_get_interrupt_config(uint8_t id, timer_8_bit_interrupt_config_t * it_config)
 {
-    *it_config = configuration.it_config;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *it_config = configuration[id].it_config;
     return next_error;
 }
 
 #ifdef UNIT_TESTING
 timer_error_t timer_8_bit_get_interrupt_flags(uint8_t id, timer_8_bit_interrupt_config_t * it_flags)
 {
-    *it_flags = configuration.it_config;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *it_flags = configuration[id].it_config;
     return next_error;
 }
 #endif
 
 timer_error_t timer_8_bit_set_prescaler(uint8_t id, const timer_8_bit_prescaler_selection_t prescaler)
 {
-    configuration.prescaler = prescaler;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].prescaler = prescaler;
     return next_error;
 }
 
 timer_error_t timer_8_bit_get_prescaler(uint8_t id, timer_8_bit_prescaler_selection_t * prescaler)
 {
-    *prescaler = configuration.prescaler;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *prescaler = configuration[id].prescaler;
     return next_error;
 }
 
 timer_error_t timer_8_bit_set_compare_match_A(uint8_t id, const timer_8_bit_compare_output_mode_t compA)
 {
-    configuration.compA = compA;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].compA = compA;
     return next_error;
 }
 
 timer_error_t timer_8_bit_get_compare_match_A(uint8_t id, timer_8_bit_compare_output_mode_t * compA)
 {
-    *compA = configuration.compA;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *compA = configuration[id].compA;
     return next_error;
 }
 
 timer_error_t timer_8_bit_set_compare_match_B(uint8_t id, timer_8_bit_compare_output_mode_t compB)
 {
-    configuration.compB = compB;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].compB = compB;
     return next_error;
 }
 
 timer_error_t timer_8_bit_get_compare_match_B(uint8_t id, timer_8_bit_compare_output_mode_t * compB)
 {
-    *compB = configuration.compB;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *compB = configuration[id].compB;
     return next_error;
 }
 
 timer_error_t timer_8_bit_set_waveform_generation(uint8_t id, const timer_8_bit_waveform_generation_t waveform)
 {
-    configuration.waveform = waveform;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].waveform = waveform;
     return next_error;
 }
 
 timer_error_t timer_8_bit_get_waveform_generation(uint8_t id, timer_8_bit_waveform_generation_t * waveform)
 {
-    *waveform = configuration.waveform;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *waveform = configuration[id].waveform;
     return next_error;
 }
 
 timer_error_t timer_8_bit_set_counter_value(uint8_t id, const uint8_t ticks)
 {
-    configuration.counter = ticks;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].counter = ticks;
     return next_error;
 }
 
 timer_error_t timer_8_bit_get_counter_value(uint8_t id, uint8_t * ticks)
 {
-    *ticks = configuration.counter;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *ticks = configuration[id].counter;
     return next_error;
 }
 
 timer_error_t timer_8_bit_set_ocra_register_value(uint8_t id, uint8_t ocra)
 {
-    configuration.ocra = ocra;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].ocra = ocra;
 
     return next_error;
 }
 
 timer_error_t timer_8_bit_get_ocra_register_value(uint8_t id, uint8_t * ocra)
 {
-    *ocra = configuration.ocra;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *ocra = configuration[id].ocra;
 
     return next_error;
 }
 
 timer_error_t timer_8_bit_set_ocrb_register_value(uint8_t id, uint8_t ocrb)
 {
-    (void) id;
-    configuration.ocrb = ocrb;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].ocrb = ocrb;
     return next_error;
 }
 
 timer_error_t timer_8_bit_get_ocrb_register_value(uint8_t id, uint8_t * ocrb)
 {
-    (void) id;
-    *ocrb = configuration.ocrb;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *ocrb = configuration[id].ocrb;
     return next_error;
 }
 
 timer_error_t timer_8_bit_init(uint8_t id, timer_8_bit_config_t * const config)
 {
     (void) config;
-    (void) id;
-    timer_8_bit_stub_reset();
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    memset(&configuration[id], 0, sizeof(timer_8_bit_stub_configuration_t));
 
     return next_error;
 }
 
 timer_error_t timer_8_bit_reconfigure(uint8_t id, timer_8_bit_config_t * const config)
 {
-    (void) id;
-    configuration.driver_config = *config;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].driver_config = *config;
     return next_error;
 }
 
 timer_error_t timer_8_bit_deinit(uint8_t id)
 {
-    (void) id;
-    timer_8_bit_stub_reset();
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    memset(&configuration[id], 0, sizeof(timer_8_bit_stub_configuration_t));
     return next_error;
 }
 
 timer_error_t timer_8_bit_start(uint8_t id)
 {
-    configuration.started = true;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].started = true;
     return next_error;
 }
 
 timer_error_t timer_8_bit_stop(uint8_t id)
 {
-    configuration.started = false;
-    (void) id;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    configuration[id].started = false;
     return next_error;
 }
 
 timer_error_t timer_8_bit_is_initialised(const uint8_t id, bool * const initialised)
 {
-    (void) id;
-    *initialised = configuration.initialised;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    }
+    *initialised = configuration[id].initialised;
     return next_error;
 }

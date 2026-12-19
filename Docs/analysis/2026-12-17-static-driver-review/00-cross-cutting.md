@@ -5,7 +5,7 @@ the severity legend. These are candidates for project-wide rules or shared fixes
 
 ## Follow-up status — 2026-12-19
 
-The sections below preserve the original 2026-12-17 snapshot. Three code states are
+The sections below preserve the original 2026-12-17 snapshot. Four code states are
 now tracked:
 
 - `main` at `2008257`: the ADC fix branch `adc_fixes_after_analysis` is merged
@@ -24,6 +24,11 @@ now tracked:
   two independent reviews and follow-ups report no blocker. TB-C2, TB-M1–M4,
   TB-M6–M8 and TB-N1–N4 are fixed in code; target validation and residual
   limitations remain documented in `11-timebase.md`.
+- Branch `pwm_driver_fixes_after_analysis` at `702afe7`: 63 PWM tests within
+  277 host tests, five final shuffled seeds and an AVR MinSizeRel build pass;
+  independent reviews and follow-ups report no blocker. PWM-M1, PWM-M3–M9 and
+  PWM-N1–N3 are fixed in code; target validation and residual limitations are
+  documented in `10-pwm.md`.
 
 The earlier read-only follow-up changed no code. Global findings remain partial
 or open for the other components; in particular UART and I2C-M7 atomicity
@@ -37,7 +42,7 @@ or open for the other components; in particular UART and I2C-M7 atomicity
 | X-M4 | **FIXED IN CODE** | All three timer init functions now return `ALREADY_INITIALISED` before reconfigure on `main`. The original line references are historical. |
 | X-N1 | **PARTIAL; ADC CONTRACTS MERGED ON MAIN; IO DOC GAP FIXED IN CODE ON TRANSVERSE BRANCH** | ADC-N1/N2 are fixed (lifecycle/process return types, const-correctness and Doxygen contracts aligned, call sites updated) and merged on `main` at `2008257` (PR #46). ADC-N7 also documents the stop-before-active-unregister contract. On `flat_oob_memory_sanity_fixes`, the IO `io_read` `IO_ERROR_CONFIG` Doxygen gap is fixed in code in `1d32e0e`. LCD contract issues and the I2C minimum-length contradiction remain open on `main`; their status is tracked in their own component files. |
 | X-N2 | **STILL VALID** | Flat stubs still cannot prove TEMP order, real W1C behavior, or async timing. ADC host tests now use the correct host integer ABI and model ADLAR/ADIF behavior explicitly, but this does not prove target hardware semantics. Timer_16_bit TCNT was fixed; UART UBRR read order and I2C TWINT semantics remain concrete examples. |
-| X-N3 | **PARTIAL** | Earlier passes added IO invalid-LUT, timer NULL/double-init, several I2C error-path and extensive ADC lifecycle/reinit/alignment/stack tests; ADC empty stacks, NULL stack/output lookup arguments and active-channel unregister protection are covered too, and the IO `<avr/io.h>` host-stub issue is fixed. On the transverse branch `flat_oob_memory_sanity_fixes`, host tests now also cover the IO NULL register handle (16 IO tests, `1d32e0e`), `i2c_is_master_buffer_locked` with invalid ids in both lock states (26 I2C tests, `4e6b217`) and NULL prescaler lookups in the three timers (17/19/20 tests, `a086ae7`/`e1287a9`/`3bceb0b`); six PWM/Timebase prescaler stubs were aligned with the NO_CLOCK NULL contract (`13a79c0`). The Timebase branch at `8aae367` adds 26 tests covering invalid ids, setup/dry-run errors, arithmetic boundaries, ISR accumulator and multi-instance callbacks, deinit and reinit contracts, plus a software PWM zero-frequency test. Still uncovered: ISR/main races on hardware, multi-instance I2C, bus error `0x00`, several NACK paths, double `io_init`, `io_write` out-of-range/`IO_STATE_UNDEFINED`, real W1C/async timing, PWM invalid configurations on `main`, and the residual Timebase stub paths documented in `11-timebase.md`. |
+| X-N3 | **PARTIAL** | Earlier passes added IO invalid-LUT, timer NULL/double-init, several I2C error-path and extensive ADC lifecycle/reinit/alignment/stack tests; ADC empty stacks, NULL stack/output lookup arguments and active-channel unregister protection are covered too, and the IO `<avr/io.h>` host-stub issue is fixed. On the transverse branch `flat_oob_memory_sanity_fixes`, host tests now also cover the IO NULL register handle (16 IO tests, `1d32e0e`), `i2c_is_master_buffer_locked` with invalid ids in both lock states (26 I2C tests, `4e6b217`) and NULL prescaler lookups in the three timers (17/19/20 tests, `a086ae7`/`e1287a9`/`3bceb0b`); six PWM/Timebase prescaler stubs were aligned with the NO_CLOCK NULL contract (`13a79c0`). The Timebase branch at `8aae367` adds 26 tests covering invalid ids, setup/dry-run errors, arithmetic boundaries, ISR accumulator and multi-instance callbacks, deinit and reinit contracts, plus a software PWM zero-frequency test. The PWM branch at `702afe7` adds 63 tests covering cross-instance timer targeting, invalid configurations, arithmetic boundaries, zero TOP/prescalers, software start, and multi-instance error ordering. Still uncovered: ISR/main races on hardware, multi-instance I2C, bus error `0x00`, several NACK paths, double `io_init`, `io_write` out-of-range/`IO_STATE_UNDEFINED`, real W1C/async timing, and the residual PWM/Timebase stub paths documented in `10-pwm.md` and `11-timebase.md`. |
 
 ## Implementation and policy hints — 2026-12-19
 

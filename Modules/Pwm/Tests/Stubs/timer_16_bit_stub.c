@@ -30,7 +30,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include "timer_16_bit_stub.h"
 #include "string.h"
 
-static timer_16_bit_stub_configuration_t configuration = {0};
+static timer_16_bit_stub_configuration_t configuration[TIMER_16_BIT_STUB_MAX_INSTANCES] = {0};
 static timer_error_t next_error = TIMER_ERROR_OK;
 
 static inline bool id_is_valid(const uint8_t id)
@@ -40,24 +40,33 @@ static inline bool id_is_valid(const uint8_t id)
 
 timer_16_bit_stub_configuration_t* timer_16_bit_stub_get_config(void)
 {
-    return &configuration;
+    return &configuration[0];
+}
+
+timer_16_bit_stub_configuration_t* timer_16_bit_stub_get_config_for(const uint8_t id)
+{
+    if (!id_is_valid(id))
+    {
+        return NULL;
+    }
+    return &configuration[id];
 }
 
 void timer_16_bit_stub_set_next_parameters(const timer_16_bit_prescaler_selection_t prescaler, const uint16_t ocra, const uint32_t accumulator)
 {
-    configuration.prescaler = prescaler;
-    configuration.ocra = ocra;
-    configuration.accumulator = accumulator;
+    configuration[0].prescaler = prescaler;
+    configuration[0].ocra = ocra;
+    configuration[0].accumulator = accumulator;
 }
 
 void timer_16_bit_stub_set_initialised(const bool initialised)
 {
-    configuration.initialised = initialised;
+    configuration[0].initialised = initialised;
 }
 
 void timer_16_bit_stub_reset(void)
 {
-    memset(&configuration, 0, sizeof(timer_16_bit_stub_configuration_t));
+    memset(configuration, 0, sizeof(configuration));
 }
 
 
@@ -158,8 +167,11 @@ uint16_t timer_16_bit_prescaler_to_value(const timer_16_bit_prescaler_selection_
 
 timer_error_t timer_16_bit_set_icr_register_value(uint8_t id, const uint16_t icr)
 {
-    (void) id;
-    configuration.icr = icr;
+    if (!id_is_valid(id))
+    {
+        return TIMER_ERROR_UNKNOWN_TIMER;
+    };
+    configuration[id].icr = icr;
     return next_error;
 }
 
@@ -225,7 +237,7 @@ timer_error_t timer_16_bit_set_force_compare_config(uint8_t id, timer_16_bit_for
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.force_comp = *force_comp_config;
+    configuration[id].force_comp = *force_comp_config;
     return next_error;
 }
 
@@ -235,7 +247,7 @@ timer_error_t timer_16_bit_get_force_compare_config(uint8_t id, timer_16_bit_for
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *force_comp_config = configuration.force_comp;
+    *force_comp_config = configuration[id].force_comp;
     return next_error;
 }
 
@@ -245,7 +257,7 @@ timer_error_t timer_16_bit_set_interrupt_config(uint8_t id, timer_16_bit_interru
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.it_config = *it_config;
+    configuration[id].it_config = *it_config;
     return next_error;
 }
 
@@ -255,7 +267,7 @@ timer_error_t timer_16_bit_get_interrupt_config(uint8_t id, timer_16_bit_interru
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *it_config = configuration.it_config;
+    *it_config = configuration[id].it_config;
     return next_error;
 }
 
@@ -266,7 +278,7 @@ timer_error_t timer_16_bit_get_interrupt_flags(uint8_t id, timer_16_bit_interrup
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *it_flags = configuration.it_config;
+    *it_flags = configuration[id].it_config;
     return next_error;
 }
 #endif
@@ -277,7 +289,7 @@ timer_error_t timer_16_bit_set_prescaler(uint8_t id, const timer_16_bit_prescale
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.prescaler = prescaler;
+    configuration[id].prescaler = prescaler;
     return next_error;
 }
 
@@ -287,7 +299,7 @@ timer_error_t timer_16_bit_get_prescaler(uint8_t id, timer_16_bit_prescaler_sele
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *prescaler = configuration.prescaler;
+    *prescaler = configuration[id].prescaler;
     return next_error;
 }
 
@@ -297,7 +309,7 @@ timer_error_t timer_16_bit_set_compare_match_A(uint8_t id, const timer_16_bit_co
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.compA = compA;
+    configuration[id].compA = compA;
     return next_error;
 }
 
@@ -307,7 +319,7 @@ timer_error_t timer_16_bit_get_compare_match_A(uint8_t id, timer_16_bit_compare_
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *compA = configuration.compA;
+    *compA = configuration[id].compA;
     return next_error;
 }
 
@@ -318,7 +330,7 @@ timer_error_t timer_16_bit_set_input_compare_noise_canceler(uint8_t id, const bo
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.noise_canceler_config.use_noise_canceler = enabled;
+    configuration[id].noise_canceler_config.use_noise_canceler = enabled;
     return next_error;
 }
 
@@ -328,7 +340,7 @@ timer_error_t timer_16_bit_get_input_compare_noise_canceler(uint8_t id, bool * c
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *enabled = configuration.noise_canceler_config.use_noise_canceler;
+    *enabled = configuration[id].noise_canceler_config.use_noise_canceler;
     return next_error;
 }
 
@@ -338,7 +350,7 @@ timer_error_t timer_16_bit_set_input_compare_edge_select(uint8_t id, const timer
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.noise_canceler_config.edge_select = edge;
+    configuration[id].noise_canceler_config.edge_select = edge;
     return next_error;
 }
 
@@ -348,7 +360,7 @@ timer_error_t timer_16_bit_get_input_compare_edge_select(uint8_t id, timer_16_bi
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *edge = configuration.noise_canceler_config.edge_select;
+    *edge = configuration[id].noise_canceler_config.edge_select;
     return next_error;
 }
 
@@ -358,7 +370,7 @@ timer_error_t timer_16_bit_get_input_capture_value(uint8_t id, uint16_t * ticks)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *ticks = configuration.icr;
+    *ticks = configuration[id].icr;
     return next_error;
 }
 
@@ -368,7 +380,7 @@ timer_error_t timer_16_bit_set_compare_match_B(uint8_t id, timer_16_bit_compare_
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.compB = compB;
+    configuration[id].compB = compB;
     return next_error;
 }
 
@@ -378,7 +390,7 @@ timer_error_t timer_16_bit_get_compare_match_B(uint8_t id, timer_16_bit_compare_
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *compB = configuration.compB;
+    *compB = configuration[id].compB;
     return next_error;
 }
 
@@ -388,7 +400,7 @@ timer_error_t timer_16_bit_set_waveform_generation(uint8_t id, const timer_16_bi
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.waveform = waveform;
+    configuration[id].waveform = waveform;
     return next_error;
 }
 
@@ -398,7 +410,7 @@ timer_error_t timer_16_bit_get_waveform_generation(uint8_t id, timer_16_bit_wave
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *waveform = configuration.waveform;
+    *waveform = configuration[id].waveform;
     return next_error;
 }
 
@@ -408,7 +420,7 @@ timer_error_t timer_16_bit_set_counter_value(uint8_t id, const uint16_t * const 
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.counter = *ticks;
+    configuration[id].counter = *ticks;
     return next_error;
 }
 
@@ -418,7 +430,7 @@ timer_error_t timer_16_bit_get_counter_value(uint8_t id, uint16_t * const ticks)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *ticks = configuration.counter;
+    *ticks = configuration[id].counter;
     return next_error;
 }
 
@@ -428,7 +440,7 @@ timer_error_t timer_16_bit_set_ocra_register_value(uint8_t id, const uint16_t * 
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.ocra = *ocra;
+    configuration[id].ocra = *ocra;
     return next_error;
 }
 
@@ -438,7 +450,7 @@ timer_error_t timer_16_bit_get_ocra_register_value(uint8_t id, uint16_t * const 
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *ocra = configuration.ocra;
+    *ocra = configuration[id].ocra;
     return next_error;
 }
 
@@ -448,7 +460,7 @@ timer_error_t timer_16_bit_set_ocrb_register_value(uint8_t id, const uint16_t * 
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.ocrb = *ocrb;
+    configuration[id].ocrb = *ocrb;
     return next_error;
 }
 
@@ -458,7 +470,7 @@ timer_error_t timer_16_bit_get_ocrb_register_value(uint8_t id, uint16_t * const 
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *ocrb = configuration.ocrb;
+    *ocrb = configuration[id].ocrb;
     return next_error;
 }
 
@@ -468,7 +480,7 @@ timer_error_t timer_16_bit_get_icr_register_value(uint8_t id, uint16_t * const i
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *icr = configuration.icr;
+    *icr = configuration[id].icr;
     return next_error;
 }
 
@@ -479,7 +491,7 @@ timer_error_t timer_16_bit_init(uint8_t id, timer_16_bit_config_t * const config
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
     (void) config;
-    timer_16_bit_stub_reset();
+    memset(&configuration[id], 0, sizeof(timer_16_bit_stub_configuration_t));
 
     return next_error;
 }
@@ -500,7 +512,7 @@ timer_error_t timer_16_bit_deinit(uint8_t id)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    timer_16_bit_stub_reset();
+    memset(&configuration[id], 0, sizeof(timer_16_bit_stub_configuration_t));
     return next_error;
 }
 
@@ -510,7 +522,7 @@ timer_error_t timer_16_bit_start(uint8_t id)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.started = true;
+    configuration[id].started = true;
     return next_error;
 }
 
@@ -520,7 +532,7 @@ timer_error_t timer_16_bit_stop(uint8_t id)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.started = false;
+    configuration[id].started = false;
     return next_error;
 }
 
@@ -530,6 +542,6 @@ timer_error_t timer_16_bit_is_initialised(const uint8_t id, bool * const initial
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *initialised = configuration.initialised;
+    *initialised = configuration[id].initialised;
     return next_error;
 }

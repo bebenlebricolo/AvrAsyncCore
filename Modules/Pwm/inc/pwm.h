@@ -206,31 +206,36 @@ typedef struct
  * This is done like so because it's quite difficult, from the PWM driver's point of view, to know exactly what the user wants.
  * So instead of providing a complete frontend (i.e : another wrapping api) to the Timer's stack, its easier and clearer to rely on proper
  * timer initialisation instead.
+ * @note Every hardware instance is processed. Any failure is reported as PWM_ERROR_CONFIG.
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
- *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_OK      : all hardware instances initialised successfully
+ *      PWM_ERROR_CONFIG  : at least one hardware instance is invalid or its timer is not initialised
 */
 pwm_error_t pwm_init(void);
 
 /**
- * @brief processes data for the PWM module (essentially used for the software pwm)
+ * @brief Processes data for the PWM module, essentially used for software PWM.
+ * @note Every started software instance is processed, and the first encountered error is returned.
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
- *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_OK             : all started instances processed successfully
+ *      PWM_ERROR_TIMEBASE_ISSUE : timebase interaction failed
+ *      PWM_ERROR_IO_ISSUE       : software PWM pin write failed
 */
 pwm_error_t pwm_process(void);
 
 /**
- * @brief Starts a single PWM. Has no effect if the PWM is already started
+ * @brief Starts a single PWM. A software PWM shall be configured before starting.
+ * @note Calling start on an already started software PWM resets its reference tick.
  * @param index : index of targeted PWM instance within configuration structure @see pwm_config.
  * @param type  : states the type of PWM, either software or hardware.
  *                This is needed because configurations are separated in two different configuration arrays
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
- *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_OK               : operation succeeded
+ *      PWM_ERROR_INDEX_OUT_OF_RANGE : given PWM instance index is out of range
+ *      PWM_ERROR_CONFIG           : invalid PWM type or hardware architecture, or software PWM has a zero period
+ *      PWM_ERROR_IO_ISSUE         : software PWM pin write failed
+ *      PWM_ERROR_TIMEBASE_ISSUE   : software timebase interaction failed
+ *      PWM_ERROR_TIMER_ISSUE      : hardware timer start failed
 */
 pwm_error_t pwm_start(const uint8_t index, const pwm_type_t type);
 
@@ -239,19 +244,24 @@ pwm_error_t pwm_start(const uint8_t index, const pwm_type_t type);
  * @note Every single PWM instance is processed, even if some of them fail to start.
  * The first encountered error is then brought back to the caller for diagnosis purposes.
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
- *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE   : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_OK             : all instances started successfully
+ *      PWM_ERROR_CONFIG         : invalid PWM type or hardware configuration
+ *      PWM_ERROR_IO_ISSUE       : software PWM pin write failed
+ *      PWM_ERROR_TIMEBASE_ISSUE : software timebase interaction failed
+ *      PWM_ERROR_TIMER_ISSUE    : hardware timer start failed
 */
 pwm_error_t pwm_start_all(void);
 
 /**
- * @brief Stops a single PWM. Has no effect if the PWM is already stopped
+ * @brief Stops a single PWM and drives a software PWM pin back to its safe state.
  * @param index : index of targeted PWM instance within configuration structure @see pwm_config.
+ * @param type  : states the type of PWM, either software or hardware.
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
- *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_OK               : operation succeeded
+ *      PWM_ERROR_INDEX_OUT_OF_RANGE : given PWM instance index is out of range
+ *      PWM_ERROR_CONFIG           : invalid PWM type or hardware architecture
+ *      PWM_ERROR_IO_ISSUE         : software PWM pin write failed
+ *      PWM_ERROR_TIMER_ISSUE      : hardware timer stop failed
 */
 pwm_error_t pwm_stop(const uint8_t index, const pwm_type_t type);
 
@@ -260,9 +270,10 @@ pwm_error_t pwm_stop(const uint8_t index, const pwm_type_t type);
  * @note Every single PWM instance is processed, even if some of them fail to stop.
  * The first encountered error is then brought back to the caller for diagnosis purposes.
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
- *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE   : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_OK             : all instances stopped successfully
+ *      PWM_ERROR_CONFIG         : invalid PWM type or hardware configuration
+ *      PWM_ERROR_IO_ISSUE       : software PWM pin write failed
+ *      PWM_ERROR_TIMER_ISSUE    : hardware timer stop failed
 */
 pwm_error_t pwm_stop_all(void);
 
@@ -285,6 +296,10 @@ pwm_error_t pwm_stop_all(void);
  * @warning Reconfiguring a running PWM is not glitch free : timer's registers are not double buffered as a whole, so the currently
  * running period might be truncated or stretched. It is recommended to stop the targeted PWM before reconfiguring it, then start it over.
  * Only the duty cycle can be updated on the fly using @see pwm_hard_update_duty, which is glitch free on 16 bit timers.
+ * @note type shall be PWM_TYPE_SOFTWARE or PWM_TYPE_HARDWARE.
+ * @note Error precedence is type, index, NULL pointers, then configuration values.
+ * @note frequency and clock_freq shall be non-zero, duty_cycle shall not exceed 100, and a software PWM period shall be non-zero.
+ * @note Configurations outside achievable ranges return PWM_ERROR_CONFIG instead of programming a truncated value.
  * @param[in]       index        : pwm instance index as per given in config.c file
  * @param[in]       type         : kind of PWM driver used (either software based or hardware based)
  * @param[in]       clock_freq   : current CPU frequency (note that if CPU frequency changes, output PWM will be off as well)
@@ -309,6 +324,10 @@ pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_pr
  * whereas the reported polarity tells which state the period starts from (either the safe state for software based PWMs,
  * or the state driven by the compare output mode for hardware based ones).
  * Those probed properties can then be fed back to @see pwm_config_single to reproduce the very same configuration.
+ * @note type shall be PWM_TYPE_SOFTWARE or PWM_TYPE_HARDWARE.
+ * @note Error precedence is type, index, NULL pointers, then configuration values.
+ * @note The underlying timer prescaler shall map to a non-zero value.
+ * @note Phase-correct probes also require a non-zero TOP value.
  *
  * @param[in]  index        : index of the targeted PWM instance within the configuration structure @see pwm_config
  * @param[in]  type         : kind of PWM driver used (either software based or hardware based)
@@ -332,10 +351,13 @@ pwm_error_t pwm_probe_config(const uint8_t index, const pwm_type_t type, pwm_pro
  * @warning The generated dead time is symmetric : both switching edges of the complementary pattern are equally delayed.
  *          Half-bridge designs usually require an asymmetric dead time to compensate the slower turn-off of MOSFETs
  *          (gate charge storage), which this driver cannot generate on its own.
+ * @note frequency and clock_freq shall be non-zero, and duty_cycle shall not exceed 100.
  * @param config        : input configuration structure
  * @param clock_freq      : current CPU frequency, used to calculate timer's configuration parameters
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
+ *      PWM_ERROR_OK              : operation succeeded
+ *      PWM_ERROR_INDEX_OUT_OF_RANGE : given timer index is out of range
+ *      PWM_ERROR_CONFIG          : invalid frequency, clock, duty cycle, dead time or timer configuration
  *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
  */
 pwm_error_t pwm_hard_config_complementary(pwm_hard_compl_config_t const * const config, const uint32_t * clock_freq );
@@ -354,7 +376,7 @@ pwm_error_t pwm_hard_config_complementary(pwm_hard_compl_config_t const * const 
  * @param[in] index        : index of targeted PWM instance within the configuration structure @see pwm_config.
  * @param[in] duty_cycle   : new duty cycle, ranging from 0 to 100
  * @return pwm_error_t:
- *      PWM_ERR_OK                    : operation succeeded
+ *      PWM_ERROR_OK                    : operation succeeded
  *      PWM_ERROR_INDEX_OUT_OF_RANGE  : given pwm instance index is out of range
  *      PWM_ERROR_CONFIG              : duty cycle is out of range, or underlying timer is not configured as a valid single PWM
  *      PWM_ERROR_TIMER_ISSUE         : encountered issues when reading or writing underlying timer's registers
@@ -381,7 +403,7 @@ pwm_error_t pwm_hard_update_duty(const uint8_t index, const uint8_t duty_cycle);
  * @param[in] index        : index of targeted PWM instance within the configuration structure @see pwm_config.
  * @param[in] ocr_value    : new raw compare value, which shall not exceed the counter's TOP value
  * @return pwm_error_t:
- *      PWM_ERR_OK                    : operation succeeded
+ *      PWM_ERROR_OK                    : operation succeeded
  *      PWM_ERROR_INDEX_OUT_OF_RANGE  : given pwm instance index is out of range
  *      PWM_ERROR_CONFIG              : compare value is out of the counter's range, or underlying timer is not configured as a valid single PWM
  *      PWM_ERROR_TIMER_ISSUE         : encountered issues when reading or writing underlying timer's registers
@@ -395,7 +417,7 @@ pwm_error_t pwm_hard_update_ocr(const uint8_t index, const uint16_t ocr_value);
  * @param[in] callback  : callback function which will be called when the event is reached
  * @param[in] when      : on what kind of event the callback should be registered
  * @return pwm_error_t
- *      PWM_ERR_OK                      : operation succeeded
+ *      PWM_ERROR_OK                      : operation succeeded
  *      PWM_ERROR_CONFIG                : input do not make sense (probably and issue with the "when" parameter)
  *      PWM_ERROR_INDEX_OUT_OF_RANGE    : targeted index is out of range
  */
@@ -407,7 +429,7 @@ pwm_error_t pwm_soft_register_event(const uint8_t index, const pwm_soft_event_ca
  * @param index : index of targeted software PWM as per configured in static configuration (@see pwm_config.soft)
  * @param when  : what kind of event should be cleared
  * @return pwm_error_t
- *      PWM_ERR_OK                      : operation succeeded
+ *      PWM_ERROR_OK                      : operation succeeded
  *      PWM_ERROR_INDEX_OUT_OF_RANGE    : targeted index is out of range
  *      PWM_ERROR_CONFIG                : input do not make sense (probably and issue with the "when" parameter)
  */
@@ -418,10 +440,15 @@ pwm_error_t pwm_soft_remove_event(const uint8_t index, const pwm_soft_event_t wh
  *
  * @param index
  * @return pwm_error_t
- *      PWM_ERR_OK                      : operation succeeded
+ *      PWM_ERROR_OK                      : operation succeeded
  *      PWM_ERROR_INDEX_OUT_OF_RANGE    : targeted index is out of range
  */
 pwm_error_t pwm_soft_clear_all_events(const uint8_t index);
+
+#ifdef UNIT_TESTING
+/** @brief Resets the internal software PWM state for host-side tests. */
+void pwm_soft_reset_state_for_tests(void);
+#endif
 
 // Static configuration for both software based and hardware based pwms
 extern pwm_static_config_t pwm_config; /** Static compile-time configuration used by this driver (needs to be implemented in config.c)*/
