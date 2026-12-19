@@ -22,13 +22,18 @@ process nodes. There will always be something faster. The point is to do *more*
 with what is already on your desk: to push the hardware to its limits, to leverage
 every bit of the die, and to find the beauty in doing a lot with a few kilobytes.
 
-It is also a deliberate reaction against bloat. Modern vendor stacks and code
-generators produce mountains of indirection in the name of "drivers." Constraint
-breeds craft: when you only have ~2 KB of RAM, every architectural decision has to
-*mean* something. This codebase tries to honour that.
+AvrAsyncCore favours readable, consistent driver interfaces over raw register
+access. That convenience comes with some overhead: a purpose-built driver that
+accesses registers directly can be more compact and faster. The HAL does not
+prevent application-specific optimisations; it provides a clean interface and
+delegates as much work as possible to the hardware.
 
-If that resonates with you — minimalism, craft, sustainability through reuse,
-and squeezing real performance out of humble hardware — you're in the right place.
+Constraint breeds craft: when you only have ~2 KB of RAM, every architectural
+decision has to *mean* something. This codebase tries to make that trade-off
+explicit rather than promise the smallest or fastest solution in every case.
+
+If that resonates with you — readability, minimalism, sustainability through reuse,
+and deliberate engineering on humble hardware — you're in the right place.
 
 ## What it is
 
