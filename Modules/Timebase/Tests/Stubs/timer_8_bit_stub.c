@@ -37,6 +37,8 @@ typedef struct
     uint8_t ocra;
     uint32_t accumulator;
     bool initialised;
+    timer_error_t compute_error;
+    timer_error_t stop_error;
     timer_8_bit_config_t driver_config;
 } configuration_t;
 
@@ -59,6 +61,16 @@ void timer_8_bit_stub_set_initialised(const bool initialised)
     configuration.initialised = initialised;
 }
 
+void timer_8_bit_stub_set_compute_error(const timer_error_t error)
+{
+    configuration.compute_error = error;
+}
+
+void timer_8_bit_stub_set_stop_error(const timer_error_t error)
+{
+    configuration.stop_error = error;
+}
+
 void timer_8_bit_stub_reset(void)
 {
     memset(&configuration, 0, sizeof(configuration_t));
@@ -77,6 +89,10 @@ timer_error_t timer_8_bit_compute_matching_parameters(const uint32_t * const clo
 {
     (void) clock_freq;
     (void) target_freq;
+    if (TIMER_ERROR_OK != configuration.compute_error)
+    {
+        return configuration.compute_error;
+    }
     *prescaler = configuration.prescaler;
     *ocra = configuration.ocra;
     *accumulator = configuration.accumulator;
@@ -405,6 +421,10 @@ timer_error_t timer_8_bit_stop(uint8_t id)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
+    if (TIMER_ERROR_OK != configuration.stop_error)
+    {
+        return configuration.stop_error;
+    }
     return TIMER_ERROR_OK;
 }
 

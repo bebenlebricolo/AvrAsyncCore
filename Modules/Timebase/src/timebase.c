@@ -83,15 +83,24 @@ static inline timebase_error_t setup_8_bit_timer(const uint8_t timebase_id, uint
     }
 
     uint8_t ocra = 0;
+    uint16_t accumulator = 0;
     timebase_internal_config[timebase_id].accumulator.programmed =  0;
-    timer_8_bit_prescaler_selection_t prescaler;
-    timer_8_bit_compute_matching_parameters(clock_freq,
-                                            target_freq,
-                                            &prescaler,
-                                            &ocra,
-                                            &timebase_internal_config[timebase_id].accumulator.programmed);
+    timer_8_bit_prescaler_selection_t prescaler = TIMER8BIT_CLK_NO_CLOCK;
+    timer_error_t ret = timer_8_bit_compute_matching_parameters(clock_freq,
+                                                                target_freq,
+                                                                &prescaler,
+                                                                &ocra,
+                                                                &accumulator);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
 
-    timer_error_t ret = timer_8_bit_stop(timer_id);
+    ret = timer_8_bit_stop(timer_id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
 
     timer_8_bit_config_t config = {0};
     ret = timer_8_bit_get_default_config(&config);
@@ -113,6 +122,7 @@ static inline timebase_error_t setup_8_bit_timer(const uint8_t timebase_id, uint
         return TIMEBASE_ERROR_TIMER_ERROR;
     }
 
+    timebase_internal_config[timebase_id].accumulator.programmed = accumulator;
     return TIMEBASE_ERROR_OK;
 }
 
@@ -132,15 +142,25 @@ static inline timebase_error_t setup_8_bit_async_timer(const uint8_t timebase_id
     }
 
     uint8_t ocra = 0;
+    uint16_t accumulator = 0;
     timebase_internal_config[timebase_id].accumulator.programmed =  0;
-    timer_8_bit_async_prescaler_selection_t prescaler;
-    timer_8_bit_async_compute_matching_parameters(clock_freq,
-                                                  target_freq,
-                                                  &prescaler,
-                                                  &ocra,
-                                                  &timebase_internal_config[timebase_id].accumulator.programmed);
+    timer_8_bit_async_prescaler_selection_t prescaler = TIMER8BIT_ASYNC_CLK_NO_CLOCK;
+    timer_error_t ret = timer_8_bit_async_compute_matching_parameters(clock_freq,
+                                                                      target_freq,
+                                                                      &prescaler,
+                                                                      &ocra,
+                                                                      &accumulator);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
 
-    timer_error_t ret = timer_8_bit_async_stop(timer_id);
+    ret = timer_8_bit_async_stop(timer_id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
     timer_8_bit_async_config_t config = {0};
     ret = timer_8_bit_async_get_default_config(&config);
     if (TIMER_ERROR_OK != ret)
@@ -161,6 +181,7 @@ static inline timebase_error_t setup_8_bit_async_timer(const uint8_t timebase_id
         return TIMEBASE_ERROR_TIMER_ERROR;
     }
 
+    timebase_internal_config[timebase_id].accumulator.programmed = accumulator;
     return TIMEBASE_ERROR_OK;
 }
 
@@ -179,16 +200,21 @@ static inline timebase_error_t setup_16_bit_timer(const uint8_t timebase_id, uin
     }
 
     uint16_t ocra = 0;
+    uint16_t accumulator = 0;
     timebase_internal_config[timebase_id].accumulator.programmed =  0;
-    timer_16_bit_prescaler_selection_t prescaler;
-    timer_16_bit_compute_matching_parameters(clock_freq,
-                                            target_freq,
-                                            TIMER_GENERIC_RESOLUTION_16_BIT,
-                                            &prescaler,
-                                            &ocra,
-                                            &timebase_internal_config[timebase_id].accumulator.programmed);
+    timer_16_bit_prescaler_selection_t prescaler = TIMER16BIT_CLK_NO_CLOCK;
+    timer_error_t ret = timer_16_bit_compute_matching_parameters(clock_freq,
+                                                                 target_freq,
+                                                                 TIMER_GENERIC_RESOLUTION_16_BIT,
+                                                                 &prescaler,
+                                                                 &ocra,
+                                                                 &accumulator);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
 
-    timer_error_t ret = timer_16_bit_stop(timebase_internal_config[timebase_id].timer_id);
+    ret = timer_16_bit_stop(timebase_internal_config[timebase_id].timer_id);
 
     if (TIMER_ERROR_OK != ret)
     {
@@ -215,6 +241,7 @@ static inline timebase_error_t setup_16_bit_timer(const uint8_t timebase_id, uin
         return TIMEBASE_ERROR_TIMER_ERROR;
     }
 
+    timebase_internal_config[timebase_id].accumulator.programmed = accumulator;
     return TIMEBASE_ERROR_OK;
 }
 

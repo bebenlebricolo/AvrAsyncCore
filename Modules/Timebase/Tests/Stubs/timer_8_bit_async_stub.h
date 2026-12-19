@@ -40,6 +40,8 @@ extern "C"
 
 void timer_8_bit_async_stub_set_next_parameters(const timer_8_bit_async_prescaler_selection_t prescaler, const uint8_t ocra, const uint32_t accumulator);
 void timer_8_bit_async_stub_set_initialised(const bool initialised);
+void timer_8_bit_async_stub_set_compute_error(const timer_error_t error);
+void timer_8_bit_async_stub_set_stop_error(const timer_error_t error);
 void timer_8_bit_async_stub_reset(void);
 #ifdef __cplusplus
 }

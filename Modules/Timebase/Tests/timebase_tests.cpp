@@ -48,6 +48,8 @@ public:
         timer_8_bit_stub_reset();
         timer_8_bit_async_stub_reset();
         timer_16_bit_stub_reset();
+        memset(&timebase_internal_config, 0, sizeof(timebase_internal_config));
+        memset(&timebase_static_config, 0, sizeof(timebase_static_config));
 
         timebase_static_config[0].clock_freq = 16'000'000;
         timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_MILLISECONDS;
@@ -331,6 +333,48 @@ TEST_F(TimebaseModuleBasicConfig, test_init_failure_leaves_timebase_uninitialise
         ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_is_initialised(0U, &initialised));
         ASSERT_FALSE(initialised);
     }
+}
+
+TEST_F(TimebaseModuleBasicConfig, test_setup_compute_errors_are_forwarded)
+{
+    timebase_static_config[0].timer.type = TIMER_ARCH_8_BIT;
+    timer_8_bit_stub_set_initialised(true);
+    timer_8_bit_stub_set_compute_error(TIMER_ERROR_CONFIG);
+    timebase_internal_config[0].accumulator.programmed = 5U;
+    ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_init(0U));
+    ASSERT_EQ(0U, timebase_internal_config[0].accumulator.programmed);
+
+    timebase_static_config[0].timer.type = TIMER_ARCH_8_BIT_ASYNC;
+    timer_8_bit_async_stub_set_initialised(true);
+    timer_8_bit_async_stub_set_compute_error(TIMER_ERROR_CONFIG);
+    timebase_internal_config[0].accumulator.programmed = 5U;
+    ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_init(0U));
+    ASSERT_EQ(0U, timebase_internal_config[0].accumulator.programmed);
+
+    timebase_static_config[0].timer.type = TIMER_ARCH_16_BIT;
+    timer_16_bit_stub_set_initialised(true);
+    timer_16_bit_stub_set_compute_error(TIMER_ERROR_CONFIG);
+    timebase_internal_config[0].accumulator.programmed = 5U;
+    ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_init(0U));
+    ASSERT_EQ(0U, timebase_internal_config[0].accumulator.programmed);
+}
+
+TEST_F(TimebaseModuleBasicConfig, test_setup_stop_errors_are_forwarded)
+{
+    timebase_static_config[0].timer.type = TIMER_ARCH_8_BIT;
+    timer_8_bit_stub_set_initialised(true);
+    timer_8_bit_stub_set_stop_error(TIMER_ERROR_CONFIG);
+    ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_init(0U));
+
+    timebase_static_config[0].timer.type = TIMER_ARCH_8_BIT_ASYNC;
+    timer_8_bit_async_stub_set_initialised(true);
+    timer_8_bit_async_stub_set_stop_error(TIMER_ERROR_CONFIG);
+    ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_init(0U));
+
+    timebase_static_config[0].timer.type = TIMER_ARCH_16_BIT;
+    timer_16_bit_stub_set_initialised(true);
+    timer_16_bit_stub_set_stop_error(TIMER_ERROR_CONFIG);
+    ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_init(0U));
 }
 
 TEST_F(TimebaseModuleBasicConfig, test_timer_initialisation)
