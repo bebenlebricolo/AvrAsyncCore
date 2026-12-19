@@ -201,6 +201,23 @@ TEST(adc_stack_tests, adc_stack_guard_null)
     }
 }
 
+TEST(adc_stack_tests, null_lookup_output_is_rejected)
+{
+    volatile adc_stack_t registered_channels;
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_reset(&registered_channels));
+    for (uint8_t i = 0U; i < 3U; i++)
+    {
+        ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_register_channel(&registered_channels, mux_lookup_table[i]));
+    }
+    registered_channels.index = 1U;
+
+    EXPECT_EQ(ADC_STACK_ERROR_NULL_POINTER, adc_stack_find_channel(&registered_channels, ADC_MUX_ADC0, NULL));
+    EXPECT_EQ(ADC_STACK_ERROR_NULL_POINTER, adc_stack_get_next(&registered_channels, NULL));
+    EXPECT_EQ(ADC_STACK_ERROR_NULL_POINTER, adc_stack_get_current(&registered_channels, NULL));
+    EXPECT_EQ(3U, registered_channels.count);
+    EXPECT_EQ(1U, registered_channels.index);
+}
+
 TEST(adc_stack_tests, get_next)
 {
     const uint8_t max_registered_values = 11U;

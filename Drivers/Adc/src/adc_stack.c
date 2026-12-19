@@ -176,7 +176,7 @@ adc_stack_error_t adc_stack_unregister_channel(volatile adc_stack_t * const stac
 adc_stack_error_t adc_stack_find_channel(volatile adc_stack_t * const stack, volatile const adc_mux_t channel, volatile adc_channel_pair_t ** pair)
 {
     adc_stack_error_t ret = ADC_STACK_ERROR_OK;
-    if (NULL == stack)
+    if (NULL == stack || NULL == pair)
     {
         ret = ADC_STACK_ERROR_NULL_POINTER;
     }
@@ -216,7 +216,7 @@ adc_stack_error_t adc_stack_find_channel(volatile adc_stack_t * const stack, vol
 adc_stack_error_t adc_stack_get_next(volatile adc_stack_t * const stack, volatile adc_channel_pair_t ** pair)
 {
     adc_stack_error_t ret = ADC_STACK_ERROR_OK;
-    if (NULL == stack)
+    if (NULL == stack || NULL == pair)
     {
         ret = ADC_STACK_ERROR_NULL_POINTER;
     }
@@ -243,7 +243,7 @@ adc_stack_error_t adc_stack_get_next(volatile adc_stack_t * const stack, volatil
 adc_stack_error_t adc_stack_get_current(volatile adc_stack_t * const stack, volatile adc_channel_pair_t ** pair)
 {
     adc_stack_error_t ret = ADC_STACK_ERROR_OK;
-    if (NULL == stack)
+    if (NULL == stack || NULL == pair)
     {
         ret = ADC_STACK_ERROR_NULL_POINTER;
     }
