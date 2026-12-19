@@ -15,6 +15,13 @@ and `Tests/`. Findings sorted by severity.
 > uncovered. A new follow-up finding, **T16-C2**, is added below for the
 > unchecked public `timer_16_bit_prescaler_from_value` pointer.
 
+> **Transverse NULL/OOB pass 2026-12-19** (branch `flat_oob_memory_sanity_fixes`,
+> 12 code/test commits on top of `main` at `2008257`, not merged at the time of
+> this note): **T16-C2** is **FIXED IN CODE** in `3bceb0b` — see the status line on
+> the finding below. No other finding in this file is reclassified; N1 remains open
+> and the invalid-range validation gap noted above is unchanged. Evidence is
+> host-test only (20 Timer_16_bit tests); no hardware-in-the-loop validation.
+
 ## CRITICAL
 
 ### T16-C1 — No NULL checks on the 13 handle pointers (recalibrated from T16-M5, second pass)
@@ -30,6 +37,18 @@ and `Tests/`. Findings sorted by severity.
 ### T16-C2 — Public `prescaler_from_value` dereferences an unchecked pointer (follow-up)
 - **Status (2026-12-19)**: OPEN — CONFIRMED by direct reading of the public
   header and current source on `main`.
+- **Status (2026-12-19, transverse branch `flat_oob_memory_sanity_fixes`)**:
+  FIXED IN CODE — commit `3bceb0b`. `timer_16_bit_prescaler_from_value` now
+  returns the documented `TIMER16BIT_CLK_NO_CLOCK` sentinel when
+  `input_prescaler` is NULL, before the lookup loop dereferences it. The public
+  signature is preserved (sentinel return, not a new error-returning API), the
+  NULL contract is documented in the header, and the sentinel name in the
+  existing brief was corrected. Tests cover the lookup regressions; 20
+  Timer_16_bit host tests in the executable. The six PWM/Timebase module
+  prescaler stubs were aligned with the same NO_CLOCK NULL contract in `13a79c0`
+  (test stubs only, no production behavior change). Host-test evidence only; no
+  hardware-in-the-loop validation, and this does not prove the whole driver —
+  other findings keep their status.
 - **Refs**: `inc/timer_16_bit.h:516-522` (public API, no non-NULL precondition),
   `src/timer_16_bit.c:57-67` (the loop dereferences `input_prescaler` at line 61).
 - **Impact**: `timer_16_bit_prescaler_from_value(NULL)` is reachable from
@@ -105,3 +124,8 @@ and `Tests/`. Findings sorted by severity.
   NULL handle fields (C1); NULL/zero compute parameters (M5); TIFR flag-mask write on
   init (M3 — real W1C semantics remain hardware-only); pre-clocked timer at init (CS
   bits cleared).
+- **Update 2026-12-19 (transverse branch `flat_oob_memory_sanity_fixes`)** — now
+  covered: NULL input to `timer_16_bit_prescaler_from_value` returns
+  `TIMER16BIT_CLK_NO_CLOCK` (T16-C2, fixed in `3bceb0b`; lookup regressions tested).
+  Real `set_counter_value` access order (M2, flat-stub-invisible) and invalid ICR
+  enum/range validation remain open.

@@ -3,6 +3,32 @@
 Static review of `inc/timebase.h`, `inc/timebase_internal.h`, `src/timebase.c` and
 `Tests/` (401 lines). Findings sorted by severity.
 
+## Transverse fix pass status — 2026-12-19
+
+On branch `flat_oob_memory_sanity_fixes` (base main `2008257`), **TB-C1** and
+**TB-M5** are **FIXED IN CODE** for the two named conversion APIs
+(`timebase_compute_period_from_frequency` and
+`timebase_compute_frequency_from_period`) only; every other Timebase finding
+below remains **OPEN**. The original findings, references and severity counts are
+retained unchanged as a historical snapshot; this section is the current status
+authority and supersedes the earlier 2026-12-19 follow-up note below only for the
+IDs and APIs listed here.
+
+**Validation performed:** 10 Timebase tests pass, within the transverse branch
+total of 232 tests across 12 host executables plus a successful AVR `MinSizeRel`
+build; two independent reviews report no remaining blocker. No
+hardware-in-the-loop test was run. **FIXED IN CODE** therefore means the change
+and host/AVR build evidence exist, not that target hardware behavior is proven.
+Only the scoped IDs/APIs are marked fixed; the Timebase module as a whole is not
+proven.
+
+| Finding(s) | Status | Evidence and remaining limits |
+|---|---|---|
+| **TB-C1** | **FIXED IN CODE** (named APIs only) | `7123b1c`: `timebase_compute_period_from_frequency` now validates `id` with `is_index_valid` (`TIMEBASE_ERROR_INVALID_INDEX`) and rejects NULL `frequency`/`period` (`TIMEBASE_ERROR_NULL_POINTER`) before any dereference or `timebase_static_config[id]` access; Doxygen return contract completed. Follow-up `52936e0` documents the `funit` parameter and adds precedence tests (index validation takes precedence over the NULL checks). Target hardware not validated. |
+| **TB-M5** | **FIXED IN CODE** (named APIs only) | `7123b1c`: both `timebase_compute_period_from_frequency` and `timebase_compute_frequency_from_period` now validate `id` before accessing `timebase_static_config[id]` and check their pointers consistently; invalid-id and NULL regression tests added, with the precedence cases from `52936e0`. |
+| **Adjacent scope note** | **OPEN** | `timebase_compute_timer_parameters` id validation was **not in the agreed scope** of this pass and remains open: it still checks only its output pointers and calls `convert_timescale_to_frequency(id, ...)` without `is_index_valid(id)` (`src/timebase.c:244`). |
+| **TB-M1–M4, M6, M7, N1, N2** | **OPEN** | Not fixed in this pass. **TB-M6** (division by zero / silent truncation) and all other findings remain open; the **TB-M4** start-contract and **TB-N2** deinit-contract decisions are still pending before final severity assignment. |
+
 > **Follow-up 2026-12-19**: no functional Timebase change has been made since
 > the original review; the findings remain open in the current code.
 > - **TB-C1** remains **CRITICAL** for the reachable NULL dereference and
@@ -23,6 +49,7 @@ Static review of `inc/timebase.h`, `inc/timebase_internal.h`, `src/timebase.c` a
 ## CRITICAL
 
 ### TB-C1 — `timebase_compute_period_from_frequency` NULL-derefs `frequency` and never validates `id` (new, second pass)
+> **Status 2026-12-19: FIXED IN CODE** for the two named conversion APIs in `7123b1c` (doc/precedence follow-up `52936e0`); see the status section above. The text below is the original snapshot.
 - **Refs**: `src/timebase.c:370-399` — no NULL check on `frequency`/`period`
   (dereferenced at `:387-399`) and no `is_index_valid(id)` although the doc promises
   `TIMEBASE_ERROR_INVALID_INDEX`. NULL `frequency` → NULL deref from an app call
@@ -58,6 +85,7 @@ Static review of `inc/timebase.h`, `inc/timebase_internal.h`, `src/timebase.c` a
   starts the timer itself. Not documented in the header.
 
 ### TB-M5 — `compute_period_from_frequency` / `compute_frequency_from_period` don't validate `id`
+> **Status 2026-12-19: FIXED IN CODE** for the two named conversion APIs in `7123b1c` (doc/precedence follow-up `52936e0`); see the status section above. The text below is the original snapshot.
 - **Refs**: `src/timebase.c:~380`, `:~520` — `timebase_static_config[id]` accessed without
   `is_index_valid` → OOB on invalid id (all other public functions validate). NULL
   checks are also inconsistent between the two functions.

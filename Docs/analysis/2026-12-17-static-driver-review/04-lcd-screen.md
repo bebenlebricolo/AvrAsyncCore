@@ -4,6 +4,27 @@ Static review of `inc/HD44780_lcd.h`, `inc/HD44780_lcd_private.h`,
 `src/HD44780_lcd.c` (1216 lines, I2C backpack PCF8574, 4-bit mode) and `Tests/`.
 Findings sorted by severity.
 
+## Transverse fix pass status — 2026-12-19
+
+On branch `flat_oob_memory_sanity_fixes` (base main `2008257`), **LCD-C1** and
+**LCD-M3** are **FIXED IN CODE**; every other LCD finding below remains **OPEN**.
+The original findings, references and severity counts are retained unchanged as a
+historical snapshot; this section is the current status authority and supersedes
+the earlier 2026-12-19 follow-up note below only for the IDs listed here.
+
+**Validation performed:** 21 LCD tests pass, within the transverse branch total
+of 232 tests across 12 host executables plus a successful AVR `MinSizeRel`
+build; two independent reviews report no remaining blocker. No
+hardware-in-the-loop test was run. **FIXED IN CODE** therefore means the change
+and host/AVR build evidence exist, not that target hardware behavior is proven.
+Only the scoped IDs are marked fixed; the LCD module as a whole is not proven.
+
+| Finding(s) | Status | Evidence and remaining limits |
+|---|---|---|
+| **LCD-C1** | **FIXED IN CODE** | `28ced74`: `hd44780_lcd_print` rejects a NULL `buffer` with `HD44780_LCD_ERROR_NULL_POINTER` before the sequencer store, so the first `process()` can no longer dereference NULL. Header return contract updated; regression tests cover the rejected requests. Target hardware not validated. |
+| **LCD-M3** | **FIXED IN CODE** | `28ced74`: the same guard returns `HD44780_LCD_ERROR_SIZE_ERROR` for `length == 0` or `length > HD44780_LCD_MAX_CHARACTERS` before any sequencer access, enforcing the documented contract. Follow-up `11f3ee6` excludes these print argument errors (`NULL_POINTER`/`SIZE_ERROR`) from the `process()` device `error_count`, so repeated caller mistakes cannot latch `MAX_ERROR_COUNT_HIT` on a healthy display; `last_error` reporting and genuine I2C error counting are preserved. |
+| **LCD-M1, M2, M4–M7, N1–N7** | **OPEN** | Not in the agreed transverse scope. Ordering constraint unchanged: **M6 still precedes M1** — fix the parameter-wipe bug first, then re-test both shift directions, otherwise M1 remains hidden. |
+
 > **Follow-up 2026-12-19**: no functional LCD change has been made since the
 > original review; the findings remain open in the current code. Impact and
 > severity corrections:
@@ -30,6 +51,7 @@ Findings sorted by severity.
 ## CRITICAL
 
 ### LCD-C1 — `hd44780_lcd_print` never NULL-checks `buffer` (new, second pass; verified)
+> **Status 2026-12-19: FIXED IN CODE** in `28ced74` (error-count follow-up `11f3ee6`); see the status section above. The text below is the original snapshot.
 - **Refs**: `src/HD44780_lcd.c:480-501` (no NULL check; `HD44780_LCD_ERROR_NULL_POINTER`
   exists in the enum but is never returned by this function), dereferenced at `:1200`
   on the first `process()` call.
@@ -53,6 +75,7 @@ Findings sorted by severity.
 - Calling it → link error. Breaks the project init/deinit lifecycle pattern.
 
 ### LCD-M3 — `hd44780_lcd_print` ignores its documented contract
+> **Status 2026-12-19: FIXED IN CODE** in `28ced74` (error-count follow-up `11f3ee6`); see the status section above. The text below is the original snapshot.
 - **Refs**: `src/HD44780_lcd.c:480-505` vs doc `inc/HD44780_lcd.h:404-412`
 - No NULL check on `buffer` (dereferenced later at `src/HD44780_lcd.c:1200`) and no
   `HD44780_LCD_ERROR_SIZE_ERROR` for `length == 0` or over capacity — `length == 0`

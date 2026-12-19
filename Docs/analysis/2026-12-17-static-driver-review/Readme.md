@@ -59,6 +59,42 @@ for this branch mean **FIXED IN CODE**, with target validation still required
 for ISR/main races, real W1C behavior and peripheral timing. See `02-adc.md` for
 the finding-by-finding evidence and `00-cross-cutting.md` for the global impact.
 
+## Transverse NULL/OOB fix-pass amendment — 2026-12-19
+
+Branch `flat_oob_memory_sanity_fixes` (12 code/test commits, based on `main` at
+`2008257` — which already merges the ADC fix pass via PR #46 — and not merged
+back at the time of writing) fixes a scoped set of reachable NULL-dereference /
+OOB findings: **X-M1 (IO portion only)**, **T8-C3**, **T8A-C3**, **T16-C2**,
+**LCD-C1**, **LCD-M3**, **PWM-M2**, **TB-C1**, **TB-M5** and **I2C-N1**. No
+other finding is marked fixed by this pass, and no whole component is claimed
+proven.
+
+Unlike the earlier read-only follow-up, this pass compiled and ran the tests:
+232 host tests across the 12 host executables plus the AVR `MinSizeRel` build,
+then two independent reviews with no remaining blocker. **No
+hardware-in-the-loop validation was run.** Here **FIXED IN CODE** means the
+cited change and its host-test evidence exist on the branch; target validation
+(real W1C behavior, peripheral timing, ISR/main races) is still required. Where
+this amendment disagrees with the earlier 2026-12-19 read-only follow-up
+(notably T8-C3/T8A-C3/T16-C2, listed OPEN there), this amendment is
+authoritative.
+
+| Scoped ID | Commit(s) | FIXED IN CODE — change and test evidence on the branch |
+|---|---|---|
+| X-M1 (IO handle pointers only) | `1d32e0e` | New `IO_ERROR_NULL_HANDLE`; all 13 application-wired register pointers validated before init/deinit register access, selected `pin_reg`/`port_reg` rechecked in read/write hot paths; failed deinit keeps the driver initialised. Tests cover every pointer and rejected register access. The same commit completes the `io_read`/`io_write` Doxygen `@return` lists, closing the IO-M2 `io_read` doc gap. (Timer/ADC portions of X-M1 were already fixed on `main` / via PR #46.) |
+| T8-C3 | `a086ae7` | `timer_8_bit_prescaler_from_value(NULL)` returns the documented NO_CLOCK sentinel instead of dereferencing NULL; signature preserved. Tests: NULL, valid and unknown lookups; PWM/Timebase prescaler stubs aligned in `13a79c0`. |
+| T8A-C3 | `e1287a9` | Same NULL → NO_CLOCK guard in `timer_8_bit_async_prescaler_from_value`; lookup regression tests; stubs aligned in `13a79c0`. |
+| T16-C2 | `3bceb0b` | Same NULL → NO_CLOCK guard in `timer_16_bit_prescaler_from_value`; lookup regression tests; stubs aligned in `13a79c0`. |
+| LCD-C1, LCD-M3 | `28ced74`, `11f3ee6` | `hd44780_lcd_print` rejects NULL `buffer` (`NULL_POINTER`) and zero/excessive `length` (`SIZE_ERROR`) before the command sequencer stores the message, so the first `process()` no longer reads `buffer[0]` on an invalid request. Tests: rejected requests, sequencer inactivity, valid boundaries; `11f3ee6` keeps these argument errors out of the device error counter. |
+| PWM-M2 | `c0a4897`, `e1f92e3` | New `PWM_ERROR_NULL_POINTER` (appended, existing values unchanged); `pwm_config_single`/`pwm_probe_config` reject NULL `properties`/`clock_freq` before any dereference or driver dispatch, index-error precedence preserved. Regression tests for hardware and software calls; PWM timebase stub mirrors the Timebase guards (`e1f92e3`). |
+| TB-C1, TB-M5 | `7123b1c`, `52936e0` | `timebase_compute_period_from_frequency` and `timebase_compute_frequency_from_period` validate `id` before touching `timebase_static_config` and reject NULL input/output pointers; index-before-NULL precedence pinned by combined invalid-id + NULL tests; Doxygen return contracts completed. |
+| I2C-N1 | `4e6b217` | `i2c_is_master_buffer_locked` validates `id` before reading `master_buffer` and fails closed (`true`) on an unknown instance; bool API preserved. Tests: invalid ids in both lock states. |
+
+Adjacent gap deliberately left out: `timebase_compute_timer_parameters` (directly
+and via `convert_timescale_to_frequency`) still indexes
+`timebase_static_config[id]` without an `is_index_valid(id)` check. That id gap
+is adjacent to TB-C1/TB-M5 but **remains outside this pass** and stays open.
+
 ## Amendment — 2026-12-17 (second independent pass merged)
 
 This report was amended on 2026-12-17 after a second, fully independent static review
@@ -139,17 +175,17 @@ assigned under the 2026-12-17 legend and are retained only as historical counts.
 
 | Component | CRITICAL | MAJOR | MINOR | Follow-up status (2026-12-19) | Detail file |
 |---|---:|---:|---:|---|---|
-| Io | 2 | 1 | 6 | Code fixes present; global PUD side effect and `io_read` documentation need follow-up. | [01-io.md](01-io.md) |
-| Adc | 1 | 8 | 6 | Fixes present on `adc_fixes_after_analysis` for M1–M10/N1–N8; M10/N7/N8 were added during review and are excluded from the original counts. Target hardware validation remains pending. | [02-adc.md](02-adc.md) |
-| I2c | 2 | 16 | 5 | C1/C2 fixed; M2/M7/M12 partial; M8 not confirmed as written; M10/M11 open. | [03-i2c.md](03-i2c.md) |
-| Lcd_screen | 1 | 7 | 7 | Open in the current code; LCD-M4 and LCD-N2 impacts reinterpreted. | [04-lcd-screen.md](04-lcd-screen.md) |
-| Timer_8_bit | 2 | 4 | 3 | C/M code fixes present; T8-C1 severity reinterpreted as MAJOR; N1–N3 and new T8-C3 open. | [05-timer-8-bit.md](05-timer-8-bit.md) |
-| Timer_8_bit_async | 2 | 4 | 1 | Fixes present except T8A-M3 hardware validation; T8A-C1 severity reinterpreted as MAJOR; new T8A-C3 open. | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
-| Timer_16_bit | 1 | 5 | 1 | C/M code fixes present; handle count corrected to 13; N1 and new T16-C2 open. | [07-timer-16-bit.md](07-timer-16-bit.md) |
+| Io | 2 | 1 | 6 | Code fixes present on `main`. X-M1 IO handle-pointer portion FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`1d32e0e`), which also closes the `io_read` `IO_ERROR_CONFIG` doc gap (IO-M2); the global PUD side effect still needs follow-up. | [01-io.md](01-io.md) |
+| Adc | 1 | 8 | 6 | Fixes for M1–M10/N1–N8 merged on `main` via PR #46 (`2008257`); M10/N7/N8 were added during review and are excluded from the original counts. Target hardware validation remains pending. | [02-adc.md](02-adc.md) |
+| I2c | 2 | 16 | 5 | C1/C2 fixed; M2/M7/M12 partial; M8 not confirmed as written; M10/M11 open. I2C-N1 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`4e6b217`); other N findings unchanged. | [03-i2c.md](03-i2c.md) |
+| Lcd_screen | 1 | 7 | 7 | LCD-C1/LCD-M3 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`28ced74`, error-count exclusion `11f3ee6`); all other findings open. LCD-M4 and LCD-N2 impacts reinterpreted. | [04-lcd-screen.md](04-lcd-screen.md) |
+| Timer_8_bit | 2 | 4 | 3 | C/M code fixes present on `main`; T8-C1 severity reinterpreted as MAJOR; N1–N3 open. T8-C3 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`a086ae7`). | [05-timer-8-bit.md](05-timer-8-bit.md) |
+| Timer_8_bit_async | 2 | 4 | 1 | Fixes present on `main` except T8A-M3 hardware validation; T8A-C1 severity reinterpreted as MAJOR. T8A-C3 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`e1287a9`). | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
+| Timer_16_bit | 1 | 5 | 1 | C/M code fixes present on `main`; handle count corrected to 13; N1 open. T16-C2 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`3bceb0b`). | [07-timer-16-bit.md](07-timer-16-bit.md) |
 | Timer_generic | 0 | 1 | 4 | M1/N4 fixed; N1–N3 open; no follow-up severity change. | [08-timer-generic.md](08-timer-generic.md) |
 | Uart | 1 | 4 | 5 | M1–M4 open; UART-C1 not confirmed as described; UART-N2 severity depends on the callback contract. | [09-uart.md](09-uart.md) |
-| Pwm | 1 | 4 | 2 | All findings open; PWM-M2 remains CRITICAL; PWM-M3/M5 overlap noted. | [10-pwm.md](10-pwm.md) |
-| Timebase | 1 | 7 | 2 | All findings open; TB-M4 severity depends on the intended start contract; TB-M6 corrected. | [11-timebase.md](11-timebase.md) |
+| Pwm | 1 | 4 | 2 | PWM-M2 (CRITICAL) FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`c0a4897`); all other findings open; PWM-M3/M5 overlap noted. | [10-pwm.md](10-pwm.md) |
+| Timebase | 1 | 7 | 2 | TB-C1/TB-M5 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`7123b1c`, `52936e0`); all other findings open, including the adjacent `timebase_compute_timer_parameters` id gap (outside this pass). TB-M4 severity depends on the intended start contract; TB-M6 corrected. | [11-timebase.md](11-timebase.md) |
 | Cross-cutting | — | — | — | Original systemic statements are historical; see the dated status table in the file. | [00-cross-cutting.md](00-cross-cutting.md) |
 
 ## How to use these files

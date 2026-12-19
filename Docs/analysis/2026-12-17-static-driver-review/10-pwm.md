@@ -4,6 +4,27 @@ Static review of `inc/pwm.h`, `src/pwm.c` (3252 lines: hard PWM on 8/16-bit time
 complementary outputs with dead time, software PWM) and `Tests/` (2409 lines).
 Findings sorted by severity.
 
+## Transverse fix pass status — 2026-12-19
+
+On branch `flat_oob_memory_sanity_fixes` (base main `2008257`), **PWM-M2** is
+**FIXED IN CODE**; every other PWM finding below remains **OPEN**. The original
+findings, references and severity counts (including PWM-M2's historical placement
+under the MAJOR heading and its later recalibration to CRITICAL) are retained
+unchanged as a historical snapshot; this section is the current status authority
+and supersedes the earlier 2026-12-19 follow-up note below only for PWM-M2.
+
+**Validation performed:** 35 PWM tests pass, within the transverse branch total
+of 232 tests across 12 host executables plus a successful AVR `MinSizeRel`
+build; two independent reviews report no remaining blocker. No
+hardware-in-the-loop test was run. **FIXED IN CODE** therefore means the change
+and host/AVR build evidence exist, not that target hardware behavior is proven.
+Only PWM-M2 is marked fixed; the PWM module as a whole is not proven.
+
+| Finding(s) | Status | Evidence and remaining limits |
+|---|---|---|
+| **PWM-M2** | **FIXED IN CODE** | `c0a4897`: `PWM_ERROR_NULL_POINTER` appended to `pwm_error_t`; both `pwm_config_single` and `pwm_probe_config` now reject NULL `properties`/`clock_freq` before any dereference, and the Doxygen return contracts list the new code. Follow-up `e1f92e3` aligns the timebase test stub with the guarded conversions and completes the `pwm_config_single` documentation. Target hardware not validated. |
+| **PWM-M1, M3, M4, M5, N1, N2** | **OPEN** | Not in the agreed transverse scope; the earlier follow-up interpretations below (M1 test gap, M3/M5 overlap, M5 severity) still apply. |
+
 > **Follow-up 2026-12-19**: no functional PWM change has been made since the
 > original review; all findings below remain open in the current code.
 > - **PWM-M2** remains **CRITICAL** despite its historical placement under the
@@ -31,6 +52,7 @@ Findings sorted by severity.
   the **wrong timer**.
 
 ### PWM-M2 — No `PWM_ERROR_NULL_POINTER`; two public functions dereference unchecked pointers (recalibrated MAJOR → CRITICAL: NULL deref reachable from an app call)
+> **Status 2026-12-19: FIXED IN CODE** in `c0a4897` (stub/doc follow-up `e1f92e3`); see the status section above. The text below is the original snapshot.
 - **Refs**: `inc/pwm.h:44-52` (enum lacks it), `pwm.c:380` (`pwm_config_single`),
   `:1358` (`pwm_probe_config`) — `properties`/`clock_freq` dereferenced without NULL
   check. Only `pwm_hard_config_complementary` (`:1453`) checks.

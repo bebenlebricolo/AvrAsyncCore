@@ -19,6 +19,13 @@ and `Tests/`. Findings sorted by severity.
 > public `timer_8_bit_prescaler_from_value` pointer. It is not covered by the
 > T8-C2 handle checks or the T8-M3 compute-helper guards.
 
+> **Transverse NULL/OOB pass 2026-12-19** (branch `flat_oob_memory_sanity_fixes`,
+> 12 code/test commits on top of `main` at `2008257`, not merged at the time of
+> this note): **T8-C3** is **FIXED IN CODE** in `a086ae7` — see the status line on
+> the finding below. No other finding in this file is reclassified; N1–N3 remain
+> open and the T8-C1 severity reinterpretation above is unchanged. Evidence is
+> host-test only (17 Timer_8_bit tests); no hardware-in-the-loop validation.
+
 ## CRITICAL
 
 ### T8-C1 — WGM2 is never written by the unitary waveform setter (operator precedence; current severity: MAJOR)
@@ -52,6 +59,17 @@ and `Tests/`. Findings sorted by severity.
 ### T8-C3 — Public `prescaler_from_value` dereferences an unchecked pointer (follow-up)
 - **Status (2026-12-19)**: OPEN — CONFIRMED by direct reading of the public
   header and current source on `main`.
+- **Status (2026-12-19, transverse branch `flat_oob_memory_sanity_fixes`)**:
+  FIXED IN CODE — commit `a086ae7`. `timer_8_bit_prescaler_from_value` now
+  returns the documented `TIMER8BIT_CLK_NO_CLOCK` sentinel when
+  `input_prescaler` is NULL, before the lookup loop dereferences it. The public
+  signature is preserved (sentinel return, not a new error-returning API) and
+  the NULL contract is documented in the header. Tests cover NULL, valid and
+  unknown lookup values; 17 Timer_8_bit host tests in the executable. The six
+  PWM/Timebase module prescaler stubs were aligned with the same NO_CLOCK NULL
+  contract in `13a79c0` (test stubs only, no production behavior change).
+  Host-test evidence only; no hardware-in-the-loop validation, and this does not
+  prove the whole driver — other findings keep their status.
 - **Refs**: `inc/timer_8_bit.h:441-447` (public API, no non-NULL precondition),
   `src/timer_8_bit.c:64-74` (the loop dereferences `input_prescaler` at line 68).
 - **Impact**: `timer_8_bit_prescaler_from_value(NULL)` is reachable from
@@ -132,3 +150,7 @@ and `Tests/`. Findings sorted by severity.
   the real write-1-to-clear semantics remain verifiable on hardware only, the flat-memory
   stub records the written value); pre-clocked timer at init (M4); NULL handle fields
   (C2); NULL/zero compute parameters (M3).
+- **Update 2026-12-19 (transverse branch `flat_oob_memory_sanity_fixes`)** — now
+  covered: NULL input to `timer_8_bit_prescaler_from_value` returns
+  `TIMER8BIT_CLK_NO_CLOCK` (T8-C3, fixed in `a086ae7`; NULL, valid and unknown lookup
+  values tested). deinit on a non-initialized timer (T8-N3) remains open.
