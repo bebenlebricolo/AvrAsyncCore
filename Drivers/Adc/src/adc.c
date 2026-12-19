@@ -49,7 +49,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #define ADC_1V1_MILLIVOLT   1100U
 
 
-/* Holds the current configuration of the ADC module */
+/* Holds the current configuration of the ADC module
+ * ISR reads of this configuration are made inside ADC_ATOMIC_BLOCK sections
+ */
 static struct
 {
     adc_config_hal_t base_config;
@@ -489,13 +491,13 @@ adc_error_t adc_read_millivolt(const adc_mux_t channel, adc_millivolts_t * const
 #ifdef UNIT_TESTING
 void adc_isr_handler(void)
 {
-    if (internal_configuration.is_initialised
-        && internal_configuration.base_config.using_interrupt
-        && is_handle_initialised(&internal_configuration.base_config.handle)
-        && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK))
-        && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIF_MSK)))
+    ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
     {
-        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        if (internal_configuration.is_initialised
+            && internal_configuration.base_config.using_interrupt
+            && is_handle_initialised(&internal_configuration.base_config.handle)
+            && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK))
+            && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIF_MSK)))
         {
             /* Simulate the automatic ADIF clear on ADC vector entry. */
             clear_conversion_interrupt_flag();
@@ -509,12 +511,12 @@ void adc_isr_handler(void)
 #else
 void adc_isr_handler(void)
 {
-    if (internal_configuration.is_initialised
-        && internal_configuration.base_config.using_interrupt
-        && is_handle_initialised(&internal_configuration.base_config.handle)
-        && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK)))
+    ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
     {
-        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        if (internal_configuration.is_initialised
+            && internal_configuration.base_config.using_interrupt
+            && is_handle_initialised(&internal_configuration.base_config.handle)
+            && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK)))
         {
             /* ADC vector entry cleared ADIF and proves that a conversion completed. */
             (void)extract_data_from_adc_regs();
