@@ -210,6 +210,10 @@ TEST(timebase_module_tests, test_compute_period_from_frequency_rejects_invalid_i
     timebase_error_t ret = timebase_compute_period_from_frequency(TIMEBASE_MAX_MODULES, &frequency, TIMEBASE_FREQUENCY_HZ, &period);
     ASSERT_EQ(TIMEBASE_ERROR_INVALID_INDEX, ret);
 
+    // Combined invalid id + NULL input/output pointers: index validation takes precedence over the NULL checks
+    ret = timebase_compute_period_from_frequency(TIMEBASE_MAX_MODULES, nullptr, TIMEBASE_FREQUENCY_HZ, nullptr);
+    ASSERT_EQ(TIMEBASE_ERROR_INVALID_INDEX, ret);
+
     // NULL input/output pointers must be rejected before any dereference
     ret = timebase_compute_period_from_frequency(0U, nullptr, TIMEBASE_FREQUENCY_HZ, &period);
     ASSERT_EQ(TIMEBASE_ERROR_NULL_POINTER, ret);
@@ -225,6 +229,10 @@ TEST(timebase_module_tests, test_compute_frequency_from_period_rejects_invalid_i
 
     // Invalid id must be rejected before any access to timebase_static_config[id]
     timebase_error_t ret = timebase_compute_frequency_from_period(TIMEBASE_MAX_MODULES, &period, TIMEBASE_FREQUENCY_HZ, &frequency);
+    ASSERT_EQ(TIMEBASE_ERROR_INVALID_INDEX, ret);
+
+    // Combined invalid id + NULL input/output pointers: index validation takes precedence over the NULL checks
+    ret = timebase_compute_frequency_from_period(TIMEBASE_MAX_MODULES, nullptr, TIMEBASE_FREQUENCY_HZ, nullptr);
     ASSERT_EQ(TIMEBASE_ERROR_INVALID_INDEX, ret);
 
     // NULL input/output pointers must be rejected before any dereference

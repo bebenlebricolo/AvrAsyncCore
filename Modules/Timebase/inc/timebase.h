@@ -197,6 +197,7 @@ void timebase_interrupt_callback(const uint8_t id);
  *
  * @param[in] id         : id of the targeted timebase instance (holds the information about its own timepace)
  * @param[in] frequency  : input absolute frequency to be converted into an amount of ticks from that timebase
+ * @param[in] funit      : unit of the input frequency (either Hz or milli-Hz, to support sub-Hz frequencies)
  * @param[out] period    : output period calculated in ticks of this specific timebase instance
  * * @return
  *          TIMEBASE_ERROR_OK               :   operation succeeded
