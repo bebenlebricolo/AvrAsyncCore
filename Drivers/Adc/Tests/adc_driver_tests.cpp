@@ -349,6 +349,59 @@ TEST_F(AdcTestFixture, adc_process_reads_right_aligned_result)
     EXPECT_EQ(0x02A5, result);
 }
 
+TEST_F(AdcTestFixture, adc_process_harvests_free_running_result)
+{
+    config.running_mode = ADC_RUNNING_MODE_AUTOTRIGGERED;
+    config.trigger_sources = ADC_TRIGGER_FREE_RUNNING;
+    config.using_interrupt = false;
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+    set_conversion_result(373U);
+    adc_register_stub.adcsra_reg |= ADSC_MSK | ADIF_MSK;
+
+    ASSERT_EQ(ADC_STATE_READY, adc_process());
+
+    adc_result_t result = 0U;
+    ASSERT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC0, &result));
+    EXPECT_EQ(373U, result);
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & ADIF_MSK);
+    EXPECT_NE(0, adc_register_stub.adcsra_reg & ADSC_MSK);
+}
+
+TEST_F(AdcTestFixture, adc_process_waits_for_conversion_complete_flag)
+{
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+    set_conversion_result(456U);
+    adc_register_stub.adcsra_reg &= ~(ADSC_MSK | ADIF_MSK);
+
+    ASSERT_EQ(ADC_STATE_READY, adc_process());
+
+    adc_result_t result = 0U;
+    ASSERT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC0, &result));
+    EXPECT_EQ(0U, result);
+    EXPECT_NE(0, adc_register_stub.adcsra_reg & ADSC_MSK);
+}
+
+TEST_F(AdcTestFixture, adc_isr_harvests_free_running_result)
+{
+    config.running_mode = ADC_RUNNING_MODE_AUTOTRIGGERED;
+    config.trigger_sources = ADC_TRIGGER_FREE_RUNNING;
+    config.using_interrupt = true;
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+    set_conversion_result(789U);
+    adc_register_stub.adcsra_reg |= ADSC_MSK | ADIF_MSK;
+
+    adc_isr_handler();
+
+    adc_result_t result = 0U;
+    ASSERT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC0, &result));
+    EXPECT_EQ(789U, result);
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & ADIF_MSK);
+    EXPECT_NE(0, adc_register_stub.adcsra_reg & ADSC_MSK);
+}
+
 TEST_F(AdcTestFixture, adc_process_test)
 {
     const uint8_t channels = 3U;

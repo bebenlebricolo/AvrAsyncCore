@@ -70,7 +70,8 @@ static inline bool is_handle_initialised(const adc_handle_t * const handle)
 }
 
 static inline uint16_t retrieve_result_from_registers(void);
-static inline void isr_helper_extract_data_from_adc_regs(void);
+static inline bool extract_data_from_adc_regs(void);
+static inline void process_helper_extract_data_from_adc_regs(void);
 
 static inline uint16_t retrieve_result_from_registers(void)
 {
@@ -351,34 +352,50 @@ adc_error_t adc_read_raw(const adc_mux_t channel, adc_result_t * const result)
 
 static inline bool conversion_is_finished(void)
 {
-    return ((*internal_configuration.base_config.handle.adcsra_reg) & 1 << ADSC) == 0;
+    return (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIF_MSK));
 }
 
-static inline void isr_helper_extract_data_from_adc_regs(void)
+static inline void clear_conversion_interrupt_flag(void)
+{
+    volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
+    #ifdef UNIT_TESTING
+        /* Flat host registers model the W1C clear by clearing the bit directly. */
+        *reg &= ~ADIF_MSK;
+    #else
+        /* ADIF is write-1-to-clear on target. */
+        *reg |= ADIF_MSK;
+    #endif
+}
+
+static inline bool extract_data_from_adc_regs(void)
 {
     static volatile adc_channel_pair_t * pair = NULL;
     adc_stack_error_t stack_error = ADC_STACK_ERROR_OK;
+    bool extracted = false;
     if (NULL == pair)
     {
         stack_error = adc_stack_get_current(&registered_channels, &pair);
     }
-    if (ADC_STACK_ERROR_OK == stack_error && conversion_is_finished())
+    if (ADC_STACK_ERROR_OK == stack_error)
     {
         uint16_t result = retrieve_result_from_registers();
         pair->result = result;
+        extracted = true;
 
-        #ifdef UNIT_TESTING
-            /* Reset interrupt flag manually */
-            *internal_configuration.base_config.handle.adcsra_reg &= ~ADIF_MSK;
-        #else
-            /* Reset interrupt flag manually */
-            //*internal_configuration.base_config.handle.adcsra_reg |= (1U << ADIF);
-        #endif
         stack_error = adc_stack_get_next(&registered_channels, &pair);
         if (ADC_STACK_ERROR_OK == stack_error)
         {
             set_mux_register(pair);
         }
+    }
+    return extracted;
+}
+
+static inline void process_helper_extract_data_from_adc_regs(void)
+{
+    if (conversion_is_finished() && extract_data_from_adc_regs())
+    {
+        clear_conversion_interrupt_flag();
     }
 }
 
@@ -387,7 +404,7 @@ adc_state_t adc_process(void)
     adc_state_t ret = check_initialisation();
     if (ADC_STATE_READY == ret)
     {
-       isr_helper_extract_data_from_adc_regs();
+       process_helper_extract_data_from_adc_regs();
         /* Start next conversion */
         *internal_configuration.base_config.handle.adcsra_reg |= 1U << ADSC ;
     }
@@ -433,24 +450,17 @@ adc_error_t adc_read_millivolt(const adc_mux_t channel, adc_millivolts_t * const
 void adc_isr_handler(void)
 {
     if (internal_configuration.is_initialised
-        && is_handle_initialised(&internal_configuration.base_config.handle))
-    {
-        /* if using interrupt AND interrupt enable bit is ON
-         AND Start Conversion bit is SET
-         AND Interrupt Flag is SET
-         -> read values from ADC registers and store them in local buffer
-         */
-        if((internal_configuration.base_config.using_interrupt == true)
+        && internal_configuration.base_config.using_interrupt
+        && is_handle_initialised(&internal_configuration.base_config.handle)
         && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK))
-        && (0 == (*internal_configuration.base_config.handle.adcsra_reg & ADSC_MSK))
-        && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIF_MSK))
-        )
-        {
-            isr_helper_extract_data_from_adc_regs();
+        && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIF_MSK)))
+    {
+        /* Simulate the automatic ADIF clear on ADC vector entry. */
+        clear_conversion_interrupt_flag();
+        (void)extract_data_from_adc_regs();
 
-            /* Start next conversion */
-            (*internal_configuration.base_config.handle.adcsra_reg) |= 1U << ADSC ;
-        }
+        /* Start next conversion */
+        (*internal_configuration.base_config.handle.adcsra_reg) |= 1U << ADSC ;
     }
 }
 #else
@@ -461,7 +471,8 @@ void adc_isr_handler(void)
         && is_handle_initialised(&internal_configuration.base_config.handle)
         && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK)))
     {
-        isr_helper_extract_data_from_adc_regs();
+        /* ADC vector entry cleared ADIF and proves that a conversion completed. */
+        (void)extract_data_from_adc_regs();
         /* Start next conversion */
         *(internal_configuration.base_config.handle.adcsra_reg) |= (1 << ADSC) ;
     }
