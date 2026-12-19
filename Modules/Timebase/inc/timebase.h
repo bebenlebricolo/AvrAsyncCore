@@ -145,7 +145,7 @@ timebase_error_t timebase_init(const uint8_t id);
  *          TIMEBASE_ERROR_NULL_POINTER     :   given parameter is uninitialised
  *          TIMEBASE_ERROR_INVALID_INDEX    :   given module id is out of bounds
 */
-timebase_error_t timebase_is_initialised(const uint8_t id, bool * const initialsed);
+timebase_error_t timebase_is_initialised(const uint8_t id, bool * const initialised);
 
 /**
  * @brief Deinitialises the targeted timebase, disables its compare A interrupt and stops the underlying timer without deinitialising it.
