@@ -256,10 +256,47 @@ TEST_F(AdcTestFixture, adc_base_init_selects_datasheet_voltage_reference)
     }
 }
 
+TEST_F(AdcTestFixture, adc_start_selects_channel_before_conversion)
+{
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC3));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC1));
+    adc_register_stub.mux_reg = (adc_register_stub.mux_reg & ~MUX_MSK) | 0x0F;
+
+    ASSERT_EQ(ADC_STATE_READY, adc_start());
+    EXPECT_EQ(ADC_MUX_ADC3, adc_register_stub.mux_reg & MUX_MSK);
+
+    set_conversion_result(100U);
+    adc_register_stub.adcsra_reg |= ADIF_MSK;
+    adc_register_stub.adcsra_reg &= ~ADSC_MSK;
+    ASSERT_EQ(ADC_STATE_READY, adc_process());
+    EXPECT_EQ(ADC_MUX_ADC1, adc_register_stub.mux_reg & MUX_MSK);
+
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC2));
+    ASSERT_EQ(ADC_STATE_READY, adc_start());
+    EXPECT_EQ(ADC_MUX_ADC2, adc_register_stub.mux_reg & MUX_MSK);
+}
+
+TEST_F(AdcTestFixture, adc_process_selects_channel_when_idle)
+{
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC2));
+    adc_register_stub.mux_reg = (adc_register_stub.mux_reg & ~MUX_MSK) | 0x0F;
+    adc_register_stub.adcsra_reg &= ~(ADSC_MSK | ADIF_MSK);
+
+    ASSERT_EQ(ADC_STATE_READY, adc_process());
+
+    EXPECT_EQ(ADC_MUX_ADC2, adc_register_stub.mux_reg & MUX_MSK);
+    EXPECT_NE(0, adc_register_stub.adcsra_reg & ADSC_MSK);
+}
+
 TEST_F(AdcTestFixture, adc_base_deinit_disables_peripheral)
 {
     ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
     ASSERT_EQ(ADC_STATE_READY, adc_start());
+    EXPECT_NE(0, adc_register_stub.adcsra_reg & (ADEN_MSK | ADSC_MSK));
     adc_register_stub.adcsra_reg |= ADIF_MSK;
 
     adc_base_deinit();

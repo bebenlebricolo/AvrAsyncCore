@@ -72,7 +72,7 @@ static inline bool is_handle_initialised(const adc_handle_t * const handle)
 
 static inline uint16_t retrieve_result_from_registers(void);
 static inline bool extract_data_from_adc_regs(void);
-static inline void process_helper_extract_data_from_adc_regs(void);
+static inline bool process_helper_extract_data_from_adc_regs(void);
 
 static inline uint16_t retrieve_result_from_registers(void)
 {
@@ -100,6 +100,18 @@ static inline adc_error_t set_mux_register(volatile adc_channel_pair_t * const p
     else
     {
         *internal_configuration.base_config.handle.mux_reg =  (*internal_configuration.base_config.handle.mux_reg & ~MUX_MSK) | pair->channel;
+    }
+    return ret;
+}
+
+/* The caller serialises the stack access with ADC_ATOMIC_BLOCK. */
+static inline adc_stack_error_t select_current_channel(void)
+{
+    volatile adc_channel_pair_t * pair = NULL;
+    adc_stack_error_t ret = adc_stack_get_current(&registered_channels, &pair);
+    if (ADC_STACK_ERROR_OK == ret)
+    {
+        (void)set_mux_register(pair);
     }
     return ret;
 }
@@ -280,8 +292,11 @@ adc_state_t adc_start(void)
         ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
         {
             volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
-            /* Enable and start the ADC peripheral */
-            *reg |= (1 << ADEN) | (1 << ADSC);
+            if (ADC_STACK_ERROR_OK == select_current_channel())
+            {
+                /* Select the channel before enabling and starting the ADC. */
+                *reg |= (1 << ADEN) | (1 << ADSC);
+            }
         }
     }
 
@@ -398,12 +413,14 @@ static inline bool extract_data_from_adc_regs(void)
     return extracted;
 }
 
-static inline void process_helper_extract_data_from_adc_regs(void)
+static inline bool process_helper_extract_data_from_adc_regs(void)
 {
-    if (conversion_is_finished() && extract_data_from_adc_regs())
+    bool extracted = conversion_is_finished() && extract_data_from_adc_regs();
+    if (extracted)
     {
         clear_conversion_interrupt_flag();
     }
+    return extracted;
 }
 
 adc_state_t adc_process(void)
@@ -413,9 +430,15 @@ adc_state_t adc_process(void)
     {
         ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
         {
-            process_helper_extract_data_from_adc_regs();
+            bool extracted = process_helper_extract_data_from_adc_regs();
+            volatile uint8_t * reg = internal_configuration.base_config.handle.adcsra_reg;
+            if (!extracted && (0 == (*reg & ADSC_MSK)))
+            {
+                /* An idle conversion needs its channel selected before ADSC. */
+                (void)select_current_channel();
+            }
             /* Start next conversion */
-            *internal_configuration.base_config.handle.adcsra_reg |= 1U << ADSC ;
+            *reg |= 1U << ADSC ;
         }
     }
     return ret;
