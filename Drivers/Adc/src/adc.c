@@ -120,7 +120,7 @@ static inline adc_stack_error_t select_current_channel(void)
     return ret;
 }
 
-adc_error_t adc_config_hal_copy(adc_config_hal_t * dest, adc_config_hal_t * const src)
+adc_error_t adc_config_hal_copy(adc_config_hal_t * const dest, const adc_config_hal_t * const src)
 {
     adc_error_t ret = ADC_ERROR_OK;
     if (NULL == dest || NULL == src)

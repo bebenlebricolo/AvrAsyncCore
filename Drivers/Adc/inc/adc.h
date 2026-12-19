@@ -56,17 +56,17 @@ typedef uint16_t adc_millivolts_t;
 
 
 /**
- * @brief generic structure which holds timer error types
+ * @brief generic structure which holds ADC error types
 */
 typedef enum
 {
-    ADC_ERROR_OK,               /**< Everything went well so far                                  */
-    ADC_ERROR_CONFIG,           /**< Given configuration is not well-formed                       */
-    ADC_ERROR_CHANNEL_NOT_FOUND,/**< Given configuration is not well-formed                       */
-    ADC_ERROR_NULL_POINTER,     /**< One or more parameters were set to NULL                      */
-    ADC_ERROR_NULL_HANDLE,      /**< Timer handle still points to NULL                            */
-    ADC_ERROR_UNKNOWN_TIMER,    /**< Given timer id exceeds the range of registered timers        */
-    ADC_ERROR_NOT_INITIALISED,  /**< Given configuration is not well-formed                       */
+    ADC_ERROR_OK,                /**< Everything went well so far                                 */
+    ADC_ERROR_CONFIG,            /**< Given configuration is not well-formed                      */
+    ADC_ERROR_CHANNEL_NOT_FOUND, /**< Given channel is not registered                             */
+    ADC_ERROR_NULL_POINTER,      /**< One or more parameters were set to NULL                     */
+    ADC_ERROR_NULL_HANDLE,       /**< ADC handle still points to NULL                             */
+    ADC_ERROR_UNKNOWN_TIMER,     /**< Given identifier exceeds the registered range               */
+    ADC_ERROR_NOT_INITIALISED,   /**< Driver is not initialised                                   */
 } adc_error_t;
 
 /**
@@ -127,17 +127,17 @@ typedef struct {
  * @param[in]   src     : pointer to source object
  * @param[out]  dest    : pointer to destination object
  * @return
- *      PERIPHERAL_ERROR_OK             : operation succeeded
- *      PERIPHERAL_ERROR_NULL_POINTER   : null pointer guarded
+ *      ADC_ERROR_OK             : operation succeeded
+ *      ADC_ERROR_NULL_POINTER   : null pointer guarded
 */
-adc_error_t adc_config_hal_copy(adc_config_hal_t * dest, adc_config_hal_t * const src);
+adc_error_t adc_config_hal_copy(adc_config_hal_t * const dest, const adc_config_hal_t * const src);
 
 /**
  * @brief resets config to default
- * @param[in]   config : pointer to configuration object
+ * @param[out]  config : pointer to configuration object
  * @return
- *      PERIPHERAL_ERROR_OK             : operation succeeded
- *      PERIPHERAL_ERROR_NULL_POINTER   : null pointer guarded
+ *      ADC_ERROR_OK             : operation succeeded
+ *      ADC_ERROR_NULL_POINTER   : null pointer guarded
 */
 adc_error_t adc_config_hal_reset(adc_config_hal_t * config);
 
@@ -145,8 +145,8 @@ adc_error_t adc_config_hal_reset(adc_config_hal_t * config);
  * @brief returns a default configuration for the ADC driver
  * @param[out]  config : pointer to configuration object
  * @return
- *      PERIPHERAL_ERROR_OK             : operation succeeded
- *      PERIPHERAL_ERROR_NULL_POINTER   : null pointer guarded
+ *      ADC_ERROR_OK             : operation succeeded
+ *      ADC_ERROR_NULL_POINTER   : null pointer guarded
 */
 adc_error_t adc_config_hal_get_default(adc_config_hal_t * config);
 
@@ -155,17 +155,17 @@ adc_error_t adc_config_hal_get_default(adc_config_hal_t * config);
  * @param[in]   src     : pointer to source object
  * @param[out]  dest    : pointer to destination object
  * @return
- *      PERIPHERAL_ERROR_OK             : operation succeeded
- *      PERIPHERAL_ERROR_NULL_POINTER   : null pointer guarded
+ *      ADC_ERROR_OK             : operation succeeded
+ *      ADC_ERROR_NULL_POINTER   : null pointer guarded
 */
 adc_error_t adc_handle_copy(adc_handle_t * const dest, const adc_handle_t * const src);
 
 /**
  * @brief resets handle to default
- * @param[in]   handle : pointer to handle object
+ * @param[out]  handle : pointer to handle object
  * @return
- *      PERIPHERAL_ERROR_OK             : operation succeeded
- *      PERIPHERAL_ERROR_NULL_POINTER   : null pointer guarded
+ *      ADC_ERROR_OK             : operation succeeded
+ *      ADC_ERROR_NULL_POINTER   : null pointer guarded
 */
 adc_error_t adc_handle_reset(adc_handle_t * const handle);
 
@@ -193,7 +193,7 @@ adc_error_t adc_base_init(adc_config_hal_t * const config);
 adc_error_t adc_base_deinit(void);
 
 /**
- * @brief starts the adc in normal mode, no interrupt set
+ * @brief starts the ADC with the configured running mode
  * @see adc_process() to fetch results from adc registers and post them to the internal buffer
  * Note: one must use functions in this order :
  *    - adc_base_init() // done once
@@ -211,7 +211,7 @@ adc_error_t adc_base_deinit(void);
 adc_error_t adc_start(void);
 
 /**
- * @brief stops the adc in normal mode, no interrupt
+ * @brief stops the ADC and disables its interrupt
  * @return
  *      ADC_ERROR_OK           : operation succeeded
  *      ADC_ERROR_NOT_INITIALISED : driver is not initialised
@@ -235,12 +235,20 @@ void adc_isr_handler(void);
 
 /**
  * @brief explicitely adds a channel to scanned channels configuration
- * @param[in]   channel : channel to be configured and scanned */
+ * @param[in]   channel : channel to be configured and scanned
+ * @return
+ *      ADC_ERROR_OK     : operation succeeded
+ *      ADC_ERROR_CONFIG : stack is full or channel configuration is invalid
+*/
 adc_error_t adc_register_channel(const adc_mux_t channel);
 
 /**
  * @brief explicitely removes channel from scanned channels configuration
- * @param[in]   channel : channel to be removed */
+ * @param[in]   channel : channel to be removed
+ * @return
+ *      ADC_ERROR_OK     : operation succeeded
+ *      ADC_ERROR_CONFIG : stack is empty or channel is not registered
+*/
 adc_error_t adc_unregister_channel(const adc_mux_t channel);
 
 /**
@@ -248,8 +256,9 @@ adc_error_t adc_unregister_channel(const adc_mux_t channel);
  * @param[in]   channel  : targeted device index
  * @param[out]  result   : last fetched result from this device
  * @return
- *      PERIPHERAL_ERROR_OK             : everything's fine
- *      PERIPHERAL_ERROR_NULL_POINTER   : wrong pointer or out of bounds index
+ *      ADC_ERROR_OK              : operation succeeded
+ *      ADC_ERROR_NULL_POINTER    : given result pointer is NULL
+ *      ADC_ERROR_CHANNEL_NOT_FOUND : given channel is not registered
 */
 adc_error_t adc_read_raw(const adc_mux_t channel, adc_result_t * const result);
 
@@ -258,8 +267,10 @@ adc_error_t adc_read_raw(const adc_mux_t channel, adc_result_t * const result);
  * @param[in]   channel   : targeted device index
  * @param[out]  reading : last fetched result from this device
  * @return
- *      PERIPHERAL_ERROR_OK      : everything's fine
- *      PERIPHERAL_ERROR_NULL_POINTER  : wrong pointer or out of bounds index
+ *      ADC_ERROR_OK              : operation succeeded
+ *      ADC_ERROR_NULL_POINTER    : given reading pointer is NULL
+ *      ADC_ERROR_CHANNEL_NOT_FOUND : given channel is not registered
+ *      ADC_ERROR_CONFIG          : reference or supply voltage configuration is invalid
 */
 adc_error_t adc_read_millivolt(const adc_mux_t channel, adc_millivolts_t * const reading);
 

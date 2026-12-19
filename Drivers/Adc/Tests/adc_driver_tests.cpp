@@ -186,7 +186,8 @@ TEST_F(AdcTestFixture, check_config_copy_ok)
         ASSERT_EQ(ADC_ERROR_OK, ret2);
     }
     adc_register_stub_erase(&adc_register_stub);
-    const auto& copy_result = adc_config_hal_copy(&config_copy, &config);
+    const adc_config_hal_t * const config_src = &config;
+    const auto& copy_result = adc_config_hal_copy(&config_copy, config_src);
     ASSERT_EQ(ADC_ERROR_OK, copy_result);
     ASSERT_EQ(0,memcmp(&config_copy, &config, sizeof(adc_config_hal_t)));
 }
