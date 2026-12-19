@@ -1,3 +1,5 @@
+#include <stddef.h>
+
 #include "timebase.h"
 #include "timebase_stub.h"
 
@@ -60,8 +62,17 @@ timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_
 
 timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32_t const * const frequency, const timebase_frequency_t funit, uint16_t * const period)
 {
-    (void) id;
-    (void) frequency;
+    // Aligned with the real driver contract : index validation first, then NULL pointers
+    if (id >= TIMEBASE_MAX_MODULES)
+    {
+        return TIMEBASE_ERROR_INVALID_INDEX;
+    }
+
+    if ((NULL == frequency) || (NULL == period))
+    {
+        return TIMEBASE_ERROR_NULL_POINTER;
+    }
+
     (void) funit;
     *period = next_duration;
     return TIMEBASE_ERROR_OK;
@@ -69,7 +80,17 @@ timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32
 
 timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const uint16_t * const period, const timebase_frequency_t funit, uint32_t * const frequency)
 {
-    (void) id;
+    // Aligned with the real driver contract : index validation first, then NULL pointers
+    if (id >= TIMEBASE_MAX_MODULES)
+    {
+        return TIMEBASE_ERROR_INVALID_INDEX;
+    }
+
+    if ((NULL == period) || (NULL == frequency))
+    {
+        return TIMEBASE_ERROR_NULL_POINTER;
+    }
+
     if (0 == *period)
     {
         return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
