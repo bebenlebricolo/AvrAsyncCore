@@ -70,7 +70,7 @@ other finding is marked fixed by this pass, and no whole component is claimed
 proven.
 
 Unlike the earlier read-only follow-up, this pass compiled and ran the tests:
-232 host tests across the 12 host executables plus the AVR `MinSizeRel` build,
+233 host tests across the 12 host executables plus the AVR `MinSizeRel` build,
 then two independent reviews with no remaining blocker. **No
 hardware-in-the-loop validation was run.** Here **FIXED IN CODE** means the
 cited change and its host-test evidence exist on the branch; target validation

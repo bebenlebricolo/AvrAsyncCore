@@ -12,7 +12,7 @@ now tracked:
   (PR #46), with the test/build evidence described in `02-adc.md`.
 - Branch `flat_oob_memory_sanity_fixes` (transverse NULL/OOB pass): 12 code/test
   commits on top of `2008257`, not merged at the time of this note. Final
-  validation: 232 tests across 12 host executables plus an AVR MinSizeRel build;
+  validation: 233 tests across 12 host executables plus an AVR MinSizeRel build;
   two independent reviews with no remaining blocker; no hardware-in-the-loop
   validation. Scoped FIXED IN CODE statuses cover IO X-M1, I2C-N1, T8-C3,
   T8A-C3, T16-C2, LCD-C1/M3, PWM-M2 and TB-C1/M5; see the component files for

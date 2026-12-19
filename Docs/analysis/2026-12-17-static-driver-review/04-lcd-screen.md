@@ -13,7 +13,7 @@ historical snapshot; this section is the current status authority and supersedes
 the earlier 2026-12-19 follow-up note below only for the IDs listed here.
 
 **Validation performed:** 21 LCD tests pass, within the transverse branch total
-of 232 tests across 12 host executables plus a successful AVR `MinSizeRel`
+of 233 tests across 12 host executables plus a successful AVR `MinSizeRel`
 build; two independent reviews report no remaining blocker. No
 hardware-in-the-loop test was run. **FIXED IN CODE** therefore means the change
 and host/AVR build evidence exist, not that target hardware behavior is proven.

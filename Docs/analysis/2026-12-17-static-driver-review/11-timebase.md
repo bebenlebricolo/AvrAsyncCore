@@ -15,7 +15,7 @@ authority and supersedes the earlier 2026-12-19 follow-up note below only for th
 IDs and APIs listed here.
 
 **Validation performed:** 10 Timebase tests pass, within the transverse branch
-total of 232 tests across 12 host executables plus a successful AVR `MinSizeRel`
+total of 233 tests across 12 host executables plus a successful AVR `MinSizeRel`
 build; two independent reviews report no remaining blocker. No
 hardware-in-the-loop test was run. **FIXED IN CODE** therefore means the change
 and host/AVR build evidence exist, not that target hardware behavior is proven.
