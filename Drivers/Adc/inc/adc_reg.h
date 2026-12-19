@@ -132,18 +132,6 @@ typedef enum {
     ADC_TRIGGER_TIMER1_CAPTURE_EVT  = 7U,
 } adc_autotrigger_sources_t;
 
-/* digital input register deactivation (for power consumption purposes) */
-typedef enum {
-    ADC_DIGITAL_IN_0 = 0U,
-    ADC_DIGITAL_IN_1 = 1U,
-    ADC_DIGITAL_IN_2 = 2U,
-    ADC_DIGITAL_IN_3 = 3U,
-    ADC_DIGITAL_IN_4 = 4U,
-    ADC_DIGITAL_IN_5 = 5U,
-    ADC_DIGITAL_IN_6 = 6U,
-    ADC_DIGITAL_IN_7 = 7U
-} adc_digital_in_t;
-
 /* Expose this API to C++ code without name mangling */
 #ifdef __cplusplus
 }
