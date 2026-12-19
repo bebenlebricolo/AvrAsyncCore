@@ -4,9 +4,31 @@ Static review of `inc/uart.h`, `inc/uart_reg.h`, `private_inc/uart_private.h`,
 `src/uart.c` and `Tests/`. The most rule-conformant component of the review. Findings
 sorted by severity.
 
-## CRITICAL
+> **Follow-up 2026-12-19 — UART-C1 is NOT CONFIRMED as written.** The proposed
+> interleaving requires the main context to run between two instructions of the
+> same UDRE ISR (`state = READY` and the UDRIE clear). Normal AVR ISR entry
+> prevents that interleaving unless nested interrupts are explicitly enabled,
+> which this handler does not do. `uart_write` also sets TX_BUSY before re-arming
+> UDRIE. **Do not count UART-C1 as an active CRITICAL** without a concrete
+> instruction-level interleaving that reaches the reported stall. The original
+> text below is retained only as the historical hypothesis.
+>
+> This does not prove the TX path race-free: the main-context call to
+> `uart_tx_step` after re-arming UDRIE, and the shared TX count/tail accesses,
+> need a separate analysis before assigning a new finding or severity.
+>
+> All other UART findings remain open in the current code. **UART-N2** should be
+> considered **MAJOR** if the application callback is arbitrary or unbounded,
+> because it can run in either ISR or main context; keep it MINOR only if the
+> API explicitly imposes a short, ISR-safe callback contract. UART-M4 and N4
+> overlap on the unexposed RX-overflow state and should be cross-referenced
+> rather than counted as independent issues.
 
-### UART-C1 — TX hang race between UDRE-ISR completion and `uart_write` (new, second pass; HYPOTHESIS)
+## CRITICAL (historical heading; UART-C1 is not confirmed in the 2026-12-19 follow-up)
+
+### UART-C1 — TX hang race between UDRE-ISR completion and `uart_write` (NOT CONFIRMED as written, follow-up 2026-12-19)
+> **Original hypothesis below is retained for traceability only; it is not
+> confirmed as written. In particular, do not rely on its enum-size argument.**
 - **Refs**: `src/uart.c:127-137` (`uart_tx_step` sets `state = UART_STATE_READY` at
   `:130` *before* clearing UDRIE at `:133`), racing `uart_write` (`:759-780`) which
   re-enables UDRIE on seeing READY. If the ISR's `&= ~UDRIE_MSK` lands after the
@@ -30,6 +52,11 @@ sorted by severity.
   atomic on AVR: if the RX ISR increments `count` between the main loop's read and
   write, bytes are lost. Suggested fix: derive `count = head - tail` instead of
   maintaining a separate counter.
+- **Implementation hint (2026-12-19)**: prefer the derived-count design; otherwise
+  see `00-cross-cutting.md` → *Implementation and policy hints* and protect the
+  head/tail/count snapshot or RMW with a short
+  `ATOMIC_BLOCK(ATOMIC_RESTORESTATE)`. This does not by itself resolve the
+  separate TX interleaving noted in the UART-C1 follow-up.
 
 ### UART-M2 — `reconfigure` during an ongoing TX leaves orphan bytes
 - **Refs**: `src/uart.c:636-655` (`uart_reconfigure`) + `:597` (`uart_apply_config`

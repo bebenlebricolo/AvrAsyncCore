@@ -10,9 +10,20 @@ by severity.
 > (MINOR findings, deferred to a follow-up pass). The review text itself is the original
 > 2026-12-17 snapshot and is left unchanged.
 
+> **Follow-up 2026-12-19**: the C/M code fixes are present on `main`, with two
+> qualifications. **T8A-C1 severity is reinterpreted as MAJOR** for the same
+> bounded-wrong-waveform reason as T8-C1; its stable ID is unchanged.
+> **T8A-M3 is PARTIAL / HARDWARE VALIDATION REQUIRED**, not unconditionally
+> FIXED: AS2/EXCLK and PSRASY writes exist, but the current sequence sets AS2
+> before subsequent timer-register writes and does not demonstrate the required
+> synchronization waits. The flat stub cannot validate that timing.
+>
+> A new follow-up finding, **T8A-C3**, is added below for the unchecked public
+> `timer_8_bit_async_prescaler_from_value` pointer.
+
 ## CRITICAL
 
-### T8A-C1 — Same WGM2 operator-precedence bug as Timer_8_bit
+### T8A-C1 — Same WGM2 operator-precedence bug as Timer_8_bit (current severity: MAJOR)
 - **Status (2026-12-18)**: FIXED — commit `7d2381e` (issue #39). Parenthesized as
   `((waveform & (1U << 2U)) << 1U)`; test covers all waveform modes incl. 5 and 7.
 - **Refs**: `src/timer_8_bit_async.c:569`:
@@ -32,6 +43,21 @@ by severity.
   legend (NULL deref reachable from app config).
 - **Suggested fix**: validate all handle pointers in every public function.
 
+### T8A-C3 — Public `prescaler_from_value` dereferences an unchecked pointer (follow-up)
+- **Status (2026-12-19)**: OPEN — CONFIRMED by direct reading of the public
+  header and current source on `main`.
+- **Refs**: `inc/timer_8_bit_async.h:464-470` (public API, no non-NULL
+  precondition), `src/timer_8_bit_async.c:60-70` (the loop dereferences
+  `input_prescaler` at line 64).
+- **Impact**: `timer_8_bit_async_prescaler_from_value(NULL)` is reachable from
+  application code and dereferences NULL. This is **CRITICAL** under the
+  report's reachable-NULL-dereference rule; it is separate from handle validation.
+- **Confidence / refutation**: CONFIRMED. A test using only non-NULL inputs does
+  not refute it. Reclassification requires making the helper private or adding
+  an explicit, enforced non-NULL contract.
+- **Suggested fix**: provide a checked error-returning API (or a validated
+  wrapper with an output parameter), and add a NULL regression test.
+
 ## MAJOR
 
 ### T8A-M1 — TIFR cleared by writing 0
@@ -46,12 +72,17 @@ by severity.
   that `reconfigure` still works afterwards.
 - **Refs**: `src/timer_8_bit_async.c:852`.
 
-### T8A-M3 — `clock_source` field is dead: AS2/EXCLK never written
-- **Status (2026-12-18)**: FIXED — commit `40436ef` (field rename in `d8c2697`).
+### T8A-M3 — `clock_source` field is dead: AS2/EXCLK never written (fix partial; hardware validation required)
+- **Status (2026-12-18)**: FIXED IN CODE — commit `40436ef` (field rename in
+  `d8c2697`; hardware sequence unvalidated in the 2026-12-19 follow-up).
   `write_config` now selects AS2/EXCLK from `clock_source`, clearing AS2 first so EXCLK
   can be written (datasheet sequence), and `reconfigure` writes PSRASY through a new
   optional `GTCCR_REG` handle field to reset the async prescaler. Test covers external /
   internal selection and the PSRASY write.
+- **Follow-up (2026-12-19)**: PARTIAL / HARDWARE VALIDATION REQUIRED. The
+  register writes exist, but AS2 is set before subsequent timer-register writes
+  and the required synchronization waits are not demonstrated. The host test
+  does not validate that hardware sequence.
 - **Refs**: `inc/timer_8_bit_async.h:~78` vs no write to ASSR anywhere in the `.c`
 - External clock on TOSC1 is unreachable despite the API. `check_reg_busy`
   (`~:185`) is a plus over the sync driver, but the AS2-active + external-clock write
@@ -73,6 +104,8 @@ by severity.
   - **Status (2026-12-18)**: CONFIRMED — informational note, no action needed.
 
 ## Untested areas
+- NULL input to `timer_8_bit_async_prescaler_from_value` (new T8A-C3,
+  follow-up 2026-12-19).
 - Real TIFR write-1-to-clear semantics (M1 — hardware only; the flat-memory stub records
   the written value, which the fix-pass test asserts).
 - **Update 2026-12-18** — now covered by tests after the fix pass: waveform modes 5/7 via

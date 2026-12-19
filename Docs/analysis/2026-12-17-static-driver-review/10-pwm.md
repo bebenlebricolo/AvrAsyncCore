@@ -4,6 +4,23 @@ Static review of `inc/pwm.h`, `src/pwm.c` (3252 lines: hard PWM on 8/16-bit time
 complementary outputs with dead time, software PWM) and `Tests/` (2409 lines).
 Findings sorted by severity.
 
+> **Follow-up 2026-12-19**: no functional PWM change has been made since the
+> original review; all findings below remain open in the current code.
+> - **PWM-M2** remains **CRITICAL** despite its historical placement under the
+>   MAJOR heading: public calls can dereference unchecked pointers.
+> - **PWM-M1** has more affected call sites than the original five examples;
+>   tests still use `index == timer_index`, so they do not exercise the bug.
+> - **PWM-M3/M5** overlap in the same frequency/OCR calculations but describe
+>   different failure modes (invalid-input division/truncation versus
+>   subtraction underflow). Keep them cross-referenced, not as independent
+>   proof of two separate root causes.
+> - **PWM-M5** remains **MAJOR** for an invalid configuration producing a
+>   bounded wrong OCR value; escalate only if a deployed use can turn that
+>   output into a safety or real-time failure. M5 appearing before M4 is a
+>   historical ordering issue; IDs are intentionally not renumbered.
+>
+> Original references below are snapshot references.
+
 ## MAJOR
 
 ### PWM-M1 — PWM index used instead of `timer_index` when calling timer APIs

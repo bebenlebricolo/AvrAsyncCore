@@ -8,9 +8,16 @@ and `Tests/`. Findings sorted by severity.
 > **FIXED** (with the commit hash) or **OPEN** (MINOR findings, deferred to a follow-up
 > pass). The review text itself is the original 2026-12-17 snapshot and is left unchanged.
 
+> **Follow-up 2026-12-19**: the C/M code fixes are present on `main`; N1 remains
+> open. The original “12 handle pointers” wording was wrong: the handle has
+> **13 fields**, and the current `check_handle()` validates all 13. The ICR
+> modes are already exercised by tests; only invalid-range validation remains
+> uncovered. A new follow-up finding, **T16-C2**, is added below for the
+> unchecked public `timer_16_bit_prescaler_from_value` pointer.
+
 ## CRITICAL
 
-### T16-C1 — No NULL checks on the 12 handle pointers (recalibrated from T16-M5, second pass)
+### T16-C1 — No NULL checks on the 13 handle pointers (recalibrated from T16-M5, second pass)
 - **Status (2026-12-18)**: FIXED — commit `45d9151` (together with the handle-pointer part
   of T16-M5). `check_handle()` validates all 13 handle fields in every public function.
   Test nulls out all handle fields and asserts each API returns `TIMER_ERROR_NULL_HANDLE`.
@@ -19,6 +26,20 @@ and `Tests/`. Findings sorted by severity.
   returned. A NULL field in the app `config.c` → deref of address 0. CRITICAL per the
   current legend.
 - **Suggested fix**: validate all handle pointers in every public function.
+
+### T16-C2 — Public `prescaler_from_value` dereferences an unchecked pointer (follow-up)
+- **Status (2026-12-19)**: OPEN — CONFIRMED by direct reading of the public
+  header and current source on `main`.
+- **Refs**: `inc/timer_16_bit.h:516-522` (public API, no non-NULL precondition),
+  `src/timer_16_bit.c:57-67` (the loop dereferences `input_prescaler` at line 61).
+- **Impact**: `timer_16_bit_prescaler_from_value(NULL)` is reachable from
+  application code and dereferences NULL. This is **CRITICAL** under the
+  report's reachable-NULL-dereference rule; it is separate from handle validation.
+- **Confidence / refutation**: CONFIRMED. A test using only non-NULL inputs does
+  not refute it. Reclassification requires making the helper private or adding
+  an explicit, enforced non-NULL contract.
+- **Suggested fix**: provide a checked error-returning API (or a validated
+  wrapper with an output parameter), and add a NULL regression test.
 
 ## MAJOR
 
@@ -57,7 +78,7 @@ and `Tests/`. Findings sorted by severity.
   `config->interrupt_config.it_input_capture` (TIMSK bit 5); only the unitary setter
   (`:276`) sets ICIE. Init with input-capture interrupt enabled silently ignores it.
 
-### T16-M5 — Double init guard overwritten; no NULL checks on the 12 handle pointers
+### T16-M5 — Double init guard overwritten; no NULL checks on the 13 handle pointers
 - **Status (2026-12-18)**: FIXED — commits `45d9151` (NULL handle checks + compute-helper
   guards) and `55a083f` (double-init guard returns `TIMER_ERROR_ALREADY_INITIALISED`
   early, with a test). CS bits are also cleared in `write_config` (commit `426885b`,
@@ -73,9 +94,12 @@ and `Tests/`. Findings sorted by severity.
   - **Status (2026-12-18)**: OPEN — deferred (MINOR, documentation suggestion).
 
 ## Untested areas
+- NULL input to `timer_16_bit_prescaler_from_value` (new T16-C2, follow-up
+  2026-12-19).
 - Real access order of `set_counter_value` (M2 — still invisible to the flat-memory stub;
-  the H→L order is source-verified and covered by a value regression test); ICR
-  modes/range validation.
+  the H→L order is source-verified and covered by a value regression test); invalid
+  ICR enum/range validation. The ICR modes themselves are already exercised by
+  `test_input_capture_peripheral` (confirmed in the 2026-12-19 follow-up).
 - **Update 2026-12-18** — now covered by tests after the fix pass: `get_input_capture_value`
   reads ICR (M1); `it_input_capture=true` through init/reconfigure (M4); double init (M5);
   NULL handle fields (C1); NULL/zero compute parameters (M5); TIFR flag-mask write on

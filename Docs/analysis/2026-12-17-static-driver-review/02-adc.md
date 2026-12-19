@@ -3,6 +3,26 @@
 Static review of `inc/adc.h`, `inc/adc_reg.h`, `private_inc/adc_stack.h`, `src/adc.c`,
 `src/adc_stack.c` and `Tests/`. Findings sorted by severity.
 
+> **Follow-up 2026-12-19**: no functional ADC change has been made since the
+> original review; the findings below remain open in the current code. The
+> following severity/confidence corrections apply:
+> - **ADC-M4**: the UNIT_TESTING ISR variant also requires `ADSC == 0`; it does
+>   not solve the free-running-mode starvation described here.
+> - **ADC-M7**: keep **CRITICAL** for a reachable invalid handle dereference,
+>   but “guaranteed NULL dereference” is too precise. The shipped example can
+>   leave indeterminate handle pointers rather than pointers that are known to
+>   be NULL; the invalid dereference is the confirmed issue.
+> - **ADC-M9**: reclassify **PROBABLE → HYPOTHESIS**. Normal entry into the ADC
+>   vector clears ADIF in hardware. An interrupt storm requires a demonstrated
+>   outside-vector call or stale-flag/interrupt wiring. Treat this as a
+>   conditional **MAJOR** latent defect, escalating to **CRITICAL** only when a
+>   livelock is reachable in the deployed system.
+> - **ADC-N6**: the index-repair logic error is confirmed and can disturb the
+>   scan for longer than stated. No memory corruption has been demonstrated, so
+>   do not label it CRITICAL without a concrete out-of-bounds trace.
+>
+> Original references below are snapshot references.
+
 ## MAJOR
 
 ### ADC-M1 — `ADPS_MSK` is `0x03`, should be `0x07`
@@ -45,6 +65,11 @@ Static review of `inc/adc.h`, `inc/adc_reg.h`, `private_inc/adc_stack.h`, `src/a
   (`index++; index %= count;`)
 - An ISR between the read and the write can corrupt the state (transient `index >=
   count`, modulo by a half-updated `count`).
+- **Implementation hint (2026-12-19)**: for ADC-M5/M6, see `00-cross-cutting.md`
+  → *Implementation and policy hints*. Use short
+  `ATOMIC_BLOCK(ATOMIC_RESTORESTATE)` sections for the shared result and stack
+  updates, snapshotting related fields together when their consistency matters;
+  an atomic 16-bit access alone does not protect the whole invariant.
 
 ### ADC-M7 — Handle dereferenced without NULL check; `ADC_ERROR_NULL_HANDLE` never raised (recalibrated MAJOR → CRITICAL: reachable from the shipped ExampleApp, which never wires `config.handle`)
 - **Refs**: `src/adc.c:171-185` (init writes registers through the handle),
@@ -66,13 +91,15 @@ Static review of `inc/adc.h`, `inc/adc_reg.h`, `private_inc/adc_stack.h`, `src/a
   Host tests cannot catch it (`adc_driver_tests.cpp:130` round-trips the enum value).
 - **Suggested fix**: swap the two values (`INTERNAL_1V1 = 0x03`, `AREF_PIN = 0x00`).
 
-### ADC-M9 — ADIF clear commented out on target builds (new, second pass)
+### ADC-M9 — ADIF clear commented out on target builds (conditional HYPOTHESIS, follow-up 2026-12-19)
 - **Refs**: `src/adc.c:305-315` — the `#else` (target) branch has the ADIF clear
   commented out; only the `UNIT_TESTING` branch clears it. ADIF is write-1-to-clear and
   is auto-cleared only by the genuine ADC conversion-complete vector. If
   `adc_isr_handler` is ever called from another context with ADIE=1, or a stale ADIF
   remains when interrupt mode is enabled, the result is an interrupt storm (firmware
-  livelock). Confidence: PROBABLE — depends on app ISR wiring.
+  livelock). ~~Confidence: PROBABLE~~ **Follow-up confidence (2026-12-19):
+  HYPOTHESIS** — the storm depends on a demonstrated outside-vector call or
+  stale-flag/interrupt wiring; normal ADC-vector entry clears ADIF.
 - **Suggested fix**: unconditionally write 1 to ADIF in the shared helper.
 
 ## MINOR

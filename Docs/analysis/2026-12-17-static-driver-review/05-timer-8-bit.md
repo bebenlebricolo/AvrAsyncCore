@@ -9,9 +9,19 @@ and `Tests/`. Findings sorted by severity.
 > (MINOR findings, deferred to a follow-up pass). The review text itself is the original
 > 2026-12-17 snapshot and is left unchanged.
 
+> **Follow-up 2026-12-19**: the C/M code fixes are present on `main`; N1–N3
+> remain open. **T8-C1 severity is reinterpreted as MAJOR**: losing WGM2 is a
+> bounded wrong waveform selection, not by itself a memory corruption or a
+> demonstrated firmware livelock. It would become CRITICAL only with a concrete
+> deployed safety/real-time consequence. The stable ID is unchanged.
+>
+> A new follow-up finding, **T8-C3**, is added below for the still-unchecked
+> public `timer_8_bit_prescaler_from_value` pointer. It is not covered by the
+> T8-C2 handle checks or the T8-M3 compute-helper guards.
+
 ## CRITICAL
 
-### T8-C1 — WGM2 is never written by the unitary waveform setter (operator precedence)
+### T8-C1 — WGM2 is never written by the unitary waveform setter (operator precedence; current severity: MAJOR)
 - **Status (2026-12-18)**: FIXED — commit `ddd5564` (issue #38). Parenthesized as
   `((waveform & (1U << 2U)) << 1U)`; test covers all waveform modes incl. 5 and 7 and was
   verified to fail against the pre-fix code.
@@ -38,6 +48,21 @@ and `Tests/`. Findings sorted by severity.
 - **Impact**: CRITICAL per the current legend (NULL deref reachable from app config).
 - **Suggested fix**: validate all handle pointers in every public function; add and
   return `TIMER_ERROR_NULL_HANDLE`.
+
+### T8-C3 — Public `prescaler_from_value` dereferences an unchecked pointer (follow-up)
+- **Status (2026-12-19)**: OPEN — CONFIRMED by direct reading of the public
+  header and current source on `main`.
+- **Refs**: `inc/timer_8_bit.h:441-447` (public API, no non-NULL precondition),
+  `src/timer_8_bit.c:64-74` (the loop dereferences `input_prescaler` at line 68).
+- **Impact**: `timer_8_bit_prescaler_from_value(NULL)` is reachable from
+  application code and dereferences NULL. This is **CRITICAL** under the
+  report's reachable-NULL-dereference rule; it is separate from handle validation.
+- **Confidence / refutation**: CONFIRMED. A test using only non-NULL inputs does
+  not refute it. Reclassification requires making the helper private or adding
+  an explicit, enforced non-NULL contract rather than merely documenting an
+  assumption.
+- **Suggested fix**: provide a checked error-returning API (or a validated
+  wrapper with an output parameter), and add a NULL regression test.
 
 ## MAJOR
 
@@ -99,6 +124,8 @@ and `Tests/`. Findings sorted by severity.
   - **Status (2026-12-18)**: OPEN — deferred (MINOR).
 
 ## Untested areas
+- NULL input to `timer_8_bit_prescaler_from_value` (new T8-C3, follow-up
+  2026-12-19).
 - deinit on a non-initialized timer (T8-N3, still open).
 - **Update 2026-12-18** — now covered by tests after the fix pass: waveform modes 5 and 7
   through the unitary setter (C1); double init (M2); TIFR flag-mask write on init (M1 —

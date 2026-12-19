@@ -9,6 +9,10 @@ severity.
 > (MINOR findings, deferred to a follow-up pass). The review text itself is the original
 > 2026-12-17 snapshot and is left unchanged.
 
+> **Follow-up 2026-12-19**: the M1/N4 guards are present on `main`; N1–N3 remain
+> open and untested as described. No severity reinterpretation was needed in
+> this pass. The original references below are snapshot references.
+
 ## MAJOR
 
 ### TG-M1 — Division by zero when `target_frequency == 0`

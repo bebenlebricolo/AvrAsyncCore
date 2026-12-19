@@ -5,6 +5,42 @@ Read-only static analysis of every driver and module of AvrAsyncCore, performed 
 was judged against the ATmega328P/328PB and ATtiny88 datasheets (see
 `AGENTS.md` → *Hard references*).
 
+## Follow-up — 2026-12-19 (current-code re-review)
+
+A read-only follow-up re-checked the findings against `main` at `b547475`.
+The 2026-12-18 fix passes for IO, I2C and the timers are merged on `main`;
+ADC, LCD, UART, PWM and Timebase had no functional changes since the original
+review. **No driver/module code or test was changed, and no build or test was
+run during this follow-up.**
+
+The original findings and stable IDs are retained for traceability. Some
+erroneous snapshot sentences are explicitly corrected and marked with the
+follow-up date. A `FIXED` annotation means that the cited code change exists;
+it does **not** prove hardware correctness, complete resolution, or test
+execution. Where this follow-up disagrees with an earlier annotation, the dated
+`Follow-up 2026-12-19` note is authoritative. In particular:
+
+- `volatile` does not make a shared 16-bit access atomic;
+- flat host stubs do not validate TEMP access order, real write-1-to-clear
+  behavior, or asynchronous-timer timing;
+- a hypothesis is not a confirmed CRITICAL finding; trigger conditions and
+  confidence must be stated separately from severity.
+
+The summary below preserves the **original** severity counts. It is not a
+current open-issue count, and the C/M/N letter in an ID and the section
+headings are historical grouping, not current severity labels. Read the latest
+dated note in each finding for its current status and severity.
+
+Three new follow-up findings were added for public prescaler helpers that
+dereference NULL without a documented precondition: **T8-C3**, **T8A-C3**, and
+**T16-C2**. They are OPEN/CRITICAL under the reachable-NULL rule and are not
+included in the original counts below.
+
+See `00-cross-cutting.md` → *Implementation and policy hints* for avr-libc
+`ATOMIC_BLOCK(ATOMIC_RESTORESTATE)` guidance and the possible future
+Debug/Release NULL-check policy. These are documentation pointers only; they do
+not change the current code or the severity of the existing findings.
+
 ## Amendment — 2026-12-17 (second independent pass merged)
 
 This report was amended on 2026-12-17 after a second, fully independent static review
@@ -72,28 +108,31 @@ For each component, four axes were analyzed:
 
 ## Severity legend
 
+Legend revised in the 2026-12-19 follow-up. The original counts below were
+assigned under the 2026-12-17 legend and are retained only as historical counts.
+
 | Level | Meaning |
 |---|---|
-| **CRITICAL** | Wrong hardware behavior on target, or possible memory corruption (OOB write). Must be fixed before any on-hardware use. |
-| **MAJOR** | Incorrect behavior in real conditions (inverted logic, races, missing flag handling) or violation of a documented API contract. |
+| **CRITICAL** | Possible memory corruption (including a reachable NULL/OOB access), or a credible failure mode that can hang/livelock the firmware or break a required real-time reaction. Record the trigger and confidence; an unconfirmed hypothesis is not counted as a confirmed CRITICAL. |
+| **MAJOR** | Incorrect behavior in real conditions (inverted logic, races, missing flag handling), a bounded wrong hardware setting, or violation of a documented API contract. |
 | **MINOR** | Style, documentation, dead code, or edge cases with limited impact. |
 
 ## Summary
 
-| Component | CRITICAL | MAJOR | MINOR | Detail file |
-|---|---|---|---|---|
-| Io | 2 | 1 | 6 | [01-io.md](01-io.md) |
-| Adc | 1 | 8 | 6 | [02-adc.md](02-adc.md) |
-| I2c | 2 | 16 | 5 | [03-i2c.md](03-i2c.md) |
-| Lcd_screen | 1 | 7 | 7 | [04-lcd-screen.md](04-lcd-screen.md) |
-| Timer_8_bit | 2 | 4 | 3 | [05-timer-8-bit.md](05-timer-8-bit.md) |
-| Timer_8_bit_async | 2 | 4 | 1 | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
-| Timer_16_bit | 1 | 5 | 1 | [07-timer-16-bit.md](07-timer-16-bit.md) |
-| Timer_generic | 0 | 1 | 4 | [08-timer-generic.md](08-timer-generic.md) |
-| Uart | 1 | 4 | 5 | [09-uart.md](09-uart.md) |
-| Pwm | 1 | 4 | 2 | [10-pwm.md](10-pwm.md) |
-| Timebase | 1 | 7 | 2 | [11-timebase.md](11-timebase.md) |
-| Cross-cutting | — | — | — | [00-cross-cutting.md](00-cross-cutting.md) |
+| Component | CRITICAL | MAJOR | MINOR | Follow-up status (2026-12-19) | Detail file |
+|---|---:|---:|---:|---|---|
+| Io | 2 | 1 | 6 | Code fixes present; global PUD side effect and `io_read` documentation need follow-up. | [01-io.md](01-io.md) |
+| Adc | 1 | 8 | 6 | Open in the current code; ADC-M9 is a conditional hypothesis, not a probable confirmed storm. | [02-adc.md](02-adc.md) |
+| I2c | 2 | 16 | 5 | C1/C2 fixed; M2/M7/M12 partial; M8 not confirmed as written; M10/M11 open. | [03-i2c.md](03-i2c.md) |
+| Lcd_screen | 1 | 7 | 7 | Open in the current code; LCD-M4 and LCD-N2 impacts reinterpreted. | [04-lcd-screen.md](04-lcd-screen.md) |
+| Timer_8_bit | 2 | 4 | 3 | C/M code fixes present; T8-C1 severity reinterpreted as MAJOR; N1–N3 and new T8-C3 open. | [05-timer-8-bit.md](05-timer-8-bit.md) |
+| Timer_8_bit_async | 2 | 4 | 1 | Fixes present except T8A-M3 hardware validation; T8A-C1 severity reinterpreted as MAJOR; new T8A-C3 open. | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
+| Timer_16_bit | 1 | 5 | 1 | C/M code fixes present; handle count corrected to 13; N1 and new T16-C2 open. | [07-timer-16-bit.md](07-timer-16-bit.md) |
+| Timer_generic | 0 | 1 | 4 | M1/N4 fixed; N1–N3 open; no follow-up severity change. | [08-timer-generic.md](08-timer-generic.md) |
+| Uart | 1 | 4 | 5 | M1–M4 open; UART-C1 not confirmed as described; UART-N2 severity depends on the callback contract. | [09-uart.md](09-uart.md) |
+| Pwm | 1 | 4 | 2 | All findings open; PWM-M2 remains CRITICAL; PWM-M3/M5 overlap noted. | [10-pwm.md](10-pwm.md) |
+| Timebase | 1 | 7 | 2 | All findings open; TB-M4 severity depends on the intended start contract; TB-M6 corrected. | [11-timebase.md](11-timebase.md) |
+| Cross-cutting | — | — | — | Original systemic statements are historical; see the dated status table in the file. | [00-cross-cutting.md](00-cross-cutting.md) |
 
 ## How to use these files
 
@@ -104,8 +143,10 @@ Each component file lists findings sorted by severity, each with:
 - a short description, the **impact**, and a **suggested fix direction**,
 - an **untested areas** section listing behaviors not covered by the current `Tests/`.
 
-Suggested workflow: open one GitHub issue per CRITICAL/MAJOR finding (or group MINOR
-findings per component), referencing the finding ID.
+Suggested workflow: open one GitHub issue per confirmed CRITICAL/MAJOR finding
+(or group MINOR findings per component), referencing the finding ID. Before
+opening or closing an issue, check the latest dated follow-up note: a code fix,
+a host-test assertion, and hardware validation are three different states.
 
 ## Limitations of this analysis
 
@@ -117,3 +158,6 @@ findings per component), referencing the finding ID.
   of this kind, which is why the tests pass while the hardware would misbehave.
 - ISR↔main races cannot be exercised by the single-threaded host tests; they were
   identified by code inspection only.
+- The 2026-12-19 follow-up was also static: it did not run tests, exercise hardware,
+  or exhaustively re-audit CMake and every application handle wiring. Original
+  `file:line` references are snapshot references and may have drifted after fixes.
