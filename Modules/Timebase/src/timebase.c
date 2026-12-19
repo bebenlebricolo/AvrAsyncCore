@@ -39,6 +39,16 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include "timer_16_bit.h"
 #include "timer_8_bit_async.h"
 
+#ifdef UNIT_TESTING
+    /* Host tests are single-threaded and do not simulate interrupt exclusion. */
+    #define TIMEBASE_ATOMIC_BLOCK(...)
+    #define TIMEBASE_ATOMIC_RESTORESTATE 0U
+#else
+    #include <util/atomic.h>
+    #define TIMEBASE_ATOMIC_BLOCK ATOMIC_BLOCK
+    #define TIMEBASE_ATOMIC_RESTORESTATE ATOMIC_RESTORESTATE
+#endif
+
 #ifndef TIMEBASE_MAX_MODULES
     #warning "TIMEBASE_MAX_MODULES define is missing, please set the maximum number of available timebase modules in your config.h"
     #define TIMEBASE_MAX_MODULES 1U
@@ -56,11 +66,38 @@ static inline bool is_index_valid(const uint8_t id)
     return out;
 }
 
+static inline void clear_accumulator(const uint8_t id)
+{
+    /* Critical: keep the ISR from reading a torn programmed/running pair while
+     * the previous accumulator is invalidated during reconfiguration. */
+    TIMEBASE_ATOMIC_BLOCK(TIMEBASE_ATOMIC_RESTORESTATE)
+    {
+        timebase_internal_config[id].accumulator.programmed = 0U;
+        timebase_internal_config[id].accumulator.running = 0U;
+    }
+}
+
+static inline void publish_accumulator(const uint8_t id, const uint16_t programmed)
+{
+    /* Critical: publish the new limit and reset its running value as one
+     * coherent pair before the ISR can use them. */
+    TIMEBASE_ATOMIC_BLOCK(TIMEBASE_ATOMIC_RESTORESTATE)
+    {
+        timebase_internal_config[id].accumulator.programmed = programmed;
+        timebase_internal_config[id].accumulator.running = 0U;
+    }
+}
+
 static void reset_internal_config(const uint8_t id)
 {
-    timebase_internal_config[id].accumulator.programmed = 0;
-    timebase_internal_config[id].accumulator.running = 0;
-    timebase_internal_config[id].tick = 0;
+    /* Critical: reset all multi-byte ISR-shared fields together so the compare
+     * ISR cannot observe a partial 16-bit tick/accumulator state. */
+    TIMEBASE_ATOMIC_BLOCK(TIMEBASE_ATOMIC_RESTORESTATE)
+    {
+        timebase_internal_config[id].accumulator.programmed = 0U;
+        timebase_internal_config[id].accumulator.running = 0U;
+        timebase_internal_config[id].tick = 0U;
+    }
     timebase_internal_config[id].arch = TIMER_ARCH_UNDEFINED;
     timebase_internal_config[id].timer_id = 0;
     timebase_internal_config[id].initialised = false;
@@ -83,15 +120,24 @@ static inline timebase_error_t setup_8_bit_timer(const uint8_t timebase_id, uint
     }
 
     uint8_t ocra = 0;
-    timebase_internal_config[timebase_id].accumulator.programmed =  0;
-    timer_8_bit_prescaler_selection_t prescaler;
-    timer_8_bit_compute_matching_parameters(clock_freq,
-                                            target_freq,
-                                            &prescaler,
-                                            &ocra,
-                                            &timebase_internal_config[timebase_id].accumulator.programmed);
+    uint16_t accumulator = 0;
+    clear_accumulator(timebase_id);
+    timer_8_bit_prescaler_selection_t prescaler = TIMER8BIT_CLK_NO_CLOCK;
+    timer_error_t ret = timer_8_bit_compute_matching_parameters(clock_freq,
+                                                                target_freq,
+                                                                &prescaler,
+                                                                &ocra,
+                                                                &accumulator);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
 
-    timer_error_t ret = timer_8_bit_stop(timer_id);
+    ret = timer_8_bit_stop(timer_id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
 
     timer_8_bit_config_t config = {0};
     ret = timer_8_bit_get_default_config(&config);
@@ -113,6 +159,7 @@ static inline timebase_error_t setup_8_bit_timer(const uint8_t timebase_id, uint
         return TIMEBASE_ERROR_TIMER_ERROR;
     }
 
+    publish_accumulator(timebase_id, accumulator);
     return TIMEBASE_ERROR_OK;
 }
 
@@ -132,15 +179,25 @@ static inline timebase_error_t setup_8_bit_async_timer(const uint8_t timebase_id
     }
 
     uint8_t ocra = 0;
-    timebase_internal_config[timebase_id].accumulator.programmed =  0;
-    timer_8_bit_async_prescaler_selection_t prescaler;
-    timer_8_bit_async_compute_matching_parameters(clock_freq,
-                                                  target_freq,
-                                                  &prescaler,
-                                                  &ocra,
-                                                  &timebase_internal_config[timebase_id].accumulator.programmed);
+    uint16_t accumulator = 0;
+    clear_accumulator(timebase_id);
+    timer_8_bit_async_prescaler_selection_t prescaler = TIMER8BIT_ASYNC_CLK_NO_CLOCK;
+    timer_error_t ret = timer_8_bit_async_compute_matching_parameters(clock_freq,
+                                                                      target_freq,
+                                                                      &prescaler,
+                                                                      &ocra,
+                                                                      &accumulator);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
 
-    timer_error_t ret = timer_8_bit_async_stop(timer_id);
+    ret = timer_8_bit_async_stop(timer_id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
     timer_8_bit_async_config_t config = {0};
     ret = timer_8_bit_async_get_default_config(&config);
     if (TIMER_ERROR_OK != ret)
@@ -161,6 +218,7 @@ static inline timebase_error_t setup_8_bit_async_timer(const uint8_t timebase_id
         return TIMEBASE_ERROR_TIMER_ERROR;
     }
 
+    publish_accumulator(timebase_id, accumulator);
     return TIMEBASE_ERROR_OK;
 }
 
@@ -179,16 +237,21 @@ static inline timebase_error_t setup_16_bit_timer(const uint8_t timebase_id, uin
     }
 
     uint16_t ocra = 0;
-    timebase_internal_config[timebase_id].accumulator.programmed =  0;
-    timer_16_bit_prescaler_selection_t prescaler;
-    timer_16_bit_compute_matching_parameters(clock_freq,
-                                            target_freq,
-                                            TIMER_GENERIC_RESOLUTION_16_BIT,
-                                            &prescaler,
-                                            &ocra,
-                                            &timebase_internal_config[timebase_id].accumulator.programmed);
+    uint16_t accumulator = 0;
+    clear_accumulator(timebase_id);
+    timer_16_bit_prescaler_selection_t prescaler = TIMER16BIT_CLK_NO_CLOCK;
+    timer_error_t ret = timer_16_bit_compute_matching_parameters(clock_freq,
+                                                                 target_freq,
+                                                                 TIMER_GENERIC_RESOLUTION_16_BIT,
+                                                                 &prescaler,
+                                                                 &ocra,
+                                                                 &accumulator);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
 
-    timer_error_t ret = timer_16_bit_stop(timebase_internal_config[timebase_id].timer_id);
+    ret = timer_16_bit_stop(timebase_internal_config[timebase_id].timer_id);
 
     if (TIMER_ERROR_OK != ret)
     {
@@ -215,6 +278,81 @@ static inline timebase_error_t setup_16_bit_timer(const uint8_t timebase_id, uin
         return TIMEBASE_ERROR_TIMER_ERROR;
     }
 
+    publish_accumulator(timebase_id, accumulator);
+    return TIMEBASE_ERROR_OK;
+}
+
+/* Timebase owns compare A while initialised. Deinit disables only that interrupt
+ * and stops the clock; the application retains the underlying timer lifecycle. */
+static inline timebase_error_t deinit_8_bit_timer(const uint8_t timer_id)
+{
+    timer_8_bit_interrupt_config_t config = {0};
+    timer_error_t ret = timer_8_bit_get_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    config.it_comp_match_a = false;
+    ret = timer_8_bit_set_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    ret = timer_8_bit_stop(timer_id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+    return TIMEBASE_ERROR_OK;
+}
+
+static inline timebase_error_t deinit_8_bit_async_timer(const uint8_t timer_id)
+{
+    timer_8_bit_async_interrupt_config_t config = {0};
+    timer_error_t ret = timer_8_bit_async_get_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    config.it_comp_match_a = false;
+    ret = timer_8_bit_async_set_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    ret = timer_8_bit_async_stop(timer_id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+    return TIMEBASE_ERROR_OK;
+}
+
+static inline timebase_error_t deinit_16_bit_timer(const uint8_t timer_id)
+{
+    timer_16_bit_interrupt_config_t config = {0};
+    timer_error_t ret = timer_16_bit_get_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    config.it_comp_match_a = false;
+    ret = timer_16_bit_set_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    ret = timer_16_bit_stop(timer_id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
     return TIMEBASE_ERROR_OK;
 }
 
@@ -243,8 +381,13 @@ static inline timebase_error_t convert_timescale_to_frequency(const uint8_t id, 
 
 timebase_error_t timebase_compute_timer_parameters(const uint8_t id, uint16_t * const prescaler_val, uint16_t * const ocr_value, uint16_t * const accumulator)
 {
-    timer_8_bit_prescaler_selection_t prescaler;
+    timer_8_bit_prescaler_selection_t prescaler = TIMER8BIT_CLK_NO_CLOCK;
     uint32_t target_frequency = 0;
+    if (false == is_index_valid(id))
+    {
+        return TIMEBASE_ERROR_INVALID_INDEX;
+    }
+
     if (NULL == prescaler_val || NULL == ocr_value || NULL == accumulator)
     {
         return TIMEBASE_ERROR_NULL_POINTER;
@@ -256,37 +399,50 @@ timebase_error_t timebase_compute_timer_parameters(const uint8_t id, uint16_t * 
         return ret;
     }
     uint16_t ocra = 0;
+    timer_error_t timer_ret = TIMER_ERROR_OK;
 
     // Initialise each timer using the right parameters set
     switch(timebase_static_config[id].timer.type)
     {
         case TIMER_ARCH_8_BIT:
-            timer_8_bit_compute_matching_parameters(&timebase_static_config[id].clock_freq,
-                                                    &target_frequency,
-                                                    &prescaler,
-                                                    (uint8_t*) &ocra,
-                                                    accumulator);
+            timer_ret = timer_8_bit_compute_matching_parameters(&timebase_static_config[id].clock_freq,
+                                                                &target_frequency,
+                                                                &prescaler,
+                                                                (uint8_t*) &ocra,
+                                                                accumulator);
+            if (TIMER_ERROR_OK != timer_ret)
+            {
+                return TIMEBASE_ERROR_TIMER_ERROR;
+            }
             *prescaler_val = timer_8_bit_prescaler_to_value(prescaler);
             *ocr_value = ocra;
             break;
 
         case TIMER_ARCH_8_BIT_ASYNC:
-            timer_8_bit_async_compute_matching_parameters(&timebase_static_config[id].clock_freq,
-                                                          &target_frequency,
-                                                          (timer_8_bit_async_prescaler_selection_t *) &prescaler,
-                                                          (uint8_t*) &ocra,
-                                                          accumulator);
+            timer_ret = timer_8_bit_async_compute_matching_parameters(&timebase_static_config[id].clock_freq,
+                                                                      &target_frequency,
+                                                                      (timer_8_bit_async_prescaler_selection_t *) &prescaler,
+                                                                      (uint8_t*) &ocra,
+                                                                      accumulator);
+            if (TIMER_ERROR_OK != timer_ret)
+            {
+                return TIMEBASE_ERROR_TIMER_ERROR;
+            }
             *prescaler_val = timer_8_bit_async_prescaler_to_value((timer_8_bit_async_prescaler_selection_t) prescaler);
             *ocr_value = ocra;
             break;
 
         case TIMER_ARCH_16_BIT:
-            timer_16_bit_compute_matching_parameters(&timebase_static_config[id].clock_freq,
-                                                     &target_frequency,
-                                                     TIMER_GENERIC_RESOLUTION_16_BIT,
-                                                     (timer_16_bit_prescaler_selection_t *)&prescaler,
-                                                     &ocra,
-                                                     accumulator);
+            timer_ret = timer_16_bit_compute_matching_parameters(&timebase_static_config[id].clock_freq,
+                                                                 &target_frequency,
+                                                                 TIMER_GENERIC_RESOLUTION_16_BIT,
+                                                                 (timer_16_bit_prescaler_selection_t *)&prescaler,
+                                                                 &ocra,
+                                                                 accumulator);
+            if (TIMER_ERROR_OK != timer_ret)
+            {
+                return TIMEBASE_ERROR_TIMER_ERROR;
+            }
             *prescaler_val = timer_16_bit_prescaler_to_value((timer_16_bit_prescaler_selection_t) prescaler);
             *ocr_value = ocra;
             break;
@@ -306,15 +462,23 @@ timebase_error_t timebase_init(const uint8_t id)
         return TIMEBASE_ERROR_INVALID_INDEX;
     }
 
-    timebase_internal_config[id].timer_id = timebase_static_config[id].timer.index;
-    timebase_internal_config[id].arch = timebase_static_config[id].timer.type;
     uint32_t target_freq = 0;
-
     ret = convert_timescale_to_frequency(id, &target_freq);
     if (TIMEBASE_ERROR_OK != ret)
     {
         return ret;
     }
+
+    if ((TIMER_ARCH_8_BIT != timebase_static_config[id].timer.type) &&
+        (TIMER_ARCH_8_BIT_ASYNC != timebase_static_config[id].timer.type) &&
+        (TIMER_ARCH_16_BIT != timebase_static_config[id].timer.type))
+    {
+        return TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE;
+    }
+
+    timebase_internal_config[id].initialised = false;
+    timebase_internal_config[id].timer_id = timebase_static_config[id].timer.index;
+    timebase_internal_config[id].arch = timebase_static_config[id].timer.type;
 
     // Initialise each timer using the right parameters set
     switch(timebase_static_config[id].timer.type)
@@ -335,7 +499,10 @@ timebase_error_t timebase_init(const uint8_t id)
             return TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE;
     }
 
-    timebase_internal_config[id].initialised = true;
+    if (TIMEBASE_ERROR_OK == ret)
+    {
+        timebase_internal_config[id].initialised = true;
+    }
     return ret;
 }
 
@@ -345,6 +512,15 @@ void timebase_interrupt_callback(const uint8_t timebase_id)
     {
         return;
     }
+
+    /* The lifecycle gate is a single byte on AVR, so its volatile read is atomic. */
+    if (false == timebase_internal_config[timebase_id].initialised)
+    {
+        return;
+    }
+
+    /* AVR vector entry already disables interrupts, so this ISR-side update needs
+     * no nested atomic block; volatile ensures every shared access is emitted. */
 
     // If an accumulator value was set, increment it and when the running accumulator matches the programmed one,
     // This counts as a new tick.
@@ -379,46 +555,54 @@ timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32
         return TIMEBASE_ERROR_NULL_POINTER;
     }
 
-    uint32_t calculated_period = 0;
-    uint16_t multiplicator = 1;
+    uint32_t multiplicator = 1U;
+    uint32_t tick_frequency = 0U;
     if(TIMEBASE_FREQUENCY_MILLI_HZ == funit)
     {
-        // Note, having this kind of multiplication happening at runtime is not performant at all,
-        // However, even for small avr chips it does not seem too bad (gcc quickly calls for __udivmodsi4, __mulis3, etc..)
-        // And it happens only at configuration time, it won't impede runtime performances
         multiplicator = 1000U;
     }
 
     switch(timebase_static_config[id].timescale)
     {
-        // Timebase in seconds needs special handling because frequency parameter is in Hertz,
-        // So if we want to achieve lower frequencies than 1Hz, we need to use a different strategy
         case TIMEBASE_TIMESCALE_SECONDS:
-            calculated_period = multiplicator * 1U / *frequency ;
+            tick_frequency = 1UL;
             break;
 
         case TIMEBASE_TIMESCALE_MILLISECONDS:
-            calculated_period = multiplicator * 1000U / *frequency;
+            tick_frequency = 1000UL;
             break;
 
         case TIMEBASE_TIMESCALE_MICROSECONDS:
-            calculated_period = multiplicator * 1000000U / *frequency ;
+            tick_frequency = 1000000UL;
             break;
 
         case TIMEBASE_TIMESCALE_CUSTOM:
-            calculated_period = multiplicator * timebase_static_config[id].custom_target_freq / *frequency;
+            tick_frequency = timebase_static_config[id].custom_target_freq;
             break;
 
-        // Should never get there
         case TIMEBASE_TIMESCALE_UNDEFINED:
         default:
             return TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE;
     }
 
+    if (0U == *frequency)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_LOW;
+    }
+
+    // This wide intermediate prevents overflow before the output range check.
+    // It is only used at configuration time, not in the runtime tick path.
+    uint64_t calculated_period = ((uint64_t) multiplicator * (uint64_t) tick_frequency) / (uint64_t) *frequency;
+
     // If we reach 0, it means we cannot achieve the required frequency
-    if(calculated_period <= 1)
+    if(calculated_period <= 1U)
     {
         return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
+    }
+
+    if(calculated_period > (uint64_t) USHRT_MAX)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_LOW;
     }
 
     *period = (uint16_t) calculated_period;
@@ -437,6 +621,30 @@ timebase_error_t timebase_deinit(const uint8_t id)
     if (false == timebase_internal_config[id].initialised)
     {
         return TIMEBASE_ERROR_UNINITIALISED;
+    }
+
+    timebase_error_t ret = TIMEBASE_ERROR_OK;
+    switch (timebase_internal_config[id].arch)
+    {
+        case TIMER_ARCH_8_BIT:
+            ret = deinit_8_bit_timer(timebase_internal_config[id].timer_id);
+            break;
+
+        case TIMER_ARCH_8_BIT_ASYNC:
+            ret = deinit_8_bit_async_timer(timebase_internal_config[id].timer_id);
+            break;
+
+        case TIMER_ARCH_16_BIT:
+            ret = deinit_16_bit_timer(timebase_internal_config[id].timer_id);
+            break;
+
+        default:
+            return TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE;
+    }
+
+    if (TIMEBASE_ERROR_OK != ret)
+    {
+        return ret;
     }
 
     reset_internal_config(id);
@@ -461,7 +669,14 @@ timebase_error_t timebase_get_tick(const uint8_t id, uint16_t * const tick)
         return TIMEBASE_ERROR_UNINITIALISED;
     }
 
-    *tick = timebase_internal_config[id].tick;
+    uint16_t current_tick = 0U;
+    /* Critical: prevent the compare ISR from updating the 16-bit tick between
+     * the two byte reads on AVR. */
+    TIMEBASE_ATOMIC_BLOCK(TIMEBASE_ATOMIC_RESTORESTATE)
+    {
+        current_tick = timebase_internal_config[id].tick;
+    }
+    *tick = current_tick;
 
     return TIMEBASE_ERROR_OK;
 }
@@ -473,12 +688,11 @@ timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_
         return TIMEBASE_ERROR_NULL_POINTER;
     }
 
-    // Tick counter has overflowed ! As there is no particular event triggered by the overflowing of
-    // any tick variable, we can assume that overflowing happened only once and compute the absolute distance
-    // between the two variables
+    // Two 16-bit snapshots can only resolve intervals shorter than 65536 ticks.
+    // If the counter wrapped, compute the distance across the single possible wrap.
     if (*reference > *new_tick)
     {
-        uint32_t offset_tick = *new_tick + USHRT_MAX;
+        uint32_t offset_tick = (uint32_t) *new_tick + (USHRT_MAX + 1UL);
         *duration = (offset_tick - (uint32_t) *reference);
     }
     else
@@ -544,7 +758,8 @@ timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const 
         return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
     }
 
-    uint32_t multiplicator = 1;
+    uint32_t multiplicator = 1U;
+    uint32_t tick_frequency = 0U;
     if(TIMEBASE_FREQUENCY_MILLI_HZ == funit)
     {
         multiplicator = 1000U;
@@ -555,26 +770,39 @@ timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const 
     switch(timebase_static_config[id].timescale)
     {
         case TIMEBASE_TIMESCALE_SECONDS:
-            *frequency = multiplicator * 1U / *period;
+            tick_frequency = 1UL;
             break;
 
         case TIMEBASE_TIMESCALE_MILLISECONDS:
-            *frequency = multiplicator * 1000U / *period;
+            tick_frequency = 1000UL;
             break;
 
         case TIMEBASE_TIMESCALE_MICROSECONDS:
-            *frequency = multiplicator * 1000000U / *period;
+            tick_frequency = 1000000UL;
             break;
 
         case TIMEBASE_TIMESCALE_CUSTOM:
-            *frequency = multiplicator * timebase_static_config[id].custom_target_freq / *period;
+            tick_frequency = timebase_static_config[id].custom_target_freq;
             break;
 
-        // Should never get there
         case TIMEBASE_TIMESCALE_UNDEFINED:
         default:
             return TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE;
     }
 
+    // Keep the configuration-time intermediate wide enough to avoid overflow
+    // before checking whether the output frequency is representable.
+    uint64_t calculated_frequency = ((uint64_t) multiplicator * (uint64_t) tick_frequency) / (uint64_t) *period;
+    if (0U == calculated_frequency)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_LOW;
+    }
+
+    if (calculated_frequency > (uint64_t) UINT32_MAX)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
+    }
+
+    *frequency = (uint32_t) calculated_frequency;
     return TIMEBASE_ERROR_OK;
 }

@@ -44,11 +44,11 @@ typedef struct
     uint8_t timer_id;
     struct
     {
-        uint16_t programmed;
-        uint16_t running;
+        volatile uint16_t programmed;   /**< Accumulator limit shared with the timer ISR */
+        volatile uint16_t running;      /**< Running accumulator shared with the timer ISR */
     } accumulator;
-    uint16_t tick;
-    bool initialised;
+    volatile uint16_t tick;             /**< Tick counter shared with the timer ISR */
+    volatile bool initialised;          /**< Single-byte lifecycle gate shared with the timer ISR */
 } timebase_internal_config_t;
 
 extern timebase_internal_config_t timebase_internal_config[TIMEBASE_MAX_MODULES];

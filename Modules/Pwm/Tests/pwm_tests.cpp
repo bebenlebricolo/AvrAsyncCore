@@ -1959,6 +1959,20 @@ TEST_F(PwmModuleSoftTestSuite, test_soft_probe)
     ASSERT_EQ(properties.pol, PWM_POLARITY_NORMAL);
 }
 
+TEST_F(PwmModuleSoftTestSuite, test_soft_rejects_zero_frequency)
+{
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 0U, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    timebase_stub_initialised = true;
+    timebase_stub_set_next_duration(100U);
+
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq));
+}
+
 TEST_F(PwmModuleSoftTestSuite, test_soft_invalid_timebase_index)
 {
     // Rewriting parts of pwm_config

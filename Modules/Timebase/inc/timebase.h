@@ -57,6 +57,7 @@ typedef enum
     TIMEBASE_ERROR_FREQUENCY_TOO_HIGH,      /**< Targeted timebase instance could not implement given frequency */
     TIMEBASE_ERROR_TIMER_UNINITIALISED,     /**< Underlying timer is not initialised                            */
     TIMEBASE_ERROR_TIMER_ERROR,             /**< Encountered an error while using underlying timer driver       */
+    TIMEBASE_ERROR_FREQUENCY_TOO_LOW,       /**< Given frequency is zero or requires a period beyond 16 bits    */
 } timebase_error_t;
 
 /**
@@ -105,25 +106,34 @@ typedef struct
 } timebase_config_t;
 
 /**
- * @brief This function is used to compute selected timer initialisation parameters. This is a Dry-Run only function : it will not initialise underlying timer.
- * @param[in]   config      : Initial configuration of timebase
- * @param[out]  prescaler   : Computed prescaler. Shall be cast to the timer's according prescaler enum.
- *                            E.g : selected timer is a 8bit async timer, then prescaler shall be cast to (timer_8_bit_async_prescaler_selection_t)
- * @param[out]  ocr_value   : Output Compare value used to trigger an interrupt and load the accumulator with it.
+ * @brief Computes selected timer initialisation parameters without initialising the underlying timer.
+ * @param[in]   id            : index of the targeted timebase instance
+ * @param[out]  prescaler_val : computed numeric prescaler value for the selected timer driver
+ * @param[out]  ocr_value     : Output Compare value used to trigger an interrupt and load the accumulator with it
+ * @param[out]  accumulator   : computed software accumulator value
  * @return
  *          TIMEBASE_ERROR_OK                       :   operation succeeded
+ *          TIMEBASE_ERROR_INVALID_INDEX            :   given module id is out of bounds
+ *          TIMEBASE_ERROR_NULL_POINTER             :   one or more output pointers are NULL
+ *          TIMEBASE_ERROR_TIMER_ERROR              :   underlying timer parameter computation failed
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE   :   targeted timer type does not exist
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE    :   timescale is not relevant to timebase module
 */
 timebase_error_t timebase_compute_timer_parameters(const uint8_t id, uint16_t * const prescaler_val, uint16_t * const ocr_value, uint16_t * const accumulator);
 
 /**
- * @brief Initialises the timebase module using an id and a configuration.
+ * @brief Initialises the targeted timebase and configures its underlying timer without starting it.
+ * Note: the application must call the matching timer_*_start() after a successful initialisation to start tick generation.
+ * Note: validation errors before timer setup preserve the previous instance; setup failures leave it uninitialised.
+ * Note: after a setup failure, the application must stop or reconfigure the underlying timer directly before retrying.
  * @param[in] id     :  index of timebase module to be initialised
  * @return
- *          TIMEBASE_ERROR_OK               :   operation succeeded
- *          TIMEBASE_ERROR_NULL_POINTER     :   given parameter is uninitialised
- *          TIMEBASE_ERROR_INVALID_INDEX    :   given module id is out of bounds
+ *          TIMEBASE_ERROR_OK                   :   operation succeeded
+ *          TIMEBASE_ERROR_INVALID_INDEX        :   given module id is out of bounds
+ *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE : targeted timescale is not supported
+ *          TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE : targeted timer type does not exist
+ *          TIMEBASE_ERROR_TIMER_UNINITIALISED  :   underlying timer is not initialised
+ *          TIMEBASE_ERROR_TIMER_ERROR          :   underlying timer setup failed
 */
 timebase_error_t timebase_init(const uint8_t id);
 
@@ -137,15 +147,18 @@ timebase_error_t timebase_init(const uint8_t id);
  *          TIMEBASE_ERROR_NULL_POINTER     :   given parameter is uninitialised
  *          TIMEBASE_ERROR_INVALID_INDEX    :   given module id is out of bounds
 */
-timebase_error_t timebase_is_initialised(const uint8_t id, bool * const initialsed);
+timebase_error_t timebase_is_initialised(const uint8_t id, bool * const initialised);
 
 /**
- * @brief Deinitialises targeted timebase module
+ * @brief Deinitialises the targeted timebase, disables its compare A interrupt and stops the underlying timer without deinitialising it.
+ * Note: if stopping fails after the interrupt was disabled, the module remains initialised so deinit can be retried.
  * @param[in] id    :   targeted timebase module index
  * @return
- *          TIMEBASE_ERROR_OK               :   operation succeeded
- *          TIMEBASE_ERROR_INVALID_INDEX    :   given module id is out of bounds
- *          TIMEBASE_ERROR_UNINITIALISED    :   cannot deinit a module which has not been initialised yet
+ *          TIMEBASE_ERROR_OK                   :   operation succeeded
+ *          TIMEBASE_ERROR_INVALID_INDEX        :   given module id is out of bounds
+ *          TIMEBASE_ERROR_UNINITIALISED        :   cannot deinit a module which has not been initialised yet
+ *          TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE : targeted timer type does not exist
+ *          TIMEBASE_ERROR_TIMER_ERROR          :   disabling the interrupt or stopping the underlying timer failed
 */
 timebase_error_t timebase_deinit(const uint8_t id);
 
@@ -162,7 +175,8 @@ timebase_error_t timebase_deinit(const uint8_t id);
 timebase_error_t timebase_get_tick(const uint8_t id, uint16_t * const tick);
 
 /**
- * @brief Computes a duration using two reference ticks
+ * @brief Computes a duration using two reference ticks, assuming the interval is shorter than 65536 ticks.
+ * Note: two 16-bit snapshots cannot distinguish multiple wraps; longer intervals produce an ambiguous duration.
  * @param[in]  reference : input reference tick (used as a 'start' time)
  * @param[in]  new_tick  : tick to be compared against the reference
  * @param[out] duration  : calculated duration
@@ -173,7 +187,8 @@ timebase_error_t timebase_get_tick(const uint8_t id, uint16_t * const tick);
 timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_t const * const new_tick, uint16_t * const duration);
 
 /**
- * @brief Computes the duration between a reference tick and now (fetched when this function is called)
+ * @brief Computes the duration between a reference tick and now, assuming the interval is shorter than 65536 ticks.
+ * Note: two 16-bit snapshots cannot distinguish multiple wraps; longer intervals produce an ambiguous duration.
  * @param[in]  id          : index of targeted timebase module
  * @param[in]  reference   : input reference tick (used as a 'start' time)
  * @param[out] duration    : calculated duration
@@ -186,7 +201,8 @@ timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_
 timebase_error_t timebase_get_duration_now(const uint8_t id, uint16_t const * const reference, uint16_t * const duration);
 
 /**
- * @brief A callback to be used within the Timer ISR which handles time increment
+ * @brief Handles time increment from the timer ISR when the targeted timebase is initialised.
+ * Note: invalid ids and uninitialised instances are ignored.
  * @param[in]  id : index of targeted timebase module
 */
 void timebase_interrupt_callback(const uint8_t id);
@@ -199,11 +215,13 @@ void timebase_interrupt_callback(const uint8_t id);
  * @param[in] frequency  : input absolute frequency to be converted into an amount of ticks from that timebase
  * @param[in] funit      : unit of the input frequency (either Hz or milli-Hz, to support sub-Hz frequencies)
  * @param[out] period    : output period calculated in ticks of this specific timebase instance
- * * @return
+ * Note: error precedence is invalid index, NULL pointers, unsupported timescale, then frequency range checks.
+ * @return
  *          TIMEBASE_ERROR_OK               :   operation succeeded
  *          TIMEBASE_ERROR_INVALID_INDEX    :   given module id is out of bounds
  *          TIMEBASE_ERROR_NULL_POINTER     :   frequency or period pointer is NULL
- *          TIMEBASE_ERROR_FREQUENCY_TOO_HIGH :   requested frequency too high for the targeted timebase
+ *          TIMEBASE_ERROR_FREQUENCY_TOO_HIGH :   requested frequency produces a period lower than two ticks
+ *          TIMEBASE_ERROR_FREQUENCY_TOO_LOW  :   frequency is zero or requested period exceeds 65535 ticks
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE : targeted timebase instance has no valid timescale
  */
 timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32_t const * const frequency, const timebase_frequency_t funit, uint16_t * const period);
@@ -216,11 +234,13 @@ timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32
  * @param[in] period     : input period, expressed in ticks of the targeted timebase instance
  * @param[in] funit      : unit of the output frequency (either Hz or milli-Hz, to support sub-Hz frequencies)
  * @param[out] frequency : output frequency which best matches the input period, given the timebase timescale
- * * @return
+ * Note: error precedence is invalid index, NULL pointers, zero period, unsupported timescale, then output range checks.
+ * @return
  *          TIMEBASE_ERROR_OK                :   operation succeeded
  *          TIMEBASE_ERROR_INVALID_INDEX     :   given module id is out of bounds
  *          TIMEBASE_ERROR_NULL_POINTER      :   period or frequency pointer is NULL
- *          TIMEBASE_ERROR_FREQUENCY_TOO_HIGH :  input period is too small to be converted (a null period is invalid)
+ *          TIMEBASE_ERROR_FREQUENCY_TOO_HIGH :  input period is zero or computed frequency exceeds 32 bits
+ *          TIMEBASE_ERROR_FREQUENCY_TOO_LOW  :  computed frequency rounds to zero
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE : targeted timebase instance has no valid timescale
  */
 timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const uint16_t * const period, const timebase_frequency_t funit, uint32_t * const frequency);

@@ -62,7 +62,7 @@ timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_
 
 timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32_t const * const frequency, const timebase_frequency_t funit, uint16_t * const period)
 {
-    // Aligned with the real driver contract : index validation first, then NULL pointers
+    // Aligned with the real driver contract : index validation first, then NULL pointers and zero frequency
     if (id >= TIMEBASE_MAX_MODULES)
     {
         return TIMEBASE_ERROR_INVALID_INDEX;
@@ -71,6 +71,11 @@ timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32
     if ((NULL == frequency) || (NULL == period))
     {
         return TIMEBASE_ERROR_NULL_POINTER;
+    }
+
+    if (0U == *frequency)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_LOW;
     }
 
     (void) funit;
@@ -95,8 +100,19 @@ timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const 
     {
         return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
     }
-    *frequency = (TIMEBASE_FREQUENCY_MILLI_HZ == funit) ? ((tick_frequency * 1000U) / *period)
-                                                        : (tick_frequency / *period);
+
+    uint32_t multiplicator = (TIMEBASE_FREQUENCY_MILLI_HZ == funit) ? 1000U : 1U;
+    uint64_t calculated_frequency = ((uint64_t) multiplicator * (uint64_t) tick_frequency) / (uint64_t) *period;
+    if (0U == calculated_frequency)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_LOW;
+    }
+    if (calculated_frequency > (uint64_t) UINT32_MAX)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
+    }
+
+    *frequency = (uint32_t) calculated_frequency;
     return TIMEBASE_ERROR_OK;
 }
 

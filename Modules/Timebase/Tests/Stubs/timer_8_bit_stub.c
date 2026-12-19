@@ -37,6 +37,10 @@ typedef struct
     uint8_t ocra;
     uint32_t accumulator;
     bool initialised;
+    timer_error_t compute_error;
+    timer_error_t stop_error;
+    timer_8_bit_interrupt_config_t interrupt_config;
+    uint8_t stop_count;
     timer_8_bit_config_t driver_config;
 } configuration_t;
 
@@ -59,6 +63,21 @@ void timer_8_bit_stub_set_initialised(const bool initialised)
     configuration.initialised = initialised;
 }
 
+void timer_8_bit_stub_set_compute_error(const timer_error_t error)
+{
+    configuration.compute_error = error;
+}
+
+void timer_8_bit_stub_set_stop_error(const timer_error_t error)
+{
+    configuration.stop_error = error;
+}
+
+uint8_t timer_8_bit_stub_get_stop_count(void)
+{
+    return configuration.stop_count;
+}
+
 void timer_8_bit_stub_reset(void)
 {
     memset(&configuration, 0, sizeof(configuration_t));
@@ -77,6 +96,10 @@ timer_error_t timer_8_bit_compute_matching_parameters(const uint32_t * const clo
 {
     (void) clock_freq;
     (void) target_freq;
+    if (TIMER_ERROR_OK != configuration.compute_error)
+    {
+        return configuration.compute_error;
+    }
     *prescaler = configuration.prescaler;
     *ocra = configuration.ocra;
     *accumulator = configuration.accumulator;
@@ -194,21 +217,29 @@ timer_error_t timer_8_bit_get_force_compare_config(uint8_t id, timer_8_bit_force
 
 timer_error_t timer_8_bit_set_interrupt_config(uint8_t id, timer_8_bit_interrupt_config_t * const it_config)
 {
-    (void) it_config;
     if (!id_is_valid(id))
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
+    if (NULL == it_config)
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    configuration.interrupt_config = *it_config;
     return TIMER_ERROR_OK;
 }
 
 timer_error_t timer_8_bit_get_interrupt_config(uint8_t id, timer_8_bit_interrupt_config_t * it_config)
 {
-    (void) it_config;
     if (!id_is_valid(id))
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
+    if (NULL == it_config)
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    *it_config = configuration.interrupt_config;
     return TIMER_ERROR_OK;
 }
 
@@ -405,6 +436,15 @@ timer_error_t timer_8_bit_stop(uint8_t id)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
+    configuration.stop_count++;
+    if (false == configuration.initialised)
+    {
+        return TIMER_ERROR_NOT_INITIALISED;
+    }
+    if (TIMER_ERROR_OK != configuration.stop_error)
+    {
+        return configuration.stop_error;
+    }
     return TIMER_ERROR_OK;
 }
 
