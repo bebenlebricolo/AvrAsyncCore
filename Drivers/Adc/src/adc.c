@@ -76,7 +76,16 @@ static inline uint16_t retrieve_result_from_registers(void)
 {
     uint8_t low = *internal_configuration.base_config.handle.readings.adclow_reg;
     uint8_t high = *internal_configuration.base_config.handle.readings.adchigh_reg;
-    return (uint16_t)(low | (high << 8U) );
+    uint16_t result = 0U;
+    if (ADC_LEFT_ALIGNED_RESULT == internal_configuration.base_config.alignment)
+    {
+        result = ((uint16_t)high << 2U) | ((uint16_t)low >> 6U);
+    }
+    else
+    {
+        result = (uint16_t)low | ((uint16_t)(high & 0x03U) << 8U);
+    }
+    return result;
 }
 
 static inline adc_error_t set_mux_register(volatile adc_channel_pair_t * const pair)

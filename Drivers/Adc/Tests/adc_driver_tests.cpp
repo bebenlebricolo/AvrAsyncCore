@@ -69,6 +69,20 @@ protected:
     {
         adc_base_deinit();
     }
+
+    void set_conversion_result(const uint16_t value)
+    {
+        if (ADC_LEFT_ALIGNED_RESULT == config.alignment)
+        {
+            adc_register_stub.readings.adchigh_reg = (uint8_t)((value >> 2U) & 0xFFU);
+            adc_register_stub.readings.adclow_reg = (uint8_t)((value & 0x03U) << 6U);
+        }
+        else
+        {
+            adc_register_stub.readings.adclow_reg = (uint8_t)(value & 0xFFU);
+            adc_register_stub.readings.adchigh_reg = (uint8_t)((value >> 8U) & 0x03U);
+        }
+    }
 };
 
 TEST(adc_driver_tests, guard_null)
@@ -248,6 +262,39 @@ TEST_F(AdcTestFixture, adc_base_init_check_2)
     ASSERT_EQ(process_result, ADC_STATE_READY);
 }
 
+TEST_F(AdcTestFixture, adc_process_reads_left_aligned_result)
+{
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+    adc_register_stub.readings.adchigh_reg = 0xA5;
+    adc_register_stub.readings.adclow_reg = 0x80;
+    adc_register_stub.adcsra_reg |= ADIF_MSK;
+    adc_register_stub.adcsra_reg &= ~ADSC_MSK;
+
+    ASSERT_EQ(ADC_STATE_READY, adc_process());
+
+    adc_result_t result = 0U;
+    ASSERT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC0, &result));
+    EXPECT_EQ(0x0296, result);
+}
+
+TEST_F(AdcTestFixture, adc_process_reads_right_aligned_result)
+{
+    config.alignment = ADC_RIGT_ALIGNED_RESULT;
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+    adc_register_stub.readings.adchigh_reg = 0x02;
+    adc_register_stub.readings.adclow_reg = 0xA5;
+    adc_register_stub.adcsra_reg |= ADIF_MSK;
+    adc_register_stub.adcsra_reg &= ~ADSC_MSK;
+
+    ASSERT_EQ(ADC_STATE_READY, adc_process());
+
+    adc_result_t result = 0U;
+    ASSERT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC0, &result));
+    EXPECT_EQ(0x02A5, result);
+}
+
 TEST_F(AdcTestFixture, adc_process_test)
 {
     const uint8_t channels = 3U;
@@ -284,8 +331,7 @@ TEST_F(AdcTestFixture, adc_process_test)
     /* Simulate the adc's internal register thanks to the stub object */
     for (uint8_t i = 0; i < max_values ; i++)
     {
-        adc_register_stub.readings.adclow_reg = (uint8_t) values[i] & 0xFF;
-        adc_register_stub.readings.adchigh_reg = (uint8_t) ((values[i] & 0x0300) >> 8U);
+        set_conversion_result(values[i]);
 
         /* set the conversion finished flag and "stop" the adc manually */
         adc_register_stub.adcsra_reg |= (1 << ADIF);
@@ -339,8 +385,7 @@ TEST_F(AdcTestFixture, adc_isr_test)
     /* Simulate the adc's internal register thanks to the stub object */
     for (uint8_t i = 0; i < max_values * 10; i++)
     {
-        adc_register_stub.readings.adclow_reg = (uint8_t) values[i % (max_values - 1)] & 0xFF;
-        adc_register_stub.readings.adchigh_reg = (uint8_t) ((values[i % (max_values - 1)] & 0x0300) >> 8U);
+        set_conversion_result(values[i % (max_values - 1)]);
 
         /* reset ADSC flag as if conversion was finished and set interrupt flag */
         adc_register_stub.adcsra_reg &= ~(ADSC_MSK);
