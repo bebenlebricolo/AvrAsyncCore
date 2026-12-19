@@ -249,7 +249,8 @@ adc_error_t adc_register_channel(const adc_mux_t channel);
  * @param[in]   channel : channel to be removed
  * @return
  *      ADC_ERROR_OK     : operation succeeded
- *      ADC_ERROR_CONFIG : stack is empty or channel is not registered
+ *      ADC_ERROR_CONFIG : stack is empty/channel missing, or the active channel
+ *                          is removed while the ADC is enabled (stop first)
 */
 adc_error_t adc_unregister_channel(const adc_mux_t channel);
 

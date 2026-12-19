@@ -457,6 +457,29 @@ TEST_F(AdcTestFixture, adc_process_reads_right_aligned_result)
     EXPECT_EQ(0x02A5, result);
 }
 
+TEST_F(AdcTestFixture, adc_unregister_protects_active_channel)
+{
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC1));
+    ASSERT_EQ(ADC_ERROR_OK, adc_start());
+
+    EXPECT_EQ(ADC_ERROR_CONFIG, adc_unregister_channel(ADC_MUX_ADC0));
+    adc_result_t result = 0U;
+    EXPECT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC0, &result));
+    EXPECT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC1, &result));
+    EXPECT_EQ(ADC_MUX_ADC0, adc_register_stub.mux_reg & MUX_MSK);
+
+    ASSERT_EQ(ADC_ERROR_OK, adc_stop());
+    ASSERT_EQ(ADC_ERROR_OK, adc_unregister_channel(ADC_MUX_ADC0));
+    EXPECT_EQ(ADC_MUX_ADC1, adc_register_stub.mux_reg & MUX_MSK);
+    EXPECT_EQ(ADC_ERROR_CHANNEL_NOT_FOUND, adc_read_raw(ADC_MUX_ADC0, &result));
+    EXPECT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC1, &result));
+
+    EXPECT_EQ(ADC_ERROR_OK, adc_start());
+    EXPECT_EQ(ADC_MUX_ADC1, adc_register_stub.mux_reg & MUX_MSK);
+}
+
 TEST_F(AdcTestFixture, adc_process_tracks_stack_after_unregister)
 {
     ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));

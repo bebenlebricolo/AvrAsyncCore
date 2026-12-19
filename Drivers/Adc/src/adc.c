@@ -362,10 +362,30 @@ adc_error_t adc_unregister_channel(const adc_mux_t channel)
     adc_error_t ret = ADC_ERROR_OK;
     ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
     {
-        adc_stack_error_t err = adc_stack_unregister_channel(&registered_channels, channel);
-        if (ADC_STACK_ERROR_OK != err)
+        volatile adc_channel_pair_t * current_pair = NULL;
+        adc_stack_error_t current_error = adc_stack_get_current(&registered_channels, &current_pair);
+        bool removing_current = (ADC_STACK_ERROR_OK == current_error)
+                             && (current_pair->channel == channel);
+        bool can_access_registers = internal_configuration.is_initialised
+                                 && is_handle_initialised(&internal_configuration.base_config.handle);
+        if (removing_current && can_access_registers
+            && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADEN_MSK)))
         {
+            /* Stop before removing the channel used by an ongoing conversion. */
             ret = ADC_ERROR_CONFIG;
+        }
+        else
+        {
+            adc_stack_error_t err = adc_stack_unregister_channel(&registered_channels, channel);
+            if (ADC_STACK_ERROR_OK != err)
+            {
+                ret = ADC_ERROR_CONFIG;
+            }
+            else if (removing_current && can_access_registers && (0U < registered_channels.count))
+            {
+                /* Realign the idle mux with the repaired scan index. */
+                (void)select_current_channel();
+            }
         }
     }
     return ret;
