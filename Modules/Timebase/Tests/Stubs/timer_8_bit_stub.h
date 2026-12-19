@@ -42,6 +42,7 @@ void timer_8_bit_stub_set_next_parameters(const timer_8_bit_prescaler_selection_
 void timer_8_bit_stub_set_initialised(const bool initialised);
 void timer_8_bit_stub_set_compute_error(const timer_error_t error);
 void timer_8_bit_stub_set_stop_error(const timer_error_t error);
+uint8_t timer_8_bit_stub_get_stop_count(void);
 void timer_8_bit_stub_reset(void);
 void timer_8_bit_stub_get_driver_configuration(timer_8_bit_config_t * const config);
 

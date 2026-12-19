@@ -48,7 +48,7 @@ typedef struct
         volatile uint16_t running;      /**< Running accumulator shared with the timer ISR */
     } accumulator;
     volatile uint16_t tick;             /**< Tick counter shared with the timer ISR */
-    bool initialised;
+    volatile bool initialised;          /**< Single-byte lifecycle gate shared with the timer ISR */
 } timebase_internal_config_t;
 
 extern timebase_internal_config_t timebase_internal_config[TIMEBASE_MAX_MODULES];

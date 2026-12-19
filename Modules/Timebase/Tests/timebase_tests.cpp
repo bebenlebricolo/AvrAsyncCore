@@ -408,6 +408,132 @@ TEST_F(TimebaseModuleBasicConfig, test_compute_timer_parameters_forwards_timer_e
     ASSERT_EQ(33U, accumulator);
 }
 
+TEST_F(TimebaseModuleBasicConfig, test_deinit_stops_timer_and_disables_compare_interrupt)
+{
+    {
+        timebase_internal_config[0].initialised = true;
+        timebase_internal_config[0].arch = TIMER_ARCH_8_BIT;
+        timebase_internal_config[0].timer_id = 0U;
+        timebase_internal_config[0].tick = 9U;
+        timer_8_bit_stub_set_initialised(true);
+        timer_8_bit_interrupt_config_t config = {0};
+        config.it_comp_match_a = true;
+        config.it_comp_match_b = true;
+        config.it_timer_overflow = true;
+        ASSERT_EQ(TIMER_ERROR_OK, timer_8_bit_set_interrupt_config(0U, &config));
+
+        ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_deinit(0U));
+        ASSERT_EQ(1U, timer_8_bit_stub_get_stop_count());
+        ASSERT_EQ(TIMER_ERROR_OK, timer_8_bit_get_interrupt_config(0U, &config));
+        ASSERT_FALSE(config.it_comp_match_a);
+        ASSERT_TRUE(config.it_comp_match_b);
+        ASSERT_TRUE(config.it_timer_overflow);
+        ASSERT_FALSE(timebase_internal_config[0].initialised);
+        ASSERT_EQ(0U, timebase_internal_config[0].tick);
+        timebase_interrupt_callback(0U);
+        ASSERT_EQ(0U, timebase_internal_config[0].tick);
+    }
+
+    {
+        timebase_internal_config[0].initialised = true;
+        timebase_internal_config[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+        timebase_internal_config[0].timer_id = 0U;
+        timebase_internal_config[0].tick = 9U;
+        timer_8_bit_async_stub_set_initialised(true);
+        timer_8_bit_async_interrupt_config_t config = {0};
+        config.it_comp_match_a = true;
+        config.it_comp_match_b = true;
+        config.it_timer_overflow = true;
+        ASSERT_EQ(TIMER_ERROR_OK, timer_8_bit_async_set_interrupt_config(0U, &config));
+
+        ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_deinit(0U));
+        ASSERT_EQ(1U, timer_8_bit_async_stub_get_stop_count());
+        ASSERT_EQ(TIMER_ERROR_OK, timer_8_bit_async_get_interrupt_config(0U, &config));
+        ASSERT_FALSE(config.it_comp_match_a);
+        ASSERT_TRUE(config.it_comp_match_b);
+        ASSERT_TRUE(config.it_timer_overflow);
+        ASSERT_FALSE(timebase_internal_config[0].initialised);
+        ASSERT_EQ(0U, timebase_internal_config[0].tick);
+        timebase_interrupt_callback(0U);
+        ASSERT_EQ(0U, timebase_internal_config[0].tick);
+    }
+
+    {
+        timebase_internal_config[0].initialised = true;
+        timebase_internal_config[0].arch = TIMER_ARCH_16_BIT;
+        timebase_internal_config[0].timer_id = 0U;
+        timebase_internal_config[0].tick = 9U;
+        timer_16_bit_stub_set_initialised(true);
+        timer_16_bit_interrupt_config_t config = {0};
+        config.it_comp_match_a = true;
+        config.it_comp_match_b = true;
+        config.it_timer_overflow = true;
+        config.it_input_capture = true;
+        ASSERT_EQ(TIMER_ERROR_OK, timer_16_bit_set_interrupt_config(0U, &config));
+
+        ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_deinit(0U));
+        ASSERT_EQ(1U, timer_16_bit_stub_get_stop_count());
+        ASSERT_EQ(TIMER_ERROR_OK, timer_16_bit_get_interrupt_config(0U, &config));
+        ASSERT_FALSE(config.it_comp_match_a);
+        ASSERT_TRUE(config.it_comp_match_b);
+        ASSERT_TRUE(config.it_timer_overflow);
+        ASSERT_TRUE(config.it_input_capture);
+        ASSERT_FALSE(timebase_internal_config[0].initialised);
+        ASSERT_EQ(0U, timebase_internal_config[0].tick);
+        timebase_interrupt_callback(0U);
+        ASSERT_EQ(0U, timebase_internal_config[0].tick);
+    }
+}
+
+TEST_F(TimebaseModuleBasicConfig, test_deinit_errors_preserve_initialised_state)
+{
+    {
+        timebase_internal_config[0].initialised = true;
+        timebase_internal_config[0].arch = TIMER_ARCH_8_BIT;
+        timebase_internal_config[0].timer_id = 0U;
+        timebase_internal_config[0].tick = 7U;
+        timer_8_bit_stub_set_stop_error(TIMER_ERROR_CONFIG);
+
+        ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_deinit(0U));
+        ASSERT_TRUE(timebase_internal_config[0].initialised);
+        ASSERT_EQ(7U, timebase_internal_config[0].tick);
+        ASSERT_EQ(1U, timer_8_bit_stub_get_stop_count());
+    }
+
+    {
+        timebase_internal_config[0].initialised = true;
+        timebase_internal_config[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+        timebase_internal_config[0].timer_id = 0U;
+        timebase_internal_config[0].tick = 7U;
+        timer_8_bit_async_stub_set_stop_error(TIMER_ERROR_CONFIG);
+
+        ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_deinit(0U));
+        ASSERT_TRUE(timebase_internal_config[0].initialised);
+        ASSERT_EQ(7U, timebase_internal_config[0].tick);
+        ASSERT_EQ(1U, timer_8_bit_async_stub_get_stop_count());
+    }
+
+    {
+        timebase_internal_config[0].initialised = true;
+        timebase_internal_config[0].arch = TIMER_ARCH_16_BIT;
+        timebase_internal_config[0].timer_id = 0U;
+        timebase_internal_config[0].tick = 7U;
+        timer_16_bit_stub_set_stop_error(TIMER_ERROR_CONFIG);
+
+        ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_deinit(0U));
+        ASSERT_TRUE(timebase_internal_config[0].initialised);
+        ASSERT_EQ(7U, timebase_internal_config[0].tick);
+        ASSERT_EQ(1U, timer_16_bit_stub_get_stop_count());
+    }
+
+    timebase_internal_config[0].initialised = true;
+    timebase_internal_config[0].arch = TIMER_ARCH_UNDEFINED;
+    timebase_internal_config[0].tick = 7U;
+    ASSERT_EQ(TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE, timebase_deinit(0U));
+    ASSERT_TRUE(timebase_internal_config[0].initialised);
+    ASSERT_EQ(7U, timebase_internal_config[0].tick);
+}
+
 TEST_F(TimebaseModuleBasicConfig, test_timer_initialisation)
 {
     timer_8_bit_stub_set_initialised(true);

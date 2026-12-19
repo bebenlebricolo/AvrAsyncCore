@@ -282,6 +282,80 @@ static inline timebase_error_t setup_16_bit_timer(const uint8_t timebase_id, uin
     return TIMEBASE_ERROR_OK;
 }
 
+/* Timebase owns compare A while initialised. Deinit disables only that interrupt
+ * and stops the clock; the application retains the underlying timer lifecycle. */
+static inline timebase_error_t deinit_8_bit_timer(const uint8_t timer_id)
+{
+    timer_8_bit_interrupt_config_t config = {0};
+    timer_error_t ret = timer_8_bit_get_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    config.it_comp_match_a = false;
+    ret = timer_8_bit_set_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    ret = timer_8_bit_stop(timer_id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+    return TIMEBASE_ERROR_OK;
+}
+
+static inline timebase_error_t deinit_8_bit_async_timer(const uint8_t timer_id)
+{
+    timer_8_bit_async_interrupt_config_t config = {0};
+    timer_error_t ret = timer_8_bit_async_get_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    config.it_comp_match_a = false;
+    ret = timer_8_bit_async_set_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    ret = timer_8_bit_async_stop(timer_id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+    return TIMEBASE_ERROR_OK;
+}
+
+static inline timebase_error_t deinit_16_bit_timer(const uint8_t timer_id)
+{
+    timer_16_bit_interrupt_config_t config = {0};
+    timer_error_t ret = timer_16_bit_get_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    config.it_comp_match_a = false;
+    ret = timer_16_bit_set_interrupt_config(timer_id, &config);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+
+    ret = timer_16_bit_stop(timer_id);
+    if (TIMER_ERROR_OK != ret)
+    {
+        return TIMEBASE_ERROR_TIMER_ERROR;
+    }
+    return TIMEBASE_ERROR_OK;
+}
+
 static inline timebase_error_t convert_timescale_to_frequency(const uint8_t id, uint32_t * const target_frequency)
 {
     /* Handle target frequency */
@@ -432,6 +506,12 @@ void timebase_interrupt_callback(const uint8_t timebase_id)
         return;
     }
 
+    /* The lifecycle gate is a single byte on AVR, so its volatile read is atomic. */
+    if (false == timebase_internal_config[timebase_id].initialised)
+    {
+        return;
+    }
+
     /* AVR vector entry already disables interrupts, so this ISR-side update needs
      * no nested atomic block; volatile ensures every shared access is emitted. */
 
@@ -534,6 +614,30 @@ timebase_error_t timebase_deinit(const uint8_t id)
     if (false == timebase_internal_config[id].initialised)
     {
         return TIMEBASE_ERROR_UNINITIALISED;
+    }
+
+    timebase_error_t ret = TIMEBASE_ERROR_OK;
+    switch (timebase_internal_config[id].arch)
+    {
+        case TIMER_ARCH_8_BIT:
+            ret = deinit_8_bit_timer(timebase_internal_config[id].timer_id);
+            break;
+
+        case TIMER_ARCH_8_BIT_ASYNC:
+            ret = deinit_8_bit_async_timer(timebase_internal_config[id].timer_id);
+            break;
+
+        case TIMER_ARCH_16_BIT:
+            ret = deinit_16_bit_timer(timebase_internal_config[id].timer_id);
+            break;
+
+        default:
+            return TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE;
+    }
+
+    if (TIMEBASE_ERROR_OK != ret)
+    {
+        return ret;
     }
 
     reset_internal_config(id);

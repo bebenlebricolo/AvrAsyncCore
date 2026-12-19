@@ -38,6 +38,8 @@ typedef struct
     bool initialised;
     timer_error_t compute_error;
     timer_error_t stop_error;
+    timer_8_bit_async_interrupt_config_t interrupt_config;
+    uint8_t stop_count;
 } configuration_t;
 
 static configuration_t configuration = {0};
@@ -67,6 +69,11 @@ void timer_8_bit_async_stub_set_compute_error(const timer_error_t error)
 void timer_8_bit_async_stub_set_stop_error(const timer_error_t error)
 {
     configuration.stop_error = error;
+}
+
+uint8_t timer_8_bit_async_stub_get_stop_count(void)
+{
+    return configuration.stop_count;
 }
 
 void timer_8_bit_async_stub_reset(void)
@@ -210,7 +217,11 @@ timer_error_t timer_8_bit_async_set_interrupt_config(uint8_t id, timer_8_bit_asy
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    (void) it_config;
+    if (NULL == it_config)
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    configuration.interrupt_config = *it_config;
     return TIMER_ERROR_OK;
 }
 
@@ -220,7 +231,11 @@ timer_error_t timer_8_bit_async_get_interrupt_config(uint8_t id, timer_8_bit_asy
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    (void) it_config;
+    if (NULL == it_config)
+    {
+        return TIMER_ERROR_NULL_POINTER;
+    }
+    *it_config = configuration.interrupt_config;
     return TIMER_ERROR_OK;
 }
 
@@ -420,6 +435,7 @@ timer_error_t timer_8_bit_async_stop(uint8_t id)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
+    configuration.stop_count++;
     if (TIMER_ERROR_OK != configuration.stop_error)
     {
         return configuration.stop_error;

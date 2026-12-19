@@ -144,12 +144,14 @@ timebase_error_t timebase_init(const uint8_t id);
 timebase_error_t timebase_is_initialised(const uint8_t id, bool * const initialsed);
 
 /**
- * @brief Deinitialises targeted timebase module
+ * @brief Deinitialises the targeted timebase, disables its compare A interrupt and stops the underlying timer without deinitialising it.
  * @param[in] id    :   targeted timebase module index
  * @return
- *          TIMEBASE_ERROR_OK               :   operation succeeded
- *          TIMEBASE_ERROR_INVALID_INDEX    :   given module id is out of bounds
- *          TIMEBASE_ERROR_UNINITIALISED    :   cannot deinit a module which has not been initialised yet
+ *          TIMEBASE_ERROR_OK                   :   operation succeeded
+ *          TIMEBASE_ERROR_INVALID_INDEX        :   given module id is out of bounds
+ *          TIMEBASE_ERROR_UNINITIALISED        :   cannot deinit a module which has not been initialised yet
+ *          TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE : targeted timer type does not exist
+ *          TIMEBASE_ERROR_TIMER_ERROR          :   disabling the interrupt or stopping the underlying timer failed
 */
 timebase_error_t timebase_deinit(const uint8_t id);
 
@@ -190,7 +192,8 @@ timebase_error_t timebase_get_duration(uint16_t const * const reference, uint16_
 timebase_error_t timebase_get_duration_now(const uint8_t id, uint16_t const * const reference, uint16_t * const duration);
 
 /**
- * @brief A callback to be used within the Timer ISR which handles time increment
+ * @brief Handles time increment from the timer ISR when the targeted timebase is initialised.
+ * Note: invalid ids and uninitialised instances are ignored.
  * @param[in]  id : index of targeted timebase module
 */
 void timebase_interrupt_callback(const uint8_t id);
