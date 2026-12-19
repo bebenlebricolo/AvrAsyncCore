@@ -105,13 +105,15 @@ typedef struct
 } timebase_config_t;
 
 /**
- * @brief This function is used to compute selected timer initialisation parameters. This is a Dry-Run only function : it will not initialise underlying timer.
- * @param[in]   config      : Initial configuration of timebase
- * @param[out]  prescaler   : Computed prescaler. Shall be cast to the timer's according prescaler enum.
- *                            E.g : selected timer is a 8bit async timer, then prescaler shall be cast to (timer_8_bit_async_prescaler_selection_t)
- * @param[out]  ocr_value   : Output Compare value used to trigger an interrupt and load the accumulator with it.
+ * @brief Computes selected timer initialisation parameters without initialising the underlying timer.
+ * @param[in]   id            : index of the targeted timebase instance
+ * @param[out]  prescaler_val : computed numeric prescaler value for the selected timer driver
+ * @param[out]  ocr_value     : Output Compare value used to trigger an interrupt and load the accumulator with it
+ * @param[out]  accumulator   : computed software accumulator value
  * @return
  *          TIMEBASE_ERROR_OK                       :   operation succeeded
+ *          TIMEBASE_ERROR_INVALID_INDEX            :   given module id is out of bounds
+ *          TIMEBASE_ERROR_NULL_POINTER             :   one or more output pointers are NULL
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE   :   targeted timer type does not exist
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE    :   timescale is not relevant to timebase module
 */

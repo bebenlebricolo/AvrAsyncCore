@@ -121,6 +121,30 @@ TEST(timebase_module_tests, test_compute_timer_parameters)
     ASSERT_EQ(ocr_value, 127U);
 }
 
+TEST(timebase_module_tests, test_compute_timer_parameters_rejects_invalid_id_and_null_pointers)
+{
+    uint16_t prescaler = 0U;
+    uint16_t ocr_value = 0U;
+    uint16_t accumulator = 0U;
+
+    // Invalid id must be rejected before any access to timebase_static_config[id]
+    timebase_error_t ret = timebase_compute_timer_parameters(TIMEBASE_MAX_MODULES, &prescaler, &ocr_value, &accumulator);
+    ASSERT_EQ(TIMEBASE_ERROR_INVALID_INDEX, ret);
+
+    // Combined invalid id + NULL output pointers: index validation takes precedence over the NULL checks
+    ret = timebase_compute_timer_parameters(TIMEBASE_MAX_MODULES, nullptr, nullptr, nullptr);
+    ASSERT_EQ(TIMEBASE_ERROR_INVALID_INDEX, ret);
+
+    ret = timebase_compute_timer_parameters(0U, nullptr, &ocr_value, &accumulator);
+    ASSERT_EQ(TIMEBASE_ERROR_NULL_POINTER, ret);
+
+    ret = timebase_compute_timer_parameters(0U, &prescaler, nullptr, &accumulator);
+    ASSERT_EQ(TIMEBASE_ERROR_NULL_POINTER, ret);
+
+    ret = timebase_compute_timer_parameters(0U, &prescaler, &ocr_value, nullptr);
+    ASSERT_EQ(TIMEBASE_ERROR_NULL_POINTER, ret);
+}
+
 TEST(timebase_module_test, test_guard_wrong_parameters)
 {
     {

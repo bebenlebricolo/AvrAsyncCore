@@ -245,6 +245,11 @@ timebase_error_t timebase_compute_timer_parameters(const uint8_t id, uint16_t * 
 {
     timer_8_bit_prescaler_selection_t prescaler;
     uint32_t target_frequency = 0;
+    if (false == is_index_valid(id))
+    {
+        return TIMEBASE_ERROR_INVALID_INDEX;
+    }
+
     if (NULL == prescaler_val || NULL == ocr_value || NULL == accumulator)
     {
         return TIMEBASE_ERROR_NULL_POINTER;
