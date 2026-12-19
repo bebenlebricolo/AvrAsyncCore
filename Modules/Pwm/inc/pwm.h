@@ -285,6 +285,7 @@ pwm_error_t pwm_stop_all(void);
  * @warning Reconfiguring a running PWM is not glitch free : timer's registers are not double buffered as a whole, so the currently
  * running period might be truncated or stretched. It is recommended to stop the targeted PWM before reconfiguring it, then start it over.
  * Only the duty cycle can be updated on the fly using @see pwm_hard_update_duty, which is glitch free on 16 bit timers.
+ * @note frequency and clock_freq shall be non-zero, and duty_cycle shall not exceed 100.
  * @param[in]       index        : pwm instance index as per given in config.c file
  * @param[in]       type         : kind of PWM driver used (either software based or hardware based)
  * @param[in]       clock_freq   : current CPU frequency (note that if CPU frequency changes, output PWM will be off as well)
@@ -332,10 +333,13 @@ pwm_error_t pwm_probe_config(const uint8_t index, const pwm_type_t type, pwm_pro
  * @warning The generated dead time is symmetric : both switching edges of the complementary pattern are equally delayed.
  *          Half-bridge designs usually require an asymmetric dead time to compensate the slower turn-off of MOSFETs
  *          (gate charge storage), which this driver cannot generate on its own.
+ * @note frequency and clock_freq shall be non-zero, and duty_cycle shall not exceed 100.
  * @param config        : input configuration structure
  * @param clock_freq      : current CPU frequency, used to calculate timer's configuration parameters
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
+ *      PWM_ERROR_OK              : operation succeeded
+ *      PWM_ERROR_INDEX_OUT_OF_RANGE : given timer index is out of range
+ *      PWM_ERROR_CONFIG          : invalid frequency, clock, duty cycle, dead time or timer configuration
  *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
  */
 pwm_error_t pwm_hard_config_complementary(pwm_hard_compl_config_t const * const config, const uint32_t * clock_freq );

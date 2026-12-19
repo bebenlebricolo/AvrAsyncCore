@@ -2252,6 +2252,198 @@ TEST_F(PwmModule8BitAsyncTimerTestSuite, test_single_8_bit_async_ocr_overflow_us
     ASSERT_EQ(properties.frequency, 60606U);
 }
 
+TEST_F(PwmModuleTestSuite, test_config_single_rejects_invalid_properties)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    timer_8_bit_stub_set_initialised(true);
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_FAST_FULL_RANGE);
+
+    auto * target = timer_8_bit_stub_get_config();
+    target->prescaler = TIMER8BIT_CLK_PRESCALER_1024;
+    target->ocra = 0xA5U;
+    target->ocrb = 0x5AU;
+
+    pwm_props_t properties = { .frequency = 0U, .duty_cycle = 50U, .pol = PWM_POLARITY_NORMAL };
+    const uint32_t cpu_freq = 16 MHz;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+    properties.frequency = 1 MHz;
+    const uint32_t null_clock = 0U;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &null_clock));
+
+    properties.duty_cycle = 101U;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+    properties.duty_cycle = 50U;
+    properties.frequency = 17 MHz;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+    EXPECT_EQ(target->prescaler, TIMER8BIT_CLK_PRESCALER_1024);
+    EXPECT_EQ(target->ocra, 0xA5U);
+    EXPECT_EQ(target->ocrb, 0x5AU);
+
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+    timebase_stub_initialised = true;
+    timebase_stub_set_next_duration(100U);
+    io_stub_reset();
+    properties.frequency = 1 kHz;
+    properties.duty_cycle = 101U;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &cpu_freq));
+    EXPECT_EQ(io_stub_get_config()->write_count, 0U);
+
+    timebase_stub_reset();
+    io_stub_reset();
+}
+
+TEST_F(PwmModule8BitTimerTestSuite, test_complementary_rejects_invalid_properties)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    timer_8_bit_stub_set_initialised(true);
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_PHASE_CORRECT_FULL_RANGE);
+
+    auto * target = timer_8_bit_stub_get_config();
+    target->ocra = 0xA5U;
+    target->ocrb = 0x5AU;
+
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_hard_compl_config_t config = {
+        .properties = { .frequency = 1 MHz, .duty_cycle = 101U, .pol = PWM_POLARITY_NORMAL },
+        .timer_index = 0U,
+        .dead_time = -1
+    };
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_hard_config_complementary(&config, &cpu_freq));
+
+    config.properties.duty_cycle = 40U;
+    config.properties.frequency = 0U;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_hard_config_complementary(&config, &cpu_freq));
+
+    config.properties.frequency = 1 MHz;
+    const uint32_t null_clock = 0U;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_hard_config_complementary(&config, &null_clock));
+
+    EXPECT_EQ(target->ocra, 0xA5U);
+    EXPECT_EQ(target->ocrb, 0x5AU);
+}
+
+TEST_F(PwmModule8BitTimerTestSuite, test_8_bit_ocra_overflow_is_rejected)
+{
+    struct TestCase
+    {
+        timer_8_bit_waveform_generation_t waveform;
+        pwm_hard_timer_unit_t unit;
+        uint32_t frequency;
+    };
+    const TestCase test_cases[] =
+    {
+        { TIMER8BIT_WG_PWM_FAST_OCRA_MAX, PWM_HARD_TIMER_UNIT_A, 30U },
+        { TIMER8BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX, PWM_HARD_TIMER_UNIT_A, 10U },
+        { TIMER8BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX, PWM_HARD_TIMER_UNIT_B, 30U },
+        { TIMER8BIT_WG_PWM_FAST_OCRA_MAX, PWM_HARD_TIMER_UNIT_B, 30U },
+    };
+
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    const uint32_t cpu_freq = 16 MHz;
+
+    for (const auto & test_case : test_cases)
+    {
+        timer_8_bit_stub_reset();
+        timer_8_bit_stub_set_initialised(true);
+        pwm_config.hard[0].unit = test_case.unit;
+        (void) timer_8_bit_set_waveform_generation(0U, test_case.waveform);
+        auto * target = timer_8_bit_stub_get_config();
+        target->ocra = 0xA5U;
+        target->ocrb = 0x5AU;
+        pwm_props_t properties = { .frequency = test_case.frequency, .duty_cycle = 25U, .pol = PWM_POLARITY_NORMAL };
+
+        EXPECT_EQ(PWM_ERROR_CONFIG, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+        EXPECT_EQ(target->ocra, 0xA5U);
+        EXPECT_EQ(target->ocrb, 0x5AU);
+    }
+}
+
+TEST_F(PwmModule8BitAsyncTimerTestSuite, test_8_bit_async_ocra_overflow_is_rejected)
+{
+    struct TestCase
+    {
+        timer_8_bit_async_waveform_generation_t waveform;
+        pwm_hard_timer_unit_t unit;
+        uint32_t frequency;
+    };
+    const TestCase test_cases[] =
+    {
+        { TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX, PWM_HARD_TIMER_UNIT_A, 30U },
+        { TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_OCRA_MAX, PWM_HARD_TIMER_UNIT_A, 10U },
+        { TIMER8BIT_ASYNC_WG_PWM_PHASE_CORRECT_OCRA_MAX, PWM_HARD_TIMER_UNIT_B, 30U },
+        { TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX, PWM_HARD_TIMER_UNIT_B, 30U },
+    };
+
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+    pwm_config.hard[0].timer_index = 0U;
+    const uint32_t cpu_freq = 16 MHz;
+
+    for (const auto & test_case : test_cases)
+    {
+        timer_8_bit_async_stub_reset();
+        timer_8_bit_async_stub_set_initialised(true);
+        pwm_config.hard[0].unit = test_case.unit;
+        (void) timer_8_bit_async_set_waveform_generation(0U, test_case.waveform);
+        auto * target = timer_8_bit_async_stub_get_config();
+        target->ocra = 0xA5U;
+        target->ocrb = 0x5AU;
+        pwm_props_t properties = { .frequency = test_case.frequency, .duty_cycle = 25U, .pol = PWM_POLARITY_NORMAL };
+
+        EXPECT_EQ(PWM_ERROR_CONFIG, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+        EXPECT_EQ(target->ocra, 0xA5U);
+        EXPECT_EQ(target->ocrb, 0x5AU);
+    }
+}
+
+TEST_F(PwmModule16BitTimerTestSuite, test_16_bit_zero_top_configurations_are_rejected)
+{
+    struct TestCase
+    {
+        timer_16_bit_waveform_generation_t waveform;
+        pwm_hard_timer_unit_t unit;
+        uint32_t frequency;
+    };
+    const TestCase test_cases[] =
+    {
+        { TIMER16BIT_WG_PWM_FAST_ICR_MAX, PWM_HARD_TIMER_UNIT_A, 9 MHz },
+        { TIMER16BIT_WG_PWM_PHASE_CORRECT_ICR_MAX, PWM_HARD_TIMER_UNIT_A, 9 MHz },
+        { TIMER16BIT_WG_PWM_FAST_OCRA_MAX, PWM_HARD_TIMER_UNIT_B, 9 MHz },
+        { TIMER16BIT_WG_PWM_PHASE_CORRECT_OCRA_MAX, PWM_HARD_TIMER_UNIT_B, 9 MHz },
+    };
+
+    pwm_config.hard[0].arch = TIMER_ARCH_16_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    const uint32_t cpu_freq = 16 MHz;
+
+    for (const auto & test_case : test_cases)
+    {
+        timer_16_bit_stub_reset();
+        timer_16_bit_stub_set_initialised(true);
+        pwm_config.hard[0].unit = test_case.unit;
+        (void) timer_16_bit_set_waveform_generation(0U, test_case.waveform);
+        auto * target = timer_16_bit_stub_get_config();
+        target->ocra = 0xA5A5U;
+        target->ocrb = 0x5A5AU;
+        target->icr = 0xA5A5U;
+        pwm_props_t properties = { .frequency = test_case.frequency, .duty_cycle = 50U, .pol = PWM_POLARITY_NORMAL };
+
+        EXPECT_EQ(PWM_ERROR_CONFIG, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+        EXPECT_EQ(target->ocra, 0xA5A5U);
+        EXPECT_EQ(target->ocrb, 0x5A5AU);
+        EXPECT_EQ(target->icr, 0xA5A5U);
+    }
+}
+
 TEST_F(PwmModule8BitTimerTestSuite, test_timer_index_is_used_for_unit_a_writes)
 {
     pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
