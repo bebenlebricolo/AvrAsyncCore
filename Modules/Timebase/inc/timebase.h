@@ -230,11 +230,12 @@ timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32
  * @param[in] period     : input period, expressed in ticks of the targeted timebase instance
  * @param[in] funit      : unit of the output frequency (either Hz or milli-Hz, to support sub-Hz frequencies)
  * @param[out] frequency : output frequency which best matches the input period, given the timebase timescale
- * * @return
+ * @return
  *          TIMEBASE_ERROR_OK                :   operation succeeded
  *          TIMEBASE_ERROR_INVALID_INDEX     :   given module id is out of bounds
  *          TIMEBASE_ERROR_NULL_POINTER      :   period or frequency pointer is NULL
- *          TIMEBASE_ERROR_FREQUENCY_TOO_HIGH :  input period is too small to be converted (a null period is invalid)
+ *          TIMEBASE_ERROR_FREQUENCY_TOO_HIGH :  input period is zero or computed frequency exceeds 32 bits
+ *          TIMEBASE_ERROR_FREQUENCY_TOO_LOW  :  computed frequency rounds to zero
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE : targeted timebase instance has no valid timescale
  */
 timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const uint16_t * const period, const timebase_frequency_t funit, uint32_t * const frequency);

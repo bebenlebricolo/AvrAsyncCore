@@ -752,6 +752,32 @@ TEST_F(TimebaseModule8BitInitialised, test_frequency_from_period_calculations)
     ASSERT_EQ(frequency, 880U);
 }
 
+TEST_F(TimebaseModuleBasicConfig, test_frequency_from_period_checks_output_range)
+{
+    uint32_t frequency = 123U;
+    uint16_t period = 1000U;
+    timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_CUSTOM;
+    timebase_static_config[0].custom_target_freq = 5'000'000UL;
+
+    // The intermediate product overflows 32 bits, but the final frequency is representable
+    timebase_error_t err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_MILLI_HZ, &frequency);
+    ASSERT_EQ(TIMEBASE_ERROR_OK, err);
+    ASSERT_EQ(5'000'000U, frequency);
+
+    period = 1U;
+    timebase_static_config[0].custom_target_freq = UINT32_MAX;
+    frequency = 123U;
+    err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_MILLI_HZ, &frequency);
+    ASSERT_EQ(TIMEBASE_ERROR_FREQUENCY_TOO_HIGH, err);
+    ASSERT_EQ(123U, frequency);
+
+    timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_SECONDS;
+    period = USHRT_MAX;
+    err = timebase_compute_frequency_from_period(0U, &period, TIMEBASE_FREQUENCY_HZ, &frequency);
+    ASSERT_EQ(TIMEBASE_ERROR_FREQUENCY_TOO_LOW, err);
+    ASSERT_EQ(123U, frequency);
+}
+
 
 int main(int argc, char **argv)
 {

@@ -100,8 +100,19 @@ timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const 
     {
         return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
     }
-    *frequency = (TIMEBASE_FREQUENCY_MILLI_HZ == funit) ? ((tick_frequency * 1000U) / *period)
-                                                        : (tick_frequency / *period);
+
+    uint32_t multiplicator = (TIMEBASE_FREQUENCY_MILLI_HZ == funit) ? 1000U : 1U;
+    uint64_t calculated_frequency = ((uint64_t) multiplicator * (uint64_t) tick_frequency) / (uint64_t) *period;
+    if (0U == calculated_frequency)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_LOW;
+    }
+    if (calculated_frequency > (uint64_t) UINT32_MAX)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
+    }
+
+    *frequency = (uint32_t) calculated_frequency;
     return TIMEBASE_ERROR_OK;
 }
 

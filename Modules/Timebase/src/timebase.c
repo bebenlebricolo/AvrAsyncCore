@@ -751,7 +751,8 @@ timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const 
         return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
     }
 
-    uint32_t multiplicator = 1;
+    uint32_t multiplicator = 1U;
+    uint32_t tick_frequency = 0U;
     if(TIMEBASE_FREQUENCY_MILLI_HZ == funit)
     {
         multiplicator = 1000U;
@@ -762,26 +763,39 @@ timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const 
     switch(timebase_static_config[id].timescale)
     {
         case TIMEBASE_TIMESCALE_SECONDS:
-            *frequency = multiplicator * 1U / *period;
+            tick_frequency = 1UL;
             break;
 
         case TIMEBASE_TIMESCALE_MILLISECONDS:
-            *frequency = multiplicator * 1000U / *period;
+            tick_frequency = 1000UL;
             break;
 
         case TIMEBASE_TIMESCALE_MICROSECONDS:
-            *frequency = multiplicator * 1000000U / *period;
+            tick_frequency = 1000000UL;
             break;
 
         case TIMEBASE_TIMESCALE_CUSTOM:
-            *frequency = multiplicator * timebase_static_config[id].custom_target_freq / *period;
+            tick_frequency = timebase_static_config[id].custom_target_freq;
             break;
 
-        // Should never get there
         case TIMEBASE_TIMESCALE_UNDEFINED:
         default:
             return TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE;
     }
 
+    // Keep the configuration-time intermediate wide enough to avoid overflow
+    // before checking whether the output frequency is representable.
+    uint64_t calculated_frequency = ((uint64_t) multiplicator * (uint64_t) tick_frequency) / (uint64_t) *period;
+    if (0U == calculated_frequency)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_LOW;
+    }
+
+    if (calculated_frequency > (uint64_t) UINT32_MAX)
+    {
+        return TIMEBASE_ERROR_FREQUENCY_TOO_HIGH;
+    }
+
+    *frequency = (uint32_t) calculated_frequency;
     return TIMEBASE_ERROR_OK;
 }
