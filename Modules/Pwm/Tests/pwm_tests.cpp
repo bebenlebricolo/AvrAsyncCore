@@ -132,6 +132,60 @@ TEST_F(PwmModuleTestSuite, test_single_soft_init)
 
 }
 
+TEST_F(PwmModuleTestSuite, config_single_null_pointers_rejected)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    pwm_props_t properties =
+    {
+        .frequency = 1 MHz,
+        .duty_cycle = 50U,
+        .pol = PWM_POLARITY_NORMAL
+    };
+    const uint32_t cpu_freq = 16 MHz;
+
+    // NULL pointers are rejected before any dispatch, so no timer or
+    // timebase initialisation is required to reach the check
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_config_single(0U, PWM_TYPE_HARDWARE, nullptr, &cpu_freq));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, nullptr));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_config_single(0U, PWM_TYPE_SOFTWARE, nullptr, &cpu_freq));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, nullptr));
+
+    // Index validation takes precedence over NULL pointer rejection
+    EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_config_single(PWM_MAX_HARD_INSTANCES, PWM_TYPE_HARDWARE, nullptr, nullptr));
+    EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_config_single(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE, nullptr, nullptr));
+}
+
+TEST_F(PwmModuleTestSuite, probe_config_null_pointers_rejected)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    pwm_props_t properties =
+    {
+        .frequency = 1 MHz,
+        .duty_cycle = 50U,
+        .pol = PWM_POLARITY_NORMAL
+    };
+    const uint32_t cpu_freq = 16 MHz;
+
+    // NULL pointers are rejected before any dispatch, so no timer or
+    // timebase initialisation is required to reach the check
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_probe_config(0U, PWM_TYPE_HARDWARE, nullptr, &cpu_freq));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_probe_config(0U, PWM_TYPE_HARDWARE, &properties, nullptr));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_probe_config(0U, PWM_TYPE_SOFTWARE, nullptr, &cpu_freq));
+    EXPECT_EQ(PWM_ERROR_NULL_POINTER, pwm_probe_config(0U, PWM_TYPE_SOFTWARE, &properties, nullptr));
+
+    // Index validation takes precedence over NULL pointer rejection
+    EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_probe_config(PWM_MAX_HARD_INSTANCES, PWM_TYPE_HARDWARE, nullptr, nullptr));
+    EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_probe_config(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE, nullptr, nullptr));
+}
+
 TEST_F(PwmModuleTestSuite, single_8_bit_pwm_hard_configuration_waveforms)
 {
     // Rewriting parts of pwm_config
@@ -1903,6 +1957,37 @@ TEST_F(PwmModuleSoftTestSuite, test_soft_probe)
     error = pwm_probe_config(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
     ASSERT_EQ(PWM_ERROR_OK, error);
     ASSERT_EQ(properties.pol, PWM_POLARITY_NORMAL);
+}
+
+TEST_F(PwmModuleSoftTestSuite, test_soft_invalid_timebase_index)
+{
+    // Rewriting parts of pwm_config
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    pwm_props_t probed = { .frequency = 0U, .duty_cycle = 0U, .pol = PWM_POLARITY_NORMAL };
+
+    // Configure a valid software PWM first, so that probing has a nonzero period to work with
+    timebase_stub_initialised = true;
+    timebase_stub_set_next_duration(100U);   // Software PWM period, in timebase ticks
+    pwm_error_t error = pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_OK, error);
+    ASSERT_EQ(pwm_probe_config(0U, PWM_TYPE_SOFTWARE, &probed, &clock_freq), PWM_ERROR_OK);
+
+    // Invalidate only the timebase index : configuration maps timebase failures to PWM_ERROR_CONFIG ...
+    pwm_config.soft[0].timebase_index = TIMEBASE_MAX_MODULES;
+    error = pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_CONFIG, error);
+
+    // ... whereas probing maps them to PWM_ERROR_TIMEBASE_ISSUE
+    error = pwm_probe_config(0U, PWM_TYPE_SOFTWARE, &probed, &clock_freq);
+    ASSERT_EQ(PWM_ERROR_TIMEBASE_ISSUE, error);
+
+    // Restore a valid timebase index for following tests
+    pwm_config.soft[0].timebase_index = 0U;
 }
 
 TEST_F(PwmModule8BitTimerTestSuite, test_single_8_bit_probe_config)

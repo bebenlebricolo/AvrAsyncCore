@@ -1646,6 +1646,12 @@ i2c_error_t i2c_read(const uint8_t id, const uint8_t target_address, uint8_t * c
 
 bool i2c_is_master_buffer_locked(const uint8_t id)
 {
+    /* Fail closed on invalid id (I2C-N1) : an unknown buffer state must not permit the
+       caller to modify a buffer the driver might still be using -> report "locked" */
+    if (!is_id_valid(id))
+    {
+        return true;
+    }
     return master_buffer[id].i2c_buffer.locked;
 }
 

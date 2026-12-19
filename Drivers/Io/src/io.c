@@ -37,6 +37,23 @@ static inline bool is_pin_config_valid(const io_t * const io);
 */
 static inline bool is_pin_unused(const io_t * const io);
 
+/**
+ * @brief validates the three register pointers of a single port configuration.
+ * @param[in] config : port configuration to validate
+ * @return true if port_reg, pin_reg and ddr_reg are all non-NULL
+*/
+static inline bool is_port_reg_config_valid(const io_port_config_t * const config);
+
+/**
+ * @brief validates the whole application-provided register handle (io_reg_config).
+ *
+ * io_reg_config is wired once by application code and is the driver's only line of
+ * defense: any NULL register pointer would be dereferenced on the next register
+ * access. All 13 pointers (mcucr_reg + 4 ports x 3 registers) must be wired.
+ * @return true if every register pointer of io_reg_config is non-NULL
+*/
+static inline bool is_reg_config_valid(void);
+
 static inline void configure_single_pin(io_port_config_t * config, io_t * io)
 {
     if(io->direction == IO_OUT_PUSH_PULL)
@@ -72,6 +89,13 @@ io_error_t io_init(void)
     if(initialised)
     {
         return IO_ERROR_ALREADY_INITIALISED;
+    }
+
+    // The register handle comes from application code: reject any NULL
+    // register pointer before touching the hardware
+    if (!is_reg_config_valid())
+    {
+        return IO_ERROR_NULL_HANDLE;
     }
 
     bool needs_pull_up = false;
@@ -112,6 +136,14 @@ io_error_t io_deinit(void)
     if (false == initialised)
     {
         return IO_ERROR_NOT_INITIALISED;
+    }
+
+    // Reject deinit if the register handle is no longer valid: the pin loop and
+    // the PUD write below would dereference NULL pointers. The driver stays
+    // initialised so the application can fix the wiring and retry deinit.
+    if (!is_reg_config_valid())
+    {
+        return IO_ERROR_NULL_HANDLE;
     }
 
     for (uint8_t i = 0 ; i < IO_MAX_PINS ; i++)
@@ -163,6 +195,12 @@ io_error_t io_read(const uint8_t index, io_state_t * const state)
     {
         return IO_ERROR_CONFIG;
     }
+    // Defensively reject a NULL pin_reg on the selected port only: the full
+    // handle is validated once at init, this keeps the hot path cheap
+    if (NULL == port_lut[io->port]->pin_reg)
+    {
+        return IO_ERROR_NULL_HANDLE;
+    }
     *state = (io_state_t) ((*port_lut[io->port]->pin_reg & (1 << io->pin)) >> io->pin);
     return ret;
 }
@@ -185,6 +223,12 @@ io_error_t io_write(const uint8_t index, const io_state_t state)
     if (!is_pin_config_valid(io))
     {
         return IO_ERROR_CONFIG;
+    }
+    // Defensively reject a NULL port_reg on the selected port only: the full
+    // handle is validated once at init, this keeps the hot path cheap
+    if (NULL == port_lut[io->port]->port_reg)
+    {
+        return IO_ERROR_NULL_HANDLE;
     }
     switch (state)
     {
@@ -223,4 +267,18 @@ static inline bool is_pin_unused(const io_t * const io)
 {
     return (io->port == IO_PORT_A) && (io->pin == 0U)
         && (io->direction == IO_IN_TRISTATE) && (io->state == IO_STATE_LOW);
+}
+
+static inline bool is_port_reg_config_valid(const io_port_config_t * const config)
+{
+    return (NULL != config->port_reg) && (NULL != config->pin_reg) && (NULL != config->ddr_reg);
+}
+
+static inline bool is_reg_config_valid(void)
+{
+    return (NULL != io_reg_config.mcucr_reg)
+        && is_port_reg_config_valid(&io_reg_config.porta_cfg)
+        && is_port_reg_config_valid(&io_reg_config.portb_cfg)
+        && is_port_reg_config_valid(&io_reg_config.portc_cfg)
+        && is_port_reg_config_valid(&io_reg_config.portd_cfg);
 }

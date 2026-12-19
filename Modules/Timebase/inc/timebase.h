@@ -197,10 +197,14 @@ void timebase_interrupt_callback(const uint8_t id);
  *
  * @param[in] id         : id of the targeted timebase instance (holds the information about its own timepace)
  * @param[in] frequency  : input absolute frequency to be converted into an amount of ticks from that timebase
+ * @param[in] funit      : unit of the input frequency (either Hz or milli-Hz, to support sub-Hz frequencies)
  * @param[out] period    : output period calculated in ticks of this specific timebase instance
  * * @return
  *          TIMEBASE_ERROR_OK               :   operation succeeded
  *          TIMEBASE_ERROR_INVALID_INDEX    :   given module id is out of bounds
+ *          TIMEBASE_ERROR_NULL_POINTER     :   frequency or period pointer is NULL
+ *          TIMEBASE_ERROR_FREQUENCY_TOO_HIGH :   requested frequency too high for the targeted timebase
+ *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE : targeted timebase instance has no valid timescale
  */
 timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32_t const * const frequency, const timebase_frequency_t funit, uint16_t * const period);
 
@@ -214,6 +218,8 @@ timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32
  * @param[out] frequency : output frequency which best matches the input period, given the timebase timescale
  * * @return
  *          TIMEBASE_ERROR_OK                :   operation succeeded
+ *          TIMEBASE_ERROR_INVALID_INDEX     :   given module id is out of bounds
+ *          TIMEBASE_ERROR_NULL_POINTER      :   period or frequency pointer is NULL
  *          TIMEBASE_ERROR_FREQUENCY_TOO_HIGH :  input period is too small to be converted (a null period is invalid)
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE : targeted timebase instance has no valid timescale
  */

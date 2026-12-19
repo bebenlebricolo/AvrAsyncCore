@@ -5,22 +5,34 @@ the severity legend. These are candidates for project-wide rules or shared fixes
 
 ## Follow-up status — 2026-12-19
 
-The sections below preserve the original 2026-12-17 snapshot. The table records
-`main` at `b547475`, except where a row explicitly marks the
-`adc_fixes_after_analysis` branch. The earlier read-only follow-up changed no
-code; the ADC branch separately contains fixes and the test/build evidence
-described in `02-adc.md`. Global findings remain partial or open for the other
-components.
+The sections below preserve the original 2026-12-17 snapshot. Two code states are
+now tracked:
+
+- `main` at `2008257`: the ADC fix branch `adc_fixes_after_analysis` is merged
+  (PR #46), with the test/build evidence described in `02-adc.md`.
+- Branch `flat_oob_memory_sanity_fixes` (transverse NULL/OOB pass): 12 code/test
+  commits on top of `2008257`, not merged at the time of this note. Final
+  validation: 233 tests across 12 host executables plus an AVR MinSizeRel build;
+  two independent reviews with no remaining blocker; no hardware-in-the-loop
+  validation. Scoped FIXED IN CODE statuses cover IO X-M1, I2C-N1, T8-C3,
+  T8A-C3, T16-C2, LCD-C1/M3, PWM-M2 and TB-C1/M5; see the component files for
+  commit evidence. Six module prescaler stubs were also aligned in `13a79c0`.
+  This is code/host-test evidence only; it does not prove entire components or
+  target hardware behavior.
+
+The earlier read-only follow-up changed no code. Global findings remain partial
+or open for the other components; in particular UART, Timebase and I2C-M7
+atomicity (X-M3) remains open.
 
 | ID | Current status | Follow-up interpretation |
 |---|---|---|
-| X-M1 | **PARTIAL; ADC FIXED ON ADC BRANCH** | The three timer drivers validate their handle fields and UART already had checks, so the original scope was too broad. ADC-M7 is fixed on `adc_fixes_after_analysis` with complete handle validation, deterministic defaults, ExampleApp wiring and lifecycle/ISR guards. IO register pointers remain unchecked. CRITICAL applies only to a reachable invalid dereference, not as a blanket label. |
-| X-M2 | **PARTIAL; ADC FIXED ON ADC BRANCH** | Timer TIFR writes use W1C masks. The cited I2C API sites were changed, but raw TWCR read-modify-writes and inverted host `clear_twint` semantics remain. On the ADC branch, polling clears ADIF explicitly, the hardware ISR relies on vector-entry clearing, and init/reinit/stop/deinit clear pending ADIF. Real target W1C validation remains pending; no ADC interrupt storm was reproduced. |
-| X-M3 | **PARTIAL; ADC FIXED IN CODE ON ADC BRANCH** | ADC-M5/M6 are addressed on `adc_fixes_after_analysis`: the static pair is removed and narrow SREG-saving sections protect documented lifecycle/stack invariants, the interrupt-mode process transaction and the 16-bit result copy. Polling hot paths and the ISR wrapper have no atomic section; every retained block documents its race and invariant. Single-threaded host tests do not prove race freedom. UART, Timebase and I2C-M7 remain open; `volatile` alone does not protect a 16-bit pointer or counter. |
+| X-M1 | **PARTIAL ON MAIN; ADC FIX MERGED ON MAIN; IO FIXED IN CODE ON TRANSVERSE BRANCH** | The three timer drivers validate their handle fields and UART already had checks, so the original scope was too broad. ADC-M7 is fixed with complete handle validation, deterministic defaults, ExampleApp wiring and lifecycle/ISR guards, now merged on `main` at `2008257` (PR #46). IO register pointers are fixed in code on `flat_oob_memory_sanity_fixes` in `1d32e0e`: `IO_ERROR_NULL_HANDLE` appended, all 13 application-wired register pointers validated at init/deinit, only the selected `pin_reg`/`port_reg` re-checked in the read/write hot paths, and a failed deinit preserves the initialised state; 16 IO host tests. CRITICAL applies only to a reachable invalid dereference, not as a blanket label. Host-test evidence only; no hardware validation. |
+| X-M2 | **PARTIAL; ADC FIX MERGED ON MAIN** | Timer TIFR writes use W1C masks. The cited I2C API sites were changed, but raw TWCR read-modify-writes and inverted host `clear_twint` semantics remain. On `main` at `2008257`, ADC polling clears ADIF explicitly, the hardware ISR relies on vector-entry clearing, and init/reinit/stop/deinit clear pending ADIF. Real target W1C validation remains pending; no ADC interrupt storm was reproduced. |
+| X-M3 | **PARTIAL; ADC FIX MERGED ON MAIN** | ADC-M5/M6 are fixed on `main` at `2008257` (PR #46): the static pair is removed and narrow SREG-saving sections protect documented lifecycle/stack invariants, the interrupt-mode process transaction and the 16-bit result copy. Polling hot paths and the ISR wrapper have no atomic section; every retained block documents its race and invariant. Single-threaded host tests do not prove race freedom. UART, Timebase and I2C-M7 remain open; `volatile` alone does not protect a 16-bit pointer or counter. |
 | X-M4 | **FIXED IN CODE** | All three timer init functions now return `ALREADY_INITIALISED` before reconfigure on `main`. The original line references are historical. |
-| X-N1 | **PARTIAL; ADC CONTRACTS FIXED ON ADC BRANCH** | ADC-N1/N2 are fixed on `adc_fixes_after_analysis`: lifecycle/process return types, const-correctness and Doxygen contracts are aligned and call sites updated. ADC-N7 also documents the stop-before-active-unregister contract. LCD contract issues, the I2C minimum-length contradiction and the IO `IO_ERROR_CONFIG` documentation gap remain. |
+| X-N1 | **PARTIAL; ADC CONTRACTS MERGED ON MAIN; IO DOC GAP FIXED IN CODE ON TRANSVERSE BRANCH** | ADC-N1/N2 are fixed (lifecycle/process return types, const-correctness and Doxygen contracts aligned, call sites updated) and merged on `main` at `2008257` (PR #46). ADC-N7 also documents the stop-before-active-unregister contract. On `flat_oob_memory_sanity_fixes`, the IO `io_read` `IO_ERROR_CONFIG` Doxygen gap is fixed in code in `1d32e0e`. LCD contract issues and the I2C minimum-length contradiction remain open on `main`; their status is tracked in their own component files. |
 | X-N2 | **STILL VALID** | Flat stubs still cannot prove TEMP order, real W1C behavior, or async timing. ADC host tests now use the correct host integer ABI and model ADLAR/ADIF behavior explicitly, but this does not prove target hardware semantics. Timer_16_bit TCNT was fixed; UART UBRR read order and I2C TWINT semantics remain concrete examples. |
-| X-N3 | **PARTIAL** | IO invalid-LUT, timer NULL/double-init, several I2C error-path and extensive ADC lifecycle/reinit/alignment/stack tests were added. ADC empty stacks, NULL stack/output lookup arguments, and active-channel unregister protection are now covered too. ISR/main races, multi-instance I2C, bus error `0x00`, several NACK paths, and PWM/Timebase invalid configurations remain uncovered. The IO `<avr/io.h>` host-stub issue is fixed. |
+| X-N3 | **PARTIAL** | Earlier passes added IO invalid-LUT, timer NULL/double-init, several I2C error-path and extensive ADC lifecycle/reinit/alignment/stack tests; ADC empty stacks, NULL stack/output lookup arguments and active-channel unregister protection are covered too, and the IO `<avr/io.h>` host-stub issue is fixed. On the transverse branch `flat_oob_memory_sanity_fixes`, host tests now also cover the IO NULL register handle (16 IO tests, `1d32e0e`), `i2c_is_master_buffer_locked` with invalid ids in both lock states (26 I2C tests, `4e6b217`) and NULL prescaler lookups in the three timers (17/19/20 tests, `a086ae7`/`e1287a9`/`3bceb0b`); six PWM/Timebase prescaler stubs were aligned with the NO_CLOCK NULL contract (`13a79c0`). Still uncovered: ISR/main races, multi-instance I2C, bus error `0x00`, several NACK paths, double `io_init`, `io_write` out-of-range/`IO_STATE_UNDEFINED`, real W1C/async timing on hardware, and — on `main` — PWM/Timebase invalid configurations. |
 
 ## Implementation and policy hints — 2026-12-19
 

@@ -369,6 +369,16 @@ void timebase_interrupt_callback(const uint8_t timebase_id)
 
 timebase_error_t timebase_compute_period_from_frequency(const uint8_t id, uint32_t const * const frequency, const timebase_frequency_t funit, uint16_t * const period)
 {
+    if (false == is_index_valid(id))
+    {
+        return TIMEBASE_ERROR_INVALID_INDEX;
+    }
+
+    if (NULL == frequency || NULL == period)
+    {
+        return TIMEBASE_ERROR_NULL_POINTER;
+    }
+
     uint32_t calculated_period = 0;
     uint16_t multiplicator = 1;
     if(TIMEBASE_FREQUENCY_MILLI_HZ == funit)
@@ -519,6 +529,11 @@ timebase_error_t timebase_is_initialised(const uint8_t id, bool * const initiali
 
 timebase_error_t timebase_compute_frequency_from_period(const uint8_t id, const uint16_t * const period, const timebase_frequency_t funit, uint32_t * const frequency)
 {
+    if (false == is_index_valid(id))
+    {
+        return TIMEBASE_ERROR_INVALID_INDEX;
+    }
+
     if (NULL == period || NULL == frequency)
     {
         return TIMEBASE_ERROR_NULL_POINTER;
