@@ -5,6 +5,8 @@
 #include "timer_16_bit.h"
 #include "timer_8_bit_async.h"
 
+#include <string.h>
+
 
 #ifndef PWM_MAX_SOFT_INSTANCES
 #define PWM_MAX_SOFT_INSTANCES 1U
@@ -39,6 +41,13 @@ static struct
         pwm_soft_event_callback_t reset;        /**< Counter reset event*/
     } events;
 } soft_config[PWM_MAX_SOFT_INSTANCES] = {0};
+
+#ifdef UNIT_TESTING
+void pwm_soft_reset_state_for_tests(void)
+{
+    memset(soft_config, 0, sizeof(soft_config));
+}
+#endif
 
 
 static pwm_error_t pwm_init_single_hard(pwm_hard_static_config_t const * const config);
@@ -202,6 +211,11 @@ pwm_error_t pwm_start(const uint8_t index, const pwm_type_t type)
     {
         // Start software PWM
         pwm_soft_static_config_t * config = &pwm_config.soft[index];
+        // A null period means the software PWM has not been configured yet
+        if (0U == soft_config[index].period)
+        {
+            return PWM_ERROR_CONFIG;
+        }
         timebase_error_t timberr = TIMEBASE_ERROR_OK;
         io_error_t ioerr = IO_ERROR_OK;
 
@@ -440,7 +454,7 @@ pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_pr
         if(PWM_ERROR_OK == ret)
         {
             timberr = timebase_compute_period_from_frequency(timer_config->timebase_index, &properties->frequency, TIMEBASE_FREQUENCY_HZ, &period);
-            if(TIMEBASE_ERROR_OK != timberr || false == timebase_initialised)
+            if((TIMEBASE_ERROR_OK != timberr) || (0U == period))
             {
                 ret = PWM_ERROR_CONFIG;
             }

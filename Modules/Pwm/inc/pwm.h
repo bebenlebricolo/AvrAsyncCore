@@ -223,14 +223,18 @@ pwm_error_t pwm_init(void);
 pwm_error_t pwm_process(void);
 
 /**
- * @brief Starts a single PWM. Has no effect if the PWM is already started
+ * @brief Starts a single PWM. A software PWM shall be configured before starting.
+ * @note Calling start on an already started software PWM resets its reference tick.
  * @param index : index of targeted PWM instance within configuration structure @see pwm_config.
  * @param type  : states the type of PWM, either software or hardware.
  *                This is needed because configurations are separated in two different configuration arrays
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
- *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_OK               : operation succeeded
+ *      PWM_ERROR_INDEX_OUT_OF_RANGE : given PWM instance index is out of range
+ *      PWM_ERROR_CONFIG           : invalid PWM type, or software PWM has a zero period
+ *      PWM_ERROR_IO_ISSUE         : software PWM pin write failed
+ *      PWM_ERROR_TIMEBASE_ISSUE   : software timebase interaction failed
+ *      PWM_ERROR_TIMER_ISSUE      : hardware timer start failed
 */
 pwm_error_t pwm_start(const uint8_t index, const pwm_type_t type);
 
@@ -285,7 +289,7 @@ pwm_error_t pwm_stop_all(void);
  * @warning Reconfiguring a running PWM is not glitch free : timer's registers are not double buffered as a whole, so the currently
  * running period might be truncated or stretched. It is recommended to stop the targeted PWM before reconfiguring it, then start it over.
  * Only the duty cycle can be updated on the fly using @see pwm_hard_update_duty, which is glitch free on 16 bit timers.
- * @note frequency and clock_freq shall be non-zero, and duty_cycle shall not exceed 100.
+ * @note frequency and clock_freq shall be non-zero, duty_cycle shall not exceed 100, and a software PWM period shall be non-zero.
  * @param[in]       index        : pwm instance index as per given in config.c file
  * @param[in]       type         : kind of PWM driver used (either software based or hardware based)
  * @param[in]       clock_freq   : current CPU frequency (note that if CPU frequency changes, output PWM will be off as well)
@@ -427,6 +431,11 @@ pwm_error_t pwm_soft_remove_event(const uint8_t index, const pwm_soft_event_t wh
  *      PWM_ERROR_INDEX_OUT_OF_RANGE    : targeted index is out of range
  */
 pwm_error_t pwm_soft_clear_all_events(const uint8_t index);
+
+#ifdef UNIT_TESTING
+/** @brief Resets the internal software PWM state for host-side tests. */
+void pwm_soft_reset_state_for_tests(void);
+#endif
 
 // Static configuration for both software based and hardware based pwms
 extern pwm_static_config_t pwm_config; /** Static compile-time configuration used by this driver (needs to be implemented in config.c)*/

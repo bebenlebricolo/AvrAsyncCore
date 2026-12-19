@@ -25,6 +25,7 @@ class PwmModuleTestSuite : public ::testing::Test
 public:
     void SetUp(void) override
     {
+        pwm_soft_reset_state_for_tests();
     }
 
     void TearDown(void) override
@@ -1649,6 +1650,7 @@ public:
     void SetUp(void) override
     {
         reset_event_counters();
+        pwm_soft_reset_state_for_tests();
     }
 
     void TearDown(void) override
@@ -1659,6 +1661,40 @@ public:
         io_stub_reset();
     }
 };
+
+TEST_F(PwmModuleSoftTestSuite, test_soft_start_requires_configuration)
+{
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+    timebase_stub_initialised = true;
+    io_stub_reset();
+
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_start(0U, PWM_TYPE_SOFTWARE));
+    EXPECT_EQ(io_stub_get_config()->write_count, 0U);
+    ASSERT_EQ(PWM_ERROR_OK, pwm_process());
+    EXPECT_EQ(io_stub_get_config()->write_count, 0U);
+}
+
+TEST_F(PwmModuleSoftTestSuite, test_soft_config_rejects_zero_period)
+{
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+    timebase_stub_initialised = true;
+    timebase_stub_set_next_duration(0U);
+    io_stub_reset();
+
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq));
+    EXPECT_EQ(io_stub_get_config()->write_count, 1U);
+
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_start(0U, PWM_TYPE_SOFTWARE));
+    EXPECT_EQ(io_stub_get_config()->write_count, 1U);
+    ASSERT_EQ(PWM_ERROR_OK, pwm_process());
+    EXPECT_EQ(io_stub_get_config()->write_count, 1U);
+}
 
 TEST_F(PwmModuleSoftTestSuite, test_soft_configuration)
 {
