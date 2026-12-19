@@ -3290,34 +3290,48 @@ pwm_error_t pwm_process(void)
             timberr = timebase_get_tick(timebase_index, &soft_config[index].last_tick);
             if (TIMEBASE_ERROR_OK != timberr)
             {
-                ret = PWM_ERROR_TIMEBASE_ISSUE;
+                if (PWM_ERROR_OK == ret)
+                {
+                    ret = PWM_ERROR_TIMEBASE_ISSUE;
+                }
                 continue;
             }
 
             timberr = timebase_get_duration(&soft_config[index].start_tick, &soft_config[index].last_tick, &duration);
             if (TIMEBASE_ERROR_OK != timberr)
             {
-                ret = PWM_ERROR_TIMEBASE_ISSUE;
+                if (PWM_ERROR_OK == ret)
+                {
+                    ret = PWM_ERROR_TIMEBASE_ISSUE;
+                }
                 continue;
             }
 
             // We reached the end of the current period, it's time to start a new one !
             if(duration >= soft_config[index].period)
             {
-                ret = process_soft_end_of_period(index);
+                const pwm_error_t err = process_soft_end_of_period(index);
+                if ((PWM_ERROR_OK != err) && (PWM_ERROR_OK == ret))
+                {
+                    ret = err;
+                }
                 continue;
             }
 
             // We are now in the 'right' part of the PWM, there's is probably some work to do !
             if(duration >= soft_config[index].switch_tick)
             {
-                ret = process_soft_toggling(index);
+                const pwm_error_t err = process_soft_toggling(index);
+                if ((PWM_ERROR_OK != err) && (PWM_ERROR_OK == ret))
+                {
+                    ret = err;
+                }
                 continue;
             }
         }
     }
 
-    // Because of the above code structure, a single error case in ret will be caught and brought back
+    // Every started instance is processed, and the first encountered error is brought back
     // to calling layer for error handling
     return ret;
 }

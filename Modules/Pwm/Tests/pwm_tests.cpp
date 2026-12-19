@@ -1671,7 +1671,10 @@ public:
     void TearDown(void) override
     {
         // Clean up registered events so that they don't interfere with other test suites
-        (void) pwm_soft_clear_all_events(0U);
+        for (uint8_t i = 0U ; i < PWM_MAX_SOFT_INSTANCES ; i++)
+        {
+            (void) pwm_soft_clear_all_events(i);
+        }
         timebase_stub_reset();
         io_stub_reset();
     }
@@ -1723,7 +1726,7 @@ TEST_F(PwmModuleSoftTestSuite, test_soft_configuration)
     pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
 
     // Out of range indexes shall be rejected
-    error = pwm_config_single(1U, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
+    error = pwm_config_single(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE, &properties, &clock_freq);
     ASSERT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, error);
 
     // Timebase module shall be initialised before configuring a software PWM
@@ -1825,8 +1828,8 @@ TEST_F(PwmModuleSoftTestSuite, test_soft_waveform_and_start_stop)
     ASSERT_EQ(io_stub_get_config()->write_count, 7U);
 
     // Start / stop out of range checks
-    ASSERT_EQ(pwm_start(1U, PWM_TYPE_SOFTWARE), PWM_ERROR_INDEX_OUT_OF_RANGE);
-    ASSERT_EQ(pwm_stop(1U, PWM_TYPE_SOFTWARE), PWM_ERROR_INDEX_OUT_OF_RANGE);
+    ASSERT_EQ(pwm_start(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE), PWM_ERROR_INDEX_OUT_OF_RANGE);
+    ASSERT_EQ(pwm_stop(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE), PWM_ERROR_INDEX_OUT_OF_RANGE);
 }
 
 TEST_F(PwmModuleSoftTestSuite, test_soft_events)
@@ -1848,10 +1851,10 @@ TEST_F(PwmModuleSoftTestSuite, test_soft_events)
     timebase_stub_set_times(ticks, sizeof(ticks) / sizeof(ticks[0]));
 
     // Registering events with out of range indexes or unknown events shall be rejected
-    ASSERT_EQ(pwm_soft_register_event(1U, on_rising_edge, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_INDEX_OUT_OF_RANGE);
-    ASSERT_EQ(pwm_soft_remove_event(1U, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_INDEX_OUT_OF_RANGE);
+    ASSERT_EQ(pwm_soft_register_event(PWM_MAX_SOFT_INSTANCES, on_rising_edge, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_INDEX_OUT_OF_RANGE);
+    ASSERT_EQ(pwm_soft_remove_event(PWM_MAX_SOFT_INSTANCES, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_INDEX_OUT_OF_RANGE);
     ASSERT_EQ(pwm_soft_register_event(0U, on_rising_edge, (pwm_soft_event_t) 0xFFU), PWM_ERROR_CONFIG);
-    ASSERT_EQ(pwm_soft_clear_all_events(1U), PWM_ERROR_INDEX_OUT_OF_RANGE);
+    ASSERT_EQ(pwm_soft_clear_all_events(PWM_MAX_SOFT_INSTANCES), PWM_ERROR_INDEX_OUT_OF_RANGE);
 
     ASSERT_EQ(pwm_soft_register_event(0U, on_rising_edge, PWM_SOFT_EVENT_RISING_EDGE), PWM_ERROR_OK);
     ASSERT_EQ(pwm_soft_register_event(0U, on_falling_edge, PWM_SOFT_EVENT_FALLING_EDGE), PWM_ERROR_OK);
@@ -1982,7 +1985,7 @@ TEST_F(PwmModuleSoftTestSuite, test_soft_probe)
     pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
 
     // Probing an out of range index shall be rejected
-    ASSERT_EQ(pwm_probe_config(1U, PWM_TYPE_SOFTWARE, &properties, &clock_freq), PWM_ERROR_INDEX_OUT_OF_RANGE);
+    ASSERT_EQ(pwm_probe_config(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE, &properties, &clock_freq), PWM_ERROR_INDEX_OUT_OF_RANGE);
 
     timebase_stub_initialised = true;
     timebase_stub_set_next_duration(100U);   // Software PWM period, in timebase ticks
@@ -2703,6 +2706,40 @@ TEST_F(PwmModule16BitTimerTestSuite, test_timer_index_is_used_for_prescaler_writ
     EXPECT_EQ(other->ocra, 0xA5A5U);
 }
 
+TEST_F(PwmModuleTestSuite, test_process_preserves_first_error_and_processes_all_instances)
+{
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+    pwm_config.soft[1].io_index = 1U;
+    pwm_config.soft[1].timebase_index = 0U;
+    pwm_config.soft[1].safe_state = IO_STATE_LOW;
+
+    timebase_stub_reset();
+    io_stub_reset();
+    timebase_stub_initialised = true;
+    timebase_stub_set_next_duration(100U);
+
+    const uint32_t clock_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq));
+    ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(1U, PWM_TYPE_SOFTWARE, &properties, &clock_freq));
+
+    uint16_t ticks[] = { 0U, 0U, 100U, 100U };
+    timebase_stub_set_times(ticks, sizeof(ticks) / sizeof(ticks[0]));
+    ASSERT_EQ(PWM_ERROR_OK, pwm_start(0U, PWM_TYPE_SOFTWARE));
+    ASSERT_EQ(PWM_ERROR_OK, pwm_start(1U, PWM_TYPE_SOFTWARE));
+
+    pwm_config.soft[0].io_index = IO_MAX_PINS;
+    const uint8_t writes_before = io_stub_get_config()->write_count;
+    ASSERT_EQ(PWM_ERROR_IO_ISSUE, pwm_process());
+    EXPECT_EQ(writes_before + 1U, io_stub_get_config()->write_count);
+
+    pwm_config.soft[0].io_index = 0U;
+    timebase_stub_reset();
+    io_stub_reset();
+}
+
 TEST_F(PwmModuleTestSuite, test_start_all_and_stop_all)
 {
     // Rewriting parts of pwm_config
@@ -2713,6 +2750,9 @@ TEST_F(PwmModuleTestSuite, test_start_all_and_stop_all)
     pwm_config.soft[0].io_index = 0U;
     pwm_config.soft[0].timebase_index = 0U;
     pwm_config.soft[0].safe_state = IO_STATE_LOW;
+    pwm_config.soft[1].io_index = 1U;
+    pwm_config.soft[1].timebase_index = 0U;
+    pwm_config.soft[1].safe_state = IO_STATE_LOW;
 
     (void) timer_8_bit_stub_set_initialised(true);
     timebase_stub_initialised = true;
@@ -2721,6 +2761,7 @@ TEST_F(PwmModuleTestSuite, test_start_all_and_stop_all)
     pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
     timebase_stub_set_next_duration(100U);
     ASSERT_EQ(pwm_config_single(0U, PWM_TYPE_SOFTWARE, &properties, &clock_freq), PWM_ERROR_OK);
+    ASSERT_EQ(pwm_config_single(1U, PWM_TYPE_SOFTWARE, &properties, &clock_freq), PWM_ERROR_OK);
 
     // Starting all instances starts both software and hardware based PWMs
     pwm_error_t error = pwm_start_all();

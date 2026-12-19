@@ -14,6 +14,12 @@ pwm_static_config_t pwm_config =
         {
             .io_index = FAN_IO_INDEX,
             .timebase_index = FAN_TIMEBASE_INDEX
+        },
+        [1U] =
+        {
+            .io_index = 1U,
+            .timebase_index = FAN_TIMEBASE_INDEX,
+            .safe_state = IO_STATE_LOW
         }
     },
     .hard =

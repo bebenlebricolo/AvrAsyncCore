@@ -214,11 +214,12 @@ typedef struct
 pwm_error_t pwm_init(void);
 
 /**
- * @brief processes data for the PWM module (essentially used for the software pwm)
+ * @brief Processes data for the PWM module, essentially used for software PWM.
+ * @note Every started software instance is processed, and the first encountered error is returned.
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
- *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_OK             : all started instances processed successfully
+ *      PWM_ERROR_TIMEBASE_ISSUE : timebase interaction failed
+ *      PWM_ERROR_IO_ISSUE       : software PWM pin write failed
 */
 pwm_error_t pwm_process(void);
 
