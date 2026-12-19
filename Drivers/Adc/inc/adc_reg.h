@@ -85,9 +85,9 @@ extern "C"
 
 
 typedef enum {
-    ADC_VOLTAGE_REF_INTERNAL_1V1 = 0x00,
+    ADC_VOLTAGE_REF_INTERNAL_1V1 = 0x03,
     ADC_VOLTAGE_REF_AVCC         = 0x01,
-    ADC_VOLTAGE_REF_AREF_PIN     = 0x03
+    ADC_VOLTAGE_REF_AREF_PIN     = 0x00
 } adc_voltage_ref_t;
 
 typedef enum {

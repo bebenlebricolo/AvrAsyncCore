@@ -235,6 +235,27 @@ TEST_F(AdcTestFixture, adc_base_init_reconfigures_every_trigger_source)
     }
 }
 
+TEST_F(AdcTestFixture, adc_base_init_selects_datasheet_voltage_reference)
+{
+    const struct
+    {
+        adc_voltage_ref_t ref;
+        uint8_t register_value;
+    } test_cases[] =
+    {
+        {ADC_VOLTAGE_REF_AREF_PIN,     0x00},
+        {ADC_VOLTAGE_REF_AVCC,         0x40},
+        {ADC_VOLTAGE_REF_INTERNAL_1V1, 0xC0},
+    };
+
+    for (uint8_t i = 0U; i < 3U; i++)
+    {
+        config.ref = test_cases[i].ref;
+        ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+        EXPECT_EQ(test_cases[i].register_value, adc_register_stub.mux_reg & 0xC0);
+    }
+}
+
 TEST_F(AdcTestFixture, adc_base_deinit_disables_peripheral)
 {
     ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
@@ -260,6 +281,39 @@ TEST_F(AdcTestFixture, adc_base_init_check_2)
     // Shall be ok now
     const auto& process_result = adc_process();
     ASSERT_EQ(process_result, ADC_STATE_READY);
+}
+
+TEST_F(AdcTestFixture, adc_read_millivolt_uses_selected_reference)
+{
+    config.ref = ADC_VOLTAGE_REF_INTERNAL_1V1;
+    config.supply_voltage_mv = 0U;
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+    set_conversion_result(512U);
+    adc_register_stub.adcsra_reg |= ADIF_MSK;
+    adc_register_stub.adcsra_reg &= ~ADSC_MSK;
+    ASSERT_EQ(ADC_STATE_READY, adc_process());
+
+    adc_result_t raw_result = 0U;
+    ASSERT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC0, &raw_result));
+    ASSERT_EQ(512U, raw_result);
+    adc_millivolts_t reading = 0U;
+    ASSERT_EQ(ADC_ERROR_OK, adc_read_millivolt(ADC_MUX_ADC0, &reading));
+    EXPECT_EQ(550U, reading);
+
+    config.ref = ADC_VOLTAGE_REF_AVCC;
+    config.supply_voltage_mv = 5000U;
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+    set_conversion_result(512U);
+    adc_register_stub.adcsra_reg |= ADIF_MSK;
+    adc_register_stub.adcsra_reg &= ~ADSC_MSK;
+    ASSERT_EQ(ADC_STATE_READY, adc_process());
+
+    ASSERT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC0, &raw_result));
+    ASSERT_EQ(512U, raw_result);
+    ASSERT_EQ(ADC_ERROR_OK, adc_read_millivolt(ADC_MUX_ADC0, &reading));
+    EXPECT_EQ(2500U, reading);
 }
 
 TEST_F(AdcTestFixture, adc_process_reads_left_aligned_result)
