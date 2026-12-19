@@ -93,7 +93,28 @@ authoritative.
 Adjacent gap deliberately left out: `timebase_compute_timer_parameters` (directly
 and via `convert_timescale_to_frequency`) still indexes
 `timebase_static_config[id]` without an `is_index_valid(id)` check. That id gap
-is adjacent to TB-C1/TB-M5 but **remains outside this pass** and stays open.
+was open after this pass and is fixed later as **TB-C2** in `462ed5d`; see the
+Timebase fix-pass amendment below.
+
+## Timebase fix-pass amendment — 2026-12-19
+
+Branch `timebase_module_fixes_after_analysis` at `8aae367`, based on `main` at
+`c284e93` (PR #47 merged), fixes **TB-C2**, **TB-M1–M4**, **TB-M6–M8** and
+**TB-N1–N4**. TB-C1/TB-M5 were already fixed by PR #47. New IDs **TB-C2**,
+**TB-M8**, **TB-N3** and **TB-N4** were added during this pass and are excluded
+from the original severity counts below. TB-M4 is resolved as an
+application-owned-start documentation contract; TB-N2 follows the maintainer's
+selected stop-and-disable deinit contract.
+
+Validation: **26 Timebase tests within 250 host tests across 12 executables**,
+five shuffled GoogleTest seeds, and the AVR `MinSizeRel` build pass. Two
+independent reviews and their follow-up rounds report no remaining blocker or
+new regression. AVR disassembly confirms the SREG-saving 16-bit tick read in
+`timebase_get_tick`. **No hardware-in-the-loop validation was run.** Both
+conversion directions use configuration-time 64-bit intermediates and their AVR
+helper routines; target flash/cycle budget and ISR/main behavior still require
+target evaluation. See `11-timebase.md` for commit-level evidence and residual
+stub, lifecycle and pre-existing limitations.
 
 ## Amendment — 2026-12-17 (second independent pass merged)
 
@@ -185,7 +206,7 @@ assigned under the 2026-12-17 legend and are retained only as historical counts.
 | Timer_generic | 0 | 1 | 4 | M1/N4 fixed; N1–N3 open; no follow-up severity change. | [08-timer-generic.md](08-timer-generic.md) |
 | Uart | 1 | 4 | 5 | M1–M4 open; UART-C1 not confirmed as described; UART-N2 severity depends on the callback contract. | [09-uart.md](09-uart.md) |
 | Pwm | 1 | 4 | 2 | PWM-M2 (CRITICAL) FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`c0a4897`); all other findings open; PWM-M3/M5 overlap noted. | [10-pwm.md](10-pwm.md) |
-| Timebase | 1 | 7 | 2 | TB-C1/TB-M5 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`7123b1c`, `52936e0`); all other findings open, including the adjacent `timebase_compute_timer_parameters` id gap (outside this pass). TB-M4 severity depends on the intended start contract; TB-M6 corrected. | [11-timebase.md](11-timebase.md) |
+| Timebase | 1 | 7 | 2 | TB-C1/TB-M5 fixed on `main` via PR #47. TB-C2, TB-M1–M4, TB-M6–M8 and TB-N1–N4 FIXED IN CODE on `timebase_module_fixes_after_analysis` at `8aae367`; new IDs are excluded from the original counts. Target validation and residual stub/lifecycle limitations remain documented. | [11-timebase.md](11-timebase.md) |
 | Cross-cutting | — | — | — | Original systemic statements are historical; see the dated status table in the file. | [00-cross-cutting.md](00-cross-cutting.md) |
 
 ## How to use these files
