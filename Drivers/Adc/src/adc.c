@@ -336,15 +336,18 @@ adc_error_t adc_read_raw(const adc_mux_t channel, adc_result_t * const result)
     }
     else
     {
-        volatile adc_channel_pair_t * pair = NULL;
-        adc_stack_error_t find_error = adc_stack_find_channel(&registered_channels, channel, &pair);
-        if (ADC_STACK_ERROR_OK == find_error)
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
         {
-            *result = pair->result;
-        }
-        else
-        {
-            ret = ADC_ERROR_CHANNEL_NOT_FOUND;
+            volatile adc_channel_pair_t * pair = NULL;
+            adc_stack_error_t find_error = adc_stack_find_channel(&registered_channels, channel, &pair);
+            if (ADC_STACK_ERROR_OK == find_error)
+            {
+                *result = pair->result;
+            }
+            else
+            {
+                ret = ADC_ERROR_CHANNEL_NOT_FOUND;
+            }
         }
     }
     return ret;
@@ -367,15 +370,12 @@ static inline void clear_conversion_interrupt_flag(void)
     #endif
 }
 
+/* The caller serialises the result write and stack update with ADC_ATOMIC_BLOCK. */
 static inline bool extract_data_from_adc_regs(void)
 {
-    static volatile adc_channel_pair_t * pair = NULL;
-    adc_stack_error_t stack_error = ADC_STACK_ERROR_OK;
+    volatile adc_channel_pair_t * pair = NULL;
+    adc_stack_error_t stack_error = adc_stack_get_current(&registered_channels, &pair);
     bool extracted = false;
-    if (NULL == pair)
-    {
-        stack_error = adc_stack_get_current(&registered_channels, &pair);
-    }
     if (ADC_STACK_ERROR_OK == stack_error)
     {
         uint16_t result = retrieve_result_from_registers();
@@ -404,9 +404,12 @@ adc_state_t adc_process(void)
     adc_state_t ret = check_initialisation();
     if (ADC_STATE_READY == ret)
     {
-       process_helper_extract_data_from_adc_regs();
-        /* Start next conversion */
-        *internal_configuration.base_config.handle.adcsra_reg |= 1U << ADSC ;
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        {
+            process_helper_extract_data_from_adc_regs();
+            /* Start next conversion */
+            *internal_configuration.base_config.handle.adcsra_reg |= 1U << ADSC ;
+        }
     }
     return ret;
 }
@@ -455,12 +458,15 @@ void adc_isr_handler(void)
         && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK))
         && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIF_MSK)))
     {
-        /* Simulate the automatic ADIF clear on ADC vector entry. */
-        clear_conversion_interrupt_flag();
-        (void)extract_data_from_adc_regs();
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        {
+            /* Simulate the automatic ADIF clear on ADC vector entry. */
+            clear_conversion_interrupt_flag();
+            (void)extract_data_from_adc_regs();
 
-        /* Start next conversion */
-        (*internal_configuration.base_config.handle.adcsra_reg) |= 1U << ADSC ;
+            /* Start next conversion */
+            (*internal_configuration.base_config.handle.adcsra_reg) |= 1U << ADSC ;
+        }
     }
 }
 #else
@@ -471,10 +477,13 @@ void adc_isr_handler(void)
         && is_handle_initialised(&internal_configuration.base_config.handle)
         && (0 != (*internal_configuration.base_config.handle.adcsra_reg & ADIE_MSK)))
     {
-        /* ADC vector entry cleared ADIF and proves that a conversion completed. */
-        (void)extract_data_from_adc_regs();
-        /* Start next conversion */
-        *(internal_configuration.base_config.handle.adcsra_reg) |= (1 << ADSC) ;
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+        {
+            /* ADC vector entry cleared ADIF and proves that a conversion completed. */
+            (void)extract_data_from_adc_regs();
+            /* Start next conversion */
+            *(internal_configuration.base_config.handle.adcsra_reg) |= (1 << ADSC) ;
+        }
     }
 }
 #endif
