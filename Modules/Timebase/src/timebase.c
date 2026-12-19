@@ -39,6 +39,16 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include "timer_16_bit.h"
 #include "timer_8_bit_async.h"
 
+#ifdef UNIT_TESTING
+    /* Host tests are single-threaded and do not simulate interrupt exclusion. */
+    #define TIMEBASE_ATOMIC_BLOCK(...)
+    #define TIMEBASE_ATOMIC_RESTORESTATE 0U
+#else
+    #include <util/atomic.h>
+    #define TIMEBASE_ATOMIC_BLOCK ATOMIC_BLOCK
+    #define TIMEBASE_ATOMIC_RESTORESTATE ATOMIC_RESTORESTATE
+#endif
+
 #ifndef TIMEBASE_MAX_MODULES
     #warning "TIMEBASE_MAX_MODULES define is missing, please set the maximum number of available timebase modules in your config.h"
     #define TIMEBASE_MAX_MODULES 1U
@@ -56,11 +66,38 @@ static inline bool is_index_valid(const uint8_t id)
     return out;
 }
 
+static inline void clear_accumulator(const uint8_t id)
+{
+    /* Critical: keep the ISR from reading a torn programmed/running pair while
+     * the previous accumulator is invalidated during reconfiguration. */
+    TIMEBASE_ATOMIC_BLOCK(TIMEBASE_ATOMIC_RESTORESTATE)
+    {
+        timebase_internal_config[id].accumulator.programmed = 0U;
+        timebase_internal_config[id].accumulator.running = 0U;
+    }
+}
+
+static inline void publish_accumulator(const uint8_t id, const uint16_t programmed)
+{
+    /* Critical: publish the new limit and reset its running value as one
+     * coherent pair before the ISR can use them. */
+    TIMEBASE_ATOMIC_BLOCK(TIMEBASE_ATOMIC_RESTORESTATE)
+    {
+        timebase_internal_config[id].accumulator.programmed = programmed;
+        timebase_internal_config[id].accumulator.running = 0U;
+    }
+}
+
 static void reset_internal_config(const uint8_t id)
 {
-    timebase_internal_config[id].accumulator.programmed = 0;
-    timebase_internal_config[id].accumulator.running = 0;
-    timebase_internal_config[id].tick = 0;
+    /* Critical: reset all ISR-shared fields together so the compare ISR cannot
+     * observe a partial 16-bit tick/accumulator state. */
+    TIMEBASE_ATOMIC_BLOCK(TIMEBASE_ATOMIC_RESTORESTATE)
+    {
+        timebase_internal_config[id].accumulator.programmed = 0U;
+        timebase_internal_config[id].accumulator.running = 0U;
+        timebase_internal_config[id].tick = 0U;
+    }
     timebase_internal_config[id].arch = TIMER_ARCH_UNDEFINED;
     timebase_internal_config[id].timer_id = 0;
     timebase_internal_config[id].initialised = false;
@@ -84,7 +121,7 @@ static inline timebase_error_t setup_8_bit_timer(const uint8_t timebase_id, uint
 
     uint8_t ocra = 0;
     uint16_t accumulator = 0;
-    timebase_internal_config[timebase_id].accumulator.programmed =  0;
+    clear_accumulator(timebase_id);
     timer_8_bit_prescaler_selection_t prescaler = TIMER8BIT_CLK_NO_CLOCK;
     timer_error_t ret = timer_8_bit_compute_matching_parameters(clock_freq,
                                                                 target_freq,
@@ -122,7 +159,7 @@ static inline timebase_error_t setup_8_bit_timer(const uint8_t timebase_id, uint
         return TIMEBASE_ERROR_TIMER_ERROR;
     }
 
-    timebase_internal_config[timebase_id].accumulator.programmed = accumulator;
+    publish_accumulator(timebase_id, accumulator);
     return TIMEBASE_ERROR_OK;
 }
 
@@ -143,7 +180,7 @@ static inline timebase_error_t setup_8_bit_async_timer(const uint8_t timebase_id
 
     uint8_t ocra = 0;
     uint16_t accumulator = 0;
-    timebase_internal_config[timebase_id].accumulator.programmed =  0;
+    clear_accumulator(timebase_id);
     timer_8_bit_async_prescaler_selection_t prescaler = TIMER8BIT_ASYNC_CLK_NO_CLOCK;
     timer_error_t ret = timer_8_bit_async_compute_matching_parameters(clock_freq,
                                                                       target_freq,
@@ -181,7 +218,7 @@ static inline timebase_error_t setup_8_bit_async_timer(const uint8_t timebase_id
         return TIMEBASE_ERROR_TIMER_ERROR;
     }
 
-    timebase_internal_config[timebase_id].accumulator.programmed = accumulator;
+    publish_accumulator(timebase_id, accumulator);
     return TIMEBASE_ERROR_OK;
 }
 
@@ -201,7 +238,7 @@ static inline timebase_error_t setup_16_bit_timer(const uint8_t timebase_id, uin
 
     uint16_t ocra = 0;
     uint16_t accumulator = 0;
-    timebase_internal_config[timebase_id].accumulator.programmed =  0;
+    clear_accumulator(timebase_id);
     timer_16_bit_prescaler_selection_t prescaler = TIMER16BIT_CLK_NO_CLOCK;
     timer_error_t ret = timer_16_bit_compute_matching_parameters(clock_freq,
                                                                  target_freq,
@@ -241,7 +278,7 @@ static inline timebase_error_t setup_16_bit_timer(const uint8_t timebase_id, uin
         return TIMEBASE_ERROR_TIMER_ERROR;
     }
 
-    timebase_internal_config[timebase_id].accumulator.programmed = accumulator;
+    publish_accumulator(timebase_id, accumulator);
     return TIMEBASE_ERROR_OK;
 }
 
@@ -395,6 +432,9 @@ void timebase_interrupt_callback(const uint8_t timebase_id)
         return;
     }
 
+    /* AVR vector entry already disables interrupts, so this ISR-side update needs
+     * no nested atomic block; volatile ensures every shared access is emitted. */
+
     // If an accumulator value was set, increment it and when the running accumulator matches the programmed one,
     // This counts as a new tick.
     if (timebase_internal_config[timebase_id].accumulator.programmed != 0)
@@ -518,7 +558,14 @@ timebase_error_t timebase_get_tick(const uint8_t id, uint16_t * const tick)
         return TIMEBASE_ERROR_UNINITIALISED;
     }
 
-    *tick = timebase_internal_config[id].tick;
+    uint16_t current_tick = 0U;
+    /* Critical: prevent the compare ISR from updating the 16-bit tick between
+     * the two byte reads on AVR. */
+    TIMEBASE_ATOMIC_BLOCK(TIMEBASE_ATOMIC_RESTORESTATE)
+    {
+        current_tick = timebase_internal_config[id].tick;
+    }
+    *tick = current_tick;
 
     return TIMEBASE_ERROR_OK;
 }

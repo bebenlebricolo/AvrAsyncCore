@@ -428,6 +428,24 @@ TEST_F(TimebaseModuleBasicConfig, test_timer_initialisation)
     timer_8_bit_stub_get_driver_configuration(&driver_config);
     ASSERT_EQ(driver_config.timing_config.ocra_val, ocra);
     ASSERT_EQ(driver_config.timing_config.prescaler, prescaler);
+    ASSERT_EQ(accumulator, timebase_internal_config[0].accumulator.programmed);
+    ASSERT_EQ(0U, timebase_internal_config[0].accumulator.running);
+}
+
+TEST_F(TimebaseModuleBasicConfig, test_tick_wrap_from_interrupt_callback)
+{
+    timebase_internal_config[0].initialised = true;
+    timebase_internal_config[0].accumulator.programmed = 0U;
+    timebase_internal_config[0].accumulator.running = 0U;
+    timebase_internal_config[0].tick = USHRT_MAX;
+
+    timebase_interrupt_callback(0U);
+
+    uint16_t tick = 1U;
+    ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_get_tick(0U, &tick));
+    ASSERT_EQ(0U, tick);
+
+    // Host tests check functional behavior only, not AVR interrupt exclusion
 }
 
 TEST_F(TimebaseModule8BitInitialised, test_ticks_and_durations)
