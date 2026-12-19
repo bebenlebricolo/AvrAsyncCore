@@ -114,6 +114,7 @@ typedef struct
  *          TIMEBASE_ERROR_OK                       :   operation succeeded
  *          TIMEBASE_ERROR_INVALID_INDEX            :   given module id is out of bounds
  *          TIMEBASE_ERROR_NULL_POINTER             :   one or more output pointers are NULL
+ *          TIMEBASE_ERROR_TIMER_ERROR              :   underlying timer parameter computation failed
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE   :   targeted timer type does not exist
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE    :   timescale is not relevant to timebase module
 */

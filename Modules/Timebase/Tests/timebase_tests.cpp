@@ -377,6 +377,37 @@ TEST_F(TimebaseModuleBasicConfig, test_setup_stop_errors_are_forwarded)
     ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, timebase_init(0U));
 }
 
+TEST_F(TimebaseModuleBasicConfig, test_compute_timer_parameters_forwards_timer_errors)
+{
+    uint16_t prescaler = 11U;
+    uint16_t ocr_value = 22U;
+    uint16_t accumulator = 33U;
+
+    timebase_static_config[0].timer.type = TIMER_ARCH_8_BIT;
+    timer_8_bit_stub_set_compute_error(TIMER_ERROR_CONFIG);
+    timebase_error_t ret = timebase_compute_timer_parameters(0U, &prescaler, &ocr_value, &accumulator);
+    ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, ret);
+    ASSERT_EQ(11U, prescaler);
+    ASSERT_EQ(22U, ocr_value);
+    ASSERT_EQ(33U, accumulator);
+
+    timebase_static_config[0].timer.type = TIMER_ARCH_8_BIT_ASYNC;
+    timer_8_bit_async_stub_set_compute_error(TIMER_ERROR_CONFIG);
+    ret = timebase_compute_timer_parameters(0U, &prescaler, &ocr_value, &accumulator);
+    ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, ret);
+    ASSERT_EQ(11U, prescaler);
+    ASSERT_EQ(22U, ocr_value);
+    ASSERT_EQ(33U, accumulator);
+
+    timebase_static_config[0].timer.type = TIMER_ARCH_16_BIT;
+    timer_16_bit_stub_set_compute_error(TIMER_ERROR_CONFIG);
+    ret = timebase_compute_timer_parameters(0U, &prescaler, &ocr_value, &accumulator);
+    ASSERT_EQ(TIMEBASE_ERROR_TIMER_ERROR, ret);
+    ASSERT_EQ(11U, prescaler);
+    ASSERT_EQ(22U, ocr_value);
+    ASSERT_EQ(33U, accumulator);
+}
+
 TEST_F(TimebaseModuleBasicConfig, test_timer_initialisation)
 {
     timer_8_bit_stub_set_initialised(true);

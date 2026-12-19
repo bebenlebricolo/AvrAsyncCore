@@ -270,7 +270,7 @@ static inline timebase_error_t convert_timescale_to_frequency(const uint8_t id, 
 
 timebase_error_t timebase_compute_timer_parameters(const uint8_t id, uint16_t * const prescaler_val, uint16_t * const ocr_value, uint16_t * const accumulator)
 {
-    timer_8_bit_prescaler_selection_t prescaler;
+    timer_8_bit_prescaler_selection_t prescaler = TIMER8BIT_CLK_NO_CLOCK;
     uint32_t target_frequency = 0;
     if (false == is_index_valid(id))
     {
@@ -288,37 +288,50 @@ timebase_error_t timebase_compute_timer_parameters(const uint8_t id, uint16_t * 
         return ret;
     }
     uint16_t ocra = 0;
+    timer_error_t timer_ret = TIMER_ERROR_OK;
 
     // Initialise each timer using the right parameters set
     switch(timebase_static_config[id].timer.type)
     {
         case TIMER_ARCH_8_BIT:
-            timer_8_bit_compute_matching_parameters(&timebase_static_config[id].clock_freq,
-                                                    &target_frequency,
-                                                    &prescaler,
-                                                    (uint8_t*) &ocra,
-                                                    accumulator);
+            timer_ret = timer_8_bit_compute_matching_parameters(&timebase_static_config[id].clock_freq,
+                                                                &target_frequency,
+                                                                &prescaler,
+                                                                (uint8_t*) &ocra,
+                                                                accumulator);
+            if (TIMER_ERROR_OK != timer_ret)
+            {
+                return TIMEBASE_ERROR_TIMER_ERROR;
+            }
             *prescaler_val = timer_8_bit_prescaler_to_value(prescaler);
             *ocr_value = ocra;
             break;
 
         case TIMER_ARCH_8_BIT_ASYNC:
-            timer_8_bit_async_compute_matching_parameters(&timebase_static_config[id].clock_freq,
-                                                          &target_frequency,
-                                                          (timer_8_bit_async_prescaler_selection_t *) &prescaler,
-                                                          (uint8_t*) &ocra,
-                                                          accumulator);
+            timer_ret = timer_8_bit_async_compute_matching_parameters(&timebase_static_config[id].clock_freq,
+                                                                      &target_frequency,
+                                                                      (timer_8_bit_async_prescaler_selection_t *) &prescaler,
+                                                                      (uint8_t*) &ocra,
+                                                                      accumulator);
+            if (TIMER_ERROR_OK != timer_ret)
+            {
+                return TIMEBASE_ERROR_TIMER_ERROR;
+            }
             *prescaler_val = timer_8_bit_async_prescaler_to_value((timer_8_bit_async_prescaler_selection_t) prescaler);
             *ocr_value = ocra;
             break;
 
         case TIMER_ARCH_16_BIT:
-            timer_16_bit_compute_matching_parameters(&timebase_static_config[id].clock_freq,
-                                                     &target_frequency,
-                                                     TIMER_GENERIC_RESOLUTION_16_BIT,
-                                                     (timer_16_bit_prescaler_selection_t *)&prescaler,
-                                                     &ocra,
-                                                     accumulator);
+            timer_ret = timer_16_bit_compute_matching_parameters(&timebase_static_config[id].clock_freq,
+                                                                 &target_frequency,
+                                                                 TIMER_GENERIC_RESOLUTION_16_BIT,
+                                                                 (timer_16_bit_prescaler_selection_t *)&prescaler,
+                                                                 &ocra,
+                                                                 accumulator);
+            if (TIMER_ERROR_OK != timer_ret)
+            {
+                return TIMEBASE_ERROR_TIMER_ERROR;
+            }
             *prescaler_val = timer_16_bit_prescaler_to_value((timer_16_bit_prescaler_selection_t) prescaler);
             *ocr_value = ocra;
             break;
