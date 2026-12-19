@@ -251,12 +251,15 @@ pwm_error_t pwm_start(const uint8_t index, const pwm_type_t type);
 pwm_error_t pwm_start_all(void);
 
 /**
- * @brief Stops a single PWM. Has no effect if the PWM is already stopped
+ * @brief Stops a single PWM and drives a software PWM pin back to its safe state.
  * @param index : index of targeted PWM instance within configuration structure @see pwm_config.
+ * @param type  : states the type of PWM, either software or hardware.
  * @return pwm_error_t:
- *      PWM_ERR_OK              : operation succeeded
- *      PWM_ERR_TIMEBASE_ISSUE  : operation did not succeed because of timebase module errors
- *      PWM_ERROR_TIMER_ISSUE     : operation did not succeed because of timer drivers errors
+ *      PWM_ERROR_OK               : operation succeeded
+ *      PWM_ERROR_INDEX_OUT_OF_RANGE : given PWM instance index is out of range
+ *      PWM_ERROR_CONFIG           : invalid PWM type
+ *      PWM_ERROR_IO_ISSUE         : software PWM pin write failed
+ *      PWM_ERROR_TIMER_ISSUE      : hardware timer stop failed
 */
 pwm_error_t pwm_stop(const uint8_t index, const pwm_type_t type);
 
@@ -290,7 +293,9 @@ pwm_error_t pwm_stop_all(void);
  * @warning Reconfiguring a running PWM is not glitch free : timer's registers are not double buffered as a whole, so the currently
  * running period might be truncated or stretched. It is recommended to stop the targeted PWM before reconfiguring it, then start it over.
  * Only the duty cycle can be updated on the fly using @see pwm_hard_update_duty, which is glitch free on 16 bit timers.
+ * @note type shall be PWM_TYPE_SOFTWARE or PWM_TYPE_HARDWARE.
  * @note frequency and clock_freq shall be non-zero, duty_cycle shall not exceed 100, and a software PWM period shall be non-zero.
+ * @note Configurations outside achievable ranges return PWM_ERROR_CONFIG instead of programming a truncated value.
  * @param[in]       index        : pwm instance index as per given in config.c file
  * @param[in]       type         : kind of PWM driver used (either software based or hardware based)
  * @param[in]       clock_freq   : current CPU frequency (note that if CPU frequency changes, output PWM will be off as well)
@@ -315,6 +320,7 @@ pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_pr
  * whereas the reported polarity tells which state the period starts from (either the safe state for software based PWMs,
  * or the state driven by the compare output mode for hardware based ones).
  * Those probed properties can then be fed back to @see pwm_config_single to reproduce the very same configuration.
+ * @note type shall be PWM_TYPE_SOFTWARE or PWM_TYPE_HARDWARE.
  * @note The underlying timer prescaler shall map to a non-zero value.
  * @note Phase-correct probes also require a non-zero TOP value.
  *

@@ -95,6 +95,7 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
  * @return true     : index is valid and can be used without buffer overflow issues
  * @return false    : index is out of range and cannot be used as is.
  */
+static inline bool type_valid(const pwm_type_t type);
 static inline bool index_valid(const uint8_t index, const pwm_type_t type);
 
 pwm_error_t pwm_init(void)
@@ -202,6 +203,10 @@ static pwm_error_t pwm_init_single_hard(pwm_hard_static_config_t const * const c
 pwm_error_t pwm_start(const uint8_t index, const pwm_type_t type)
 {
     pwm_error_t ret = PWM_ERROR_OK;
+    if (false == type_valid(type))
+    {
+        return PWM_ERROR_CONFIG;
+    }
     if (!index_valid(index, type))
     {
         return PWM_ERROR_INDEX_OUT_OF_RANGE;
@@ -279,6 +284,10 @@ pwm_error_t pwm_start(const uint8_t index, const pwm_type_t type)
 pwm_error_t pwm_stop(const uint8_t index, const pwm_type_t type)
 {
     pwm_error_t ret = PWM_ERROR_OK;
+    if (false == type_valid(type))
+    {
+        return PWM_ERROR_CONFIG;
+    }
     if (!index_valid(index, type))
     {
         return PWM_ERROR_INDEX_OUT_OF_RANGE;
@@ -391,6 +400,10 @@ pwm_error_t pwm_stop_all(void)
 pwm_error_t pwm_config_single(const uint8_t index, const pwm_type_t type, pwm_props_t * const properties, const uint32_t * clock_freq)
 {
     pwm_error_t ret = PWM_ERROR_OK;
+    if (false == type_valid(type))
+    {
+        return PWM_ERROR_CONFIG;
+    }
     if (!index_valid(index, type))
     {
         return PWM_ERROR_INDEX_OUT_OF_RANGE;
@@ -1495,6 +1508,10 @@ static pwm_error_t probe_timer_16_bit_single(const uint8_t index, pwm_props_t * 
 pwm_error_t pwm_probe_config(const uint8_t index, const pwm_type_t type, pwm_props_t * const properties, const uint32_t * clock_freq)
 {
     pwm_error_t ret = PWM_ERROR_OK;
+    if (false == type_valid(type))
+    {
+        return PWM_ERROR_CONFIG;
+    }
     if (!index_valid(index, type))
     {
         return PWM_ERROR_INDEX_OUT_OF_RANGE;
@@ -3342,8 +3359,17 @@ pwm_error_t pwm_process(void)
 
 
 
+static inline bool type_valid(const pwm_type_t type)
+{
+    return (PWM_TYPE_SOFTWARE == type) || (PWM_TYPE_HARDWARE == type);
+}
+
 static inline bool index_valid(const uint8_t index, const pwm_type_t type)
 {
+    if (false == type_valid(type))
+    {
+        return false;
+    }
     if (PWM_TYPE_HARDWARE == type)
     {
         return index < PWM_MAX_HARD_INSTANCES;

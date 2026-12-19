@@ -2379,6 +2379,40 @@ TEST_F(PwmModule16BitTimerTestSuite, test_probe_rejects_zero_icr_in_phase_correc
     EXPECT_EQ(probed.pol, PWM_POLARITY_INVERTED);
 }
 
+TEST_F(PwmModuleTestSuite, test_invalid_pwm_type_is_rejected_before_dispatch)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    pwm_config.soft[0].io_index = 0U;
+    pwm_config.soft[0].timebase_index = 0U;
+    pwm_config.soft[0].safe_state = IO_STATE_LOW;
+    pwm_config.soft[1].io_index = 1U;
+    pwm_config.soft[1].timebase_index = 0U;
+    pwm_config.soft[1].safe_state = IO_STATE_LOW;
+
+    timer_8_bit_stub_reset();
+    timer_8_bit_stub_set_initialised(true);
+    timebase_stub_reset();
+    timebase_stub_initialised = true;
+    io_stub_reset();
+
+    const uint32_t cpu_freq = 16 MHz;
+    pwm_props_t properties = { .frequency = 1 kHz, .duty_cycle = 30U, .pol = PWM_POLARITY_NORMAL };
+    EXPECT_EQ(PWM_ERROR_CONFIG, pwm_start(1U, PWM_TYPE_UNKNOWN));
+    EXPECT_EQ(PWM_ERROR_CONFIG, pwm_stop(1U, PWM_TYPE_UNKNOWN));
+    EXPECT_EQ(PWM_ERROR_CONFIG, pwm_config_single(1U, PWM_TYPE_UNKNOWN, &properties, &cpu_freq));
+    EXPECT_EQ(PWM_ERROR_CONFIG, pwm_probe_config(1U, PWM_TYPE_UNKNOWN, &properties, &cpu_freq));
+    EXPECT_EQ(PWM_ERROR_CONFIG, pwm_config_single(1U, PWM_TYPE_UNKNOWN, nullptr, nullptr));
+
+    EXPECT_FALSE(timer_8_bit_stub_get_config()->started);
+    EXPECT_EQ(io_stub_get_config()->write_count, 0U);
+    EXPECT_EQ(PWM_ERROR_INDEX_OUT_OF_RANGE, pwm_start(PWM_MAX_SOFT_INSTANCES, PWM_TYPE_SOFTWARE));
+
+    timebase_stub_reset();
+    io_stub_reset();
+}
+
 TEST_F(PwmModuleTestSuite, test_config_single_rejects_invalid_properties)
 {
     pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
