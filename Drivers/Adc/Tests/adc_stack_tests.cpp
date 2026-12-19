@@ -102,6 +102,61 @@ TEST(adc_stack_tests, remove_channels_in_the_middle)
     ASSERT_EQ(registered_channels.channels_pair[ADC_MUX_COUNT - 1].channel, ADC_MUX_GND);
 }
 
+TEST(adc_stack_tests, remove_before_current_preserves_scan_channel)
+{
+    volatile adc_stack_t registered_channels;
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_reset(&registered_channels));
+    for (uint8_t i = 0U; i < 4U; i++)
+    {
+        ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_register_channel(&registered_channels, mux_lookup_table[i]));
+    }
+    registered_channels.index = 3U;
+
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_unregister_channel(&registered_channels, ADC_MUX_ADC1));
+
+    ASSERT_EQ(3U, registered_channels.count);
+    ASSERT_EQ(2U, registered_channels.index);
+    volatile adc_channel_pair_t * pair = NULL;
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_get_current(&registered_channels, &pair));
+    EXPECT_EQ(&registered_channels.channels_pair[2], pair);
+    EXPECT_EQ(ADC_MUX_ADC3, pair->channel);
+}
+
+TEST(adc_stack_tests, remove_current_keeps_previous_scan_channel)
+{
+    volatile adc_stack_t registered_channels;
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_reset(&registered_channels));
+    for (uint8_t i = 0U; i < 4U; i++)
+    {
+        ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_register_channel(&registered_channels, mux_lookup_table[i]));
+    }
+    registered_channels.index = 1U;
+
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_unregister_channel(&registered_channels, ADC_MUX_ADC1));
+
+    ASSERT_EQ(3U, registered_channels.count);
+    ASSERT_EQ(0U, registered_channels.index);
+    volatile adc_channel_pair_t * pair = NULL;
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_get_current(&registered_channels, &pair));
+    EXPECT_EQ(ADC_MUX_ADC0, pair->channel);
+}
+
+TEST(adc_stack_tests, remove_last_channel_resets_scan_index)
+{
+    volatile adc_stack_t registered_channels;
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_reset(&registered_channels));
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_register_channel(&registered_channels, ADC_MUX_ADC0));
+
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_unregister_channel(&registered_channels, ADC_MUX_ADC0));
+    EXPECT_EQ(0U, registered_channels.count);
+    EXPECT_EQ(0U, registered_channels.index);
+
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_register_channel(&registered_channels, ADC_MUX_ADC1));
+    volatile adc_channel_pair_t * pair = NULL;
+    ASSERT_EQ(ADC_STACK_ERROR_OK, adc_stack_get_current(&registered_channels, &pair));
+    EXPECT_EQ(ADC_MUX_ADC1, pair->channel);
+}
+
 TEST(adc_stack_tests, adc_stack_guard_null)
 {
     volatile adc_stack_t * registered_channels = NULL;

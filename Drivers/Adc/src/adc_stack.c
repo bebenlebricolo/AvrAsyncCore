@@ -154,7 +154,16 @@ adc_stack_error_t adc_stack_unregister_channel(volatile adc_stack_t * const stac
 
             /* resets targeted pair to defaults */
             adc_channel_pair_reset(&stack->channels_pair[stack->count]);
-            if (stack->index == index && stack->count != 0)
+            /* Keep the scan index aligned with the shifted entries. */
+            if (0U == stack->count)
+            {
+                stack->index = 0U;
+            }
+            else if (stack->index > index)
+            {
+                stack->index--;
+            }
+            else if (stack->index == index)
             {
                 stack->index = (stack->count + stack->index - 1) % stack->count;
             }
