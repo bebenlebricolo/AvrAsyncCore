@@ -185,12 +185,16 @@ adc_error_t adc_base_init(adc_config_hal_t * const config);
 
 /**
  * @brief module deinitialisation
+ * @return
+ *      ADC_ERROR_OK           : operation succeeded
+ *      ADC_ERROR_NOT_INITIALISED : driver was not initialised
+ *      ADC_ERROR_NULL_HANDLE  : one or more register pointers are NULL
 */
-void adc_base_deinit(void);
+adc_error_t adc_base_deinit(void);
 
 /**
  * @brief starts the adc in normal mode, no interrupt set
- * @see adc_state_t adc_process() to be able to fetch results from adc registers and post result to internal buffer
+ * @see adc_process() to fetch results from adc registers and post them to the internal buffer
  * Note: one must use functions in this order :
  *    - adc_base_init() // done once
  *    - adc_start()     // starts peripheral
@@ -200,26 +204,29 @@ void adc_base_deinit(void);
  *    OR - adc_read_millivolt() // instead to retrieve actual voltage instead of raw value
  *    - adc_stop()      // stops the adc
  * @return
- *      PERIPHERAL_ERROR_OK      : operation was successful
- *      ADC_ERROR_CONFIG  : adc peripheral is not enabled (not initialised ?)
+ *      ADC_ERROR_OK           : operation succeeded
+ *      ADC_ERROR_NOT_INITIALISED : driver is not initialised
+ *      ADC_ERROR_NULL_HANDLE  : one or more register pointers are NULL
 */
-adc_state_t adc_start(void);
+adc_error_t adc_start(void);
 
 /**
  * @brief stops the adc in normal mode, no interrupt
  * @return
- *      PERIPHERAL_ERROR_OK      : operation was successful
- *      ADC_ERROR_CONFIG  : adc peripheral is not enabled (not initialised ?)
+ *      ADC_ERROR_OK           : operation succeeded
+ *      ADC_ERROR_NOT_INITIALISED : driver is not initialised
+ *      ADC_ERROR_NULL_HANDLE  : one or more register pointers are NULL
 */
-adc_state_t adc_stop(void);
+adc_error_t adc_stop(void);
 
 /**
  * @brief starts conversions and retrieves results (using asynchronous, non interrupting mode)
  * @return
- *      PERIPHERAL_ERROR_OK      : operation was successful
- *      ADC_ERROR_CONFIG  : adc peripheral is not enabled (not initialised ?)
+ *      ADC_ERROR_OK           : operation succeeded
+ *      ADC_ERROR_NOT_INITIALISED : driver is not initialised
+ *      ADC_ERROR_NULL_HANDLE  : one or more register pointers are NULL
 */
-adc_state_t adc_process(void);
+adc_error_t adc_process(void);
 
 /**
  * @brief isr handler that might be called from within an ISR function

@@ -76,6 +76,7 @@ static inline uint16_t retrieve_result_from_registers(void);
 static inline bool extract_data_from_adc_regs(void);
 static inline bool process_helper_extract_data_from_adc_regs(void);
 static inline void clear_conversion_interrupt_flag(void);
+static inline adc_error_t check_initialisation(void);
 
 static inline uint16_t retrieve_result_from_registers(void)
 {
@@ -253,48 +254,56 @@ adc_error_t adc_base_init(adc_config_hal_t * const config)
     return ret;
 }
 
-void adc_base_deinit(void)
+adc_error_t adc_base_deinit(void)
 {
-    ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
+    adc_error_t ret = check_initialisation();
+    if (ADC_ERROR_OK == ret)
     {
-        adc_handle_t * handle = &internal_configuration.base_config.handle;
-        if (NULL != handle->adcsra_reg)
+        ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
         {
-            /* Disable interrupt sources before releasing the handle. */
-            *handle->adcsra_reg &= ~(ADIE_MSK | ADEN_MSK | ADSC_MSK);
-            clear_conversion_interrupt_flag();
+            adc_handle_t * handle = &internal_configuration.base_config.handle;
+            if (NULL != handle->adcsra_reg)
+            {
+                /* Disable interrupt sources before releasing the handle. */
+                *handle->adcsra_reg &= ~(ADIE_MSK | ADEN_MSK | ADSC_MSK);
+                clear_conversion_interrupt_flag();
+            }
+            internal_configuration.is_initialised = false;
+            if (is_handle_initialised(handle))
+            {
+                /* reset configured channels */
+                *(handle->mux_reg) = 0;
+                *(handle->adcsra_reg) = 0;
+                *(handle->adcsrb_reg) = 0;
+                *(handle->readings.adchigh_reg) = 0;
+                *(handle->readings.adclow_reg) = 0;
+            }
+            adc_stack_reset(&registered_channels);
+            adc_config_hal_reset(&internal_configuration.base_config);
         }
-        internal_configuration.is_initialised = false;
-        if (is_handle_initialised(handle))
-        {
-            /* reset configured channels */
-            *(handle->mux_reg) = 0;
-            *(handle->adcsra_reg) = 0;
-            *(handle->adcsrb_reg) = 0;
-            *(handle->readings.adchigh_reg) = 0;
-            *(handle->readings.adclow_reg) = 0;
-        }
-        adc_stack_reset(&registered_channels);
-        adc_config_hal_reset(&internal_configuration.base_config);
-    }
-}
-
-
-static inline adc_state_t check_initialisation(void)
-{
-    adc_state_t ret = ADC_STATE_NOT_INITIALISED;
-    if (internal_configuration.is_initialised
-        && is_handle_initialised(&internal_configuration.base_config.handle))
-    {
-        ret = ADC_STATE_READY;
     }
     return ret;
 }
 
-adc_state_t adc_start(void)
+
+static inline adc_error_t check_initialisation(void)
 {
-    adc_state_t init_state = check_initialisation();
-    if (ADC_STATE_READY == init_state)
+    adc_error_t ret = ADC_ERROR_OK;
+    if (!internal_configuration.is_initialised)
+    {
+        ret = ADC_ERROR_NOT_INITIALISED;
+    }
+    else if (!is_handle_initialised(&internal_configuration.base_config.handle))
+    {
+        ret = ADC_ERROR_NULL_HANDLE;
+    }
+    return ret;
+}
+
+adc_error_t adc_start(void)
+{
+    adc_error_t ret = check_initialisation();
+    if (ADC_ERROR_OK == ret)
     {
         ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
         {
@@ -307,13 +316,13 @@ adc_state_t adc_start(void)
         }
     }
 
-    return init_state;
+    return ret;
 }
 
-adc_state_t adc_stop(void)
+adc_error_t adc_stop(void)
 {
-    adc_state_t init_state = check_initialisation();
-    if (ADC_STATE_READY == init_state)
+    adc_error_t ret = check_initialisation();
+    if (ADC_ERROR_OK == ret)
     {
         ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
         {
@@ -327,7 +336,7 @@ adc_state_t adc_stop(void)
         }
     }
 
-    return init_state;
+    return ret;
 }
 
 adc_error_t adc_register_channel(const adc_mux_t channel)
@@ -432,10 +441,10 @@ static inline bool process_helper_extract_data_from_adc_regs(void)
     return extracted;
 }
 
-adc_state_t adc_process(void)
+adc_error_t adc_process(void)
 {
-    adc_state_t ret = check_initialisation();
-    if (ADC_STATE_READY == ret)
+    adc_error_t ret = check_initialisation();
+    if (ADC_ERROR_OK == ret)
     {
         ADC_ATOMIC_BLOCK(ADC_ATOMIC_RESTORESTATE)
         {
