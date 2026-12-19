@@ -291,6 +291,31 @@ TEST_F(AdcTestFixture, adc_process_selects_channel_when_idle)
     EXPECT_NE(0, adc_register_stub.adcsra_reg & ADSC_MSK);
 }
 
+TEST_F(AdcTestFixture, adc_base_init_clears_pending_interrupt_flag)
+{
+    adc_register_stub.adcsra_reg = ADIF_MSK | ADIE_MSK | ADEN_MSK | ADSC_MSK;
+
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & (ADIF_MSK | ADEN_MSK | ADSC_MSK));
+    EXPECT_NE(0, adc_register_stub.adcsra_reg & ADIE_MSK);
+
+    adc_register_stub.adcsra_reg |= ADIF_MSK;
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & ADIF_MSK);
+}
+
+TEST_F(AdcTestFixture, adc_stop_clears_pending_interrupt_flag)
+{
+    ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+    ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+    ASSERT_EQ(ADC_STATE_READY, adc_start());
+    adc_register_stub.adcsra_reg |= ADIF_MSK;
+
+    ASSERT_EQ(ADC_STATE_READY, adc_stop());
+
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & (ADIF_MSK | ADIE_MSK | ADEN_MSK | ADSC_MSK));
+}
+
 TEST_F(AdcTestFixture, adc_base_deinit_disables_peripheral)
 {
     ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
@@ -301,7 +326,7 @@ TEST_F(AdcTestFixture, adc_base_deinit_disables_peripheral)
 
     adc_base_deinit();
 
-    EXPECT_EQ(0, adc_register_stub.adcsra_reg & (ADIE_MSK | ADEN_MSK | ADSC_MSK));
+    EXPECT_EQ(0, adc_register_stub.adcsra_reg & (ADIF_MSK | ADIE_MSK | ADEN_MSK | ADSC_MSK));
     EXPECT_EQ(0, adc_register_stub.mux_reg);
     EXPECT_EQ(0, adc_register_stub.adcsrb_reg);
     EXPECT_EQ(ADC_STATE_NOT_INITIALISED, adc_process());

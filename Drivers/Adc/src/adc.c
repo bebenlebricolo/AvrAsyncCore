@@ -73,6 +73,7 @@ static inline bool is_handle_initialised(const adc_handle_t * const handle)
 static inline uint16_t retrieve_result_from_registers(void);
 static inline bool extract_data_from_adc_regs(void);
 static inline bool process_helper_extract_data_from_adc_regs(void);
+static inline void clear_conversion_interrupt_flag(void);
 
 static inline uint16_t retrieve_result_from_registers(void)
 {
@@ -218,12 +219,15 @@ adc_error_t adc_base_init(adc_config_hal_t * const config)
             {
                 /* Stop the previous instance before replacing its handle. */
                 *handle->adcsra_reg &= ~(ADIE_MSK | ADEN_MSK | ADSC_MSK);
+                clear_conversion_interrupt_flag();
             }
             internal_configuration.is_initialised = false;
             adc_stack_reset(&registered_channels);
             /* First, copy configuration data to the internal cache */
             adc_config_hal_copy(&(internal_configuration.base_config), config);
             handle = &internal_configuration.base_config.handle;
+            *handle->adcsra_reg &= ~(ADIE_MSK | ADEN_MSK | ADSC_MSK);
+            clear_conversion_interrupt_flag();
             *handle->mux_reg = (*handle->mux_reg & ~REF_MSK) | (config->ref << REFS0);            /* set reference voltage */
             *handle->mux_reg = (*handle->mux_reg & ~ADLAR_MSK) | (config->alignment << ADLAR);    /* set result adjustment */
             *handle->adcsra_reg = (*handle->adcsra_reg & ~ADPS_MSK) | (config->prescaler);        /* set precaler */
@@ -256,6 +260,7 @@ void adc_base_deinit(void)
         {
             /* Disable interrupt sources before releasing the handle. */
             *handle->adcsra_reg &= ~(ADIE_MSK | ADEN_MSK | ADSC_MSK);
+            clear_conversion_interrupt_flag();
         }
         internal_configuration.is_initialised = false;
         if (is_handle_initialised(handle))
@@ -315,6 +320,8 @@ adc_state_t adc_stop(void)
             *reg &= ~((1 << ADEN) | (1 << ADSC));
             /* Disable ADC interrupt mode */
             *reg &= ~(1 << ADIE);
+            /* Stopping discards any pending conversion notification. */
+            clear_conversion_interrupt_flag();
         }
     }
 
