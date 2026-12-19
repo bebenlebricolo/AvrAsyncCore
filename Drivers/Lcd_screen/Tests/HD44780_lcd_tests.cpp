@@ -900,6 +900,50 @@ TEST_F(LcdScreenTestFixtureOk, test_print_boundary_lengths)
     }
 }
 
+TEST_F(LcdScreenTestFixtureOk, test_print_argument_errors_do_not_latch_max_error)
+{
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    stub_timings();
+    // Initialise driver and screen
+    process_command();
+    ASSERT_TRUE(command_sequencer_is_reset());
+
+    const char * text = "Payload";
+    const uint8_t text_length = strlen(text);
+
+    // Repeating caller-argument rejections beyond MAX_ERROR_COUNT (10) shall never
+    // latch the error count nor abort commands on a healthy device
+    for (uint8_t i = 0U ; i < 15U ; i++)
+    {
+        error = hd44780_lcd_print(5U, nullptr);
+        ASSERT_EQ(HD44780_LCD_ERROR_NULL_POINTER, error);
+        ASSERT_EQ(HD44780_LCD_ERROR_NULL_POINTER, hd44780_lcd_get_last_error());
+        EXPECT_EQ(HD44780_LCD_ERROR_OK, hd44780_lcd_process());
+
+        error = hd44780_lcd_print(0U, text);
+        ASSERT_EQ(HD44780_LCD_ERROR_SIZE_ERROR, error);
+        ASSERT_EQ(HD44780_LCD_ERROR_SIZE_ERROR, hd44780_lcd_get_last_error());
+        EXPECT_EQ(HD44780_LCD_ERROR_OK, hd44780_lcd_process());
+
+        ASSERT_EQ(HD44780_LCD_STATE_READY, hd44780_lcd_get_state());
+    }
+
+    // A subsequent valid print shall still be accepted and complete normally
+    error = hd44780_lcd_print(text_length, text);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    ASSERT_TRUE(command_sequencer->process_command == internal_command_print);
+
+    process_command();
+    ASSERT_TRUE(command_sequencer_is_reset());
+    ASSERT_EQ(filtered_data_bytes_vect.size(), text_length);
+    for (uint8_t i = 0U ; i < text_length ; i++)
+    {
+        EXPECT_EQ(filtered_data_bytes_vect[i], (uint8_t) text[i]);
+    }
+}
+
 TEST_F(LcdScreenTestFixtureWithI2cErrors, test_command_home_max_error_hit)
 {
     auto error = hd44780_lcd_init(&config);

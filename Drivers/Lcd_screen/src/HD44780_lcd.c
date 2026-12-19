@@ -517,9 +517,13 @@ hd44780_lcd_error_t hd44780_lcd_print(const uint8_t length, char const * const b
 
 hd44780_lcd_error_t hd44780_lcd_process(void)
 {
+    // Caller-argument rejections are not device failures : they shall not feed
+    // the error count which aborts commands when the device stops answering
     if (HD44780_LCD_ERROR_OK != last_error
     && (HD44780_LCD_ERROR_I2C_BUSY != last_error)
-    && (HD44780_LCD_ERROR_DEVICE_BUSY != last_error))
+    && (HD44780_LCD_ERROR_DEVICE_BUSY != last_error)
+    && (HD44780_LCD_ERROR_NULL_POINTER != last_error)
+    && (HD44780_LCD_ERROR_SIZE_ERROR != last_error))
     {
         ++error_count;
         if (error_count >= MAX_ERROR_COUNT)
