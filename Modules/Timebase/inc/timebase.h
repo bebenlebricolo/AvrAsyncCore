@@ -125,12 +125,13 @@ timebase_error_t timebase_compute_timer_parameters(const uint8_t id, uint16_t * 
  * @brief Initialises the targeted timebase and configures its underlying timer without starting it.
  * Note: the application must call the matching timer_*_start() after a successful initialisation to start tick generation.
  * Note: validation errors before timer setup preserve the previous instance; setup failures leave it uninitialised.
+ * Note: after a setup failure, the application must stop or reconfigure the underlying timer directly before retrying.
  * @param[in] id     :  index of timebase module to be initialised
  * @return
  *          TIMEBASE_ERROR_OK                   :   operation succeeded
  *          TIMEBASE_ERROR_INVALID_INDEX        :   given module id is out of bounds
- *          TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE : targeted timer type does not exist
  *          TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE : targeted timescale is not supported
+ *          TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE : targeted timer type does not exist
  *          TIMEBASE_ERROR_TIMER_UNINITIALISED  :   underlying timer is not initialised
  *          TIMEBASE_ERROR_TIMER_ERROR          :   underlying timer setup failed
 */
