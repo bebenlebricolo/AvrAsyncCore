@@ -462,16 +462,23 @@ timebase_error_t timebase_init(const uint8_t id)
         return TIMEBASE_ERROR_INVALID_INDEX;
     }
 
-    timebase_internal_config[id].initialised = false;
-    timebase_internal_config[id].timer_id = timebase_static_config[id].timer.index;
-    timebase_internal_config[id].arch = timebase_static_config[id].timer.type;
     uint32_t target_freq = 0;
-
     ret = convert_timescale_to_frequency(id, &target_freq);
     if (TIMEBASE_ERROR_OK != ret)
     {
         return ret;
     }
+
+    if ((TIMER_ARCH_8_BIT != timebase_static_config[id].timer.type) &&
+        (TIMER_ARCH_8_BIT_ASYNC != timebase_static_config[id].timer.type) &&
+        (TIMER_ARCH_16_BIT != timebase_static_config[id].timer.type))
+    {
+        return TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE;
+    }
+
+    timebase_internal_config[id].initialised = false;
+    timebase_internal_config[id].timer_id = timebase_static_config[id].timer.index;
+    timebase_internal_config[id].arch = timebase_static_config[id].timer.type;
 
     // Initialise each timer using the right parameters set
     switch(timebase_static_config[id].timer.type)

@@ -124,6 +124,7 @@ timebase_error_t timebase_compute_timer_parameters(const uint8_t id, uint16_t * 
 /**
  * @brief Initialises the targeted timebase and configures its underlying timer without starting it.
  * Note: the application must call the matching timer_*_start() after a successful initialisation to start tick generation.
+ * Note: validation errors before timer setup preserve the previous instance; setup failures leave it uninitialised.
  * @param[in] id     :  index of timebase module to be initialised
  * @return
  *          TIMEBASE_ERROR_OK                   :   operation succeeded

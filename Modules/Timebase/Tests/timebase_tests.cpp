@@ -534,6 +534,40 @@ TEST_F(TimebaseModuleBasicConfig, test_deinit_errors_preserve_initialised_state)
     ASSERT_EQ(7U, timebase_internal_config[0].tick);
 }
 
+TEST_F(TimebaseModuleBasicConfig, test_reinit_validation_errors_preserve_previous_instance)
+{
+    timer_8_bit_stub_set_initialised(true);
+    timer_8_bit_stub_set_next_parameters(TIMER8BIT_CLK_PRESCALER_64, 25U, 3U);
+    timebase_static_config[0].timer.type = TIMER_ARCH_8_BIT;
+    ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_init(0U));
+    timebase_internal_config[0].tick = 42U;
+
+    timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_UNDEFINED;
+    timebase_static_config[0].timer.type = TIMER_ARCH_16_BIT;
+    timebase_static_config[0].timer.index = 1U;
+    ASSERT_EQ(TIMEBASE_ERROR_UNSUPPORTED_TIMESCALE, timebase_init(0U));
+
+    bool initialised = false;
+    ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_is_initialised(0U, &initialised));
+    ASSERT_TRUE(initialised);
+    ASSERT_EQ(42U, timebase_internal_config[0].tick);
+    ASSERT_EQ(TIMER_ARCH_8_BIT, timebase_internal_config[0].arch);
+    ASSERT_EQ(0U, timebase_internal_config[0].timer_id);
+    ASSERT_EQ(3U, timebase_internal_config[0].accumulator.programmed);
+
+    timebase_static_config[0].timescale = TIMEBASE_TIMESCALE_MILLISECONDS;
+    timebase_static_config[0].timer.type = TIMER_ARCH_UNDEFINED;
+    ASSERT_EQ(TIMEBASE_ERROR_UNSUPPORTED_TIMER_TYPE, timebase_init(0U));
+    ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_is_initialised(0U, &initialised));
+    ASSERT_TRUE(initialised);
+    ASSERT_EQ(42U, timebase_internal_config[0].tick);
+    ASSERT_EQ(TIMER_ARCH_8_BIT, timebase_internal_config[0].arch);
+    ASSERT_EQ(0U, timebase_internal_config[0].timer_id);
+
+    ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_deinit(0U));
+    ASSERT_EQ(2U, timer_8_bit_stub_get_stop_count());
+}
+
 TEST_F(TimebaseModuleBasicConfig, test_timer_initialisation)
 {
     timer_8_bit_stub_set_initialised(true);
