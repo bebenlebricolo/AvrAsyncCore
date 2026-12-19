@@ -637,9 +637,14 @@ i2c_error_t i2c_read(const uint8_t id, const uint8_t target_address, uint8_t * c
  * @brief this function tells whether the master buffer passed in i2c_read and i2c_write is still used by the driver or not
  * In case it is still used, it means caller shall not modify the given buffer, otherwise it might compromise the whole
  * I2C driver current operation.
+ * @param[in]   id  : selected I2C driver instance to be queried
  * @return
  *      true    : buffer is currently used and is soft-locked by the driver. Do not modify it.
+ *                Also returned fail-closed when id is out of range (see Note).
  *      false   : driver's operations completed and data is now ready to be used
+ * Note : fail-closed contract - for an out-of-range id no buffer state can be known, so true is
+ * returned : an unknown state must not permit the caller to modify a buffer the driver might still
+ * be using. An invalid id can be detected with i2c_get_state(), which returns I2C_ERROR_DEVICE_NOT_FOUND.
 */
 bool i2c_is_master_buffer_locked(const uint8_t id);
 

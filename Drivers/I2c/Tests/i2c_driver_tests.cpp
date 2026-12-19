@@ -395,6 +395,37 @@ TEST(i2c_driver_tests, guard_init_out_of_range_does_not_write_memory)
     ASSERT_TRUE(i2c_slave_get_command_handler(0U) == stubbed_command_handler);
 }
 
+TEST(i2c_driver_tests, guard_out_of_range_master_buffer_locked_fail_closed)
+{
+    i2c_driver_reset_memory();
+
+    /* I2C-N1 : an out-of-range id shall not read past master_buffer[] (OOB read / UB).
+       Contract : fail closed -> return true ("locked") so the caller never modifies a
+       buffer on an unknown state, whatever the state of the valid instances. */
+
+    // Contrast : valid instance 0 is unlocked after reset...
+    ASSERT_FALSE(i2c_is_master_buffer_locked(0U));
+
+    // ...yet invalid ids shall still report "locked" (fail-closed)
+    ASSERT_TRUE(i2c_is_master_buffer_locked(I2C_DEVICES_COUNT));
+    ASSERT_TRUE(i2c_is_master_buffer_locked(0xFFU));
+}
+
+TEST_F(I2cTestFixture, test_master_buffer_locked_invalid_id_fail_closed_when_instance_locked)
+{
+    uint8_t buffer[2] = {0U, 0U};
+
+    // Lock valid instance 0 with a real write request (no bus simulation needed)
+    auto ret = i2c_write(0U, 0x23, buffer, 2U, 0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    ASSERT_TRUE(i2c_is_master_buffer_locked(0U));
+
+    /* I2C-N1 : even while instance 0 holds a locked buffer, an invalid id shall fail
+       closed (true) instead of reading past master_buffer[] */
+    ASSERT_TRUE(i2c_is_master_buffer_locked(I2C_DEVICES_COUNT));
+    ASSERT_TRUE(i2c_is_master_buffer_locked(0xFFU));
+}
+
 TEST(i2c_driver_tests, guard_uninitialised_device)
 {
     i2c_driver_reset_memory();
