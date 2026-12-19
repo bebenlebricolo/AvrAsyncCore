@@ -401,10 +401,11 @@ hd44780_lcd_error_t hd44780_lcd_shift_display(const hd44780_lcd_display_shift_t 
  * @brief Inputs all message characters into LCD Screen internal RAM
  * @param[in] length    :   message length
  * @param[in] buffer    :   message buffer
- * @note length parameter is checked against the maximum available length of LCD screen. If length is bigger, you'll receive HD44780_LCD_ERROR_SIZE_ERROR error
+ * @note length parameter is checked against the maximum available length of LCD screen. If length is 0 or bigger than this maximum, you'll receive HD44780_LCD_ERROR_SIZE_ERROR error
  * @return
  *      HD44780_LCD_ERROR_OK                :   Operation succeeded
- *      HD44780_LCD_ERROR_SIZE_ERROR        :   Input message length is too big compared to slave's internal data buffer
+ *      HD44780_LCD_ERROR_NULL_POINTER      :   Given message buffer is uninitialised
+ *      HD44780_LCD_ERROR_SIZE_ERROR        :   Input message length is 0 or too big compared to slave's internal data buffer
  *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
  *      HD44780_LCD_DEVICE_BUSY             :   Device is already processing instructions
  *      HD44780_LCD_DEVICE_NOT_INITIALISED  :   Device is not initialised yet, perform an initialisation cycle before using this function

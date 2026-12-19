@@ -486,6 +486,20 @@ hd44780_lcd_error_t hd44780_lcd_print(const uint8_t length, char const * const b
         return err;
     }
 
+    // Reject wrong parameters before trying to send the command
+    if (NULL == buffer)
+    {
+        last_error = HD44780_LCD_ERROR_NULL_POINTER;
+        return last_error;
+    }
+
+    if ((0U == length)
+    || (length > HD44780_LCD_MAX_CHARACTERS))
+    {
+        last_error = HD44780_LCD_ERROR_SIZE_ERROR;
+        return last_error;
+    }
+
     reset_command_sequencer(true);
 
     command_sequencer.parameters.message.length = length;
