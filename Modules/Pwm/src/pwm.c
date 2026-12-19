@@ -635,7 +635,7 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U) * 2U));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocr_value + 1U) * 2U));
                 }
                 properties->duty_cycle = 50U;
                 break;
@@ -761,7 +761,7 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U)));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocr_value + 1U)));
                 }
 
                 // Compute exact duty cycle value for OCRB (reuse the ocr_value variable)
@@ -935,7 +935,7 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U) * 2U));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocr_value + 1U) * 2U));
                 }
                 properties->duty_cycle = 50U;
 
@@ -1063,7 +1063,7 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                 }
                 else
                 {
-                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U)));
+                    properties->frequency = (*clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocr_value + 1U)));
                 }
 
                 // Compute exact duty cycle value for OCRB (reuse the ocr_value variable)
@@ -1390,14 +1390,6 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                 {
                     return PWM_ERROR_TIMER_ISSUE;
                 }
-                if (TIMER16BIT_WG_PWM_FAST_ICR_MAX == waveform)
-                {
-                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) icr_value + 1U));
-                }
-                else
-                {
-                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * icr_value);
-                }
                 if( PWM_HARD_TIMER_UNIT_A == timer_config->unit)
                 {
                     timerr |= timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocr_value);
@@ -1405,6 +1397,17 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                 else
                 {
                     timerr |= timer_16_bit_set_ocrb_register_value(timer_config->timer_index, &ocr_value);
+                }
+                if (TIMER_ERROR_OK == timerr)
+                {
+                    if (TIMER16BIT_WG_PWM_FAST_ICR_MAX == waveform)
+                    {
+                        properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) icr_value + 1U));
+                    }
+                    else
+                    {
+                        properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * icr_value);
+                    }
                 }
                 // Output frequency characteristics should match the input requested properties at this point
             }
@@ -1455,7 +1458,7 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                 }
                 else
                 {
-                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U) * 2U);
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocr_value + 1U) * 2U);
                 }
                 properties->duty_cycle = 50U;   // output duty cycle is fixed
             }
@@ -1476,21 +1479,22 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
                     return ret;
                 }
                 ocr_value = (uint16_t) computed_ocra;
+                const uint16_t top_value = ocr_value;
                 timerr = timer_16_bit_set_ocra_register_value(timer_config->timer_index, &ocr_value);
+
+                ocr_value = ((uint32_t) properties->duty_cycle * ocr_value) / 100U;
+                timerr |= timer_16_bit_set_ocrb_register_value(timer_config->timer_index, &ocr_value);
                 if (TIMER_ERROR_OK == timerr)
                 {
                     if (true == phase_mode)
                     {
-                        properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * ocr_value);
+                        properties->frequency = *clock_freq / ((uint32_t) prescaler_value * 2U * top_value);
                     }
                     else
                     {
-                        properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (ocr_value + 1U));
+                        properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) top_value + 1U));
                     }
                 }
-
-                ocr_value = ((uint32_t) properties->duty_cycle * ocr_value) / 100U;
-                timerr |= timer_16_bit_set_ocrb_register_value(timer_config->timer_index, &ocr_value);
 
                 // In that case, both frequency and duty cycle are achieved through the use of this configuration.
                 // So output frequency characteristics should match the requested input pwm properties parameters
@@ -2077,7 +2081,7 @@ static pwm_error_t probe_timer_8_bit_single(const uint8_t index, pwm_props_t * c
                 // Fast PWM mode uses a single slope counter : f_OCnx = f_clk_I/O / (N * (TOP + 1))
                 properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1U));
                 // Pin is set when the counter reaches BOTTOM and cleared on compare match, so it stays high for OCR + 1 ticks
-                properties->duty_cycle = (uint8_t) ((((uint16_t) ocr_value + 1U) * 100U) / (COUNTER_MAX_VALUE_8_BIT + 1U));
+                properties->duty_cycle = (uint8_t) ((((uint32_t) ocr_value + 1U) * 100U) / (COUNTER_MAX_VALUE_8_BIT + 1U));
             }
             else
             {
@@ -2114,7 +2118,7 @@ static pwm_error_t probe_timer_8_bit_single(const uint8_t index, pwm_props_t * c
                 if (TIMER8BIT_WG_PWM_FAST_OCRA_MAX == waveform)
                 {
                     // Output pin toggles on every compare match, which halves the output frequency : f_OCnx = f_clk_I/O / (2 * N * (1 + TOP))
-                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint16_t) ocra_value + 1U) * 2U);
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocra_value + 1U) * 2U);
                 }
                 else
                 {
@@ -2158,8 +2162,8 @@ static pwm_error_t probe_timer_8_bit_single(const uint8_t index, pwm_props_t * c
                 if (TIMER8BIT_WG_PWM_FAST_OCRA_MAX == waveform)
                 {
                     // OCRA value drives the output frequency : f_OCnx = f_clk_I/O / (N * (1 + TOP))
-                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint16_t) ocra_value + 1U));
-                    properties->duty_cycle = (uint8_t) ((((uint16_t) ocrb_value + 1U) * 100U) / ((uint16_t) ocra_value + 1U));
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocra_value + 1U));
+                    properties->duty_cycle = (uint8_t) ((((uint32_t) ocrb_value + 1U) * 100U) / ((uint32_t) ocra_value + 1U));
                 }
                 else
                 {
@@ -2264,7 +2268,7 @@ static pwm_error_t probe_timer_8_bit_async_single(const uint8_t index, pwm_props
                 // Fast PWM mode uses a single slope counter : f_OCnx = f_clk_I/O / (N * (TOP + 1))
                 properties->frequency = *clock_freq / ((uint32_t) prescaler_value * (COUNTER_MAX_VALUE_8_BIT + 1U));
                 // Pin is set when the counter reaches BOTTOM and cleared on compare match, so it stays high for OCR + 1 ticks
-                properties->duty_cycle = (uint8_t) ((((uint16_t) ocr_value + 1U) * 100U) / (COUNTER_MAX_VALUE_8_BIT + 1U));
+                properties->duty_cycle = (uint8_t) ((((uint32_t) ocr_value + 1U) * 100U) / (COUNTER_MAX_VALUE_8_BIT + 1U));
             }
             else
             {
@@ -2301,7 +2305,7 @@ static pwm_error_t probe_timer_8_bit_async_single(const uint8_t index, pwm_props
                 if (TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX == waveform)
                 {
                     // Output pin toggles on every compare match, which halves the output frequency : f_OCnx = f_clk_I/O / (2 * N * (1 + TOP))
-                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint16_t) ocra_value + 1U) * 2U);
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocra_value + 1U) * 2U);
                 }
                 else
                 {
@@ -2345,8 +2349,8 @@ static pwm_error_t probe_timer_8_bit_async_single(const uint8_t index, pwm_props
                 if (TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX == waveform)
                 {
                     // OCRA value drives the output frequency : f_OCnx = f_clk_I/O / (N * (1 + TOP))
-                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint16_t) ocra_value + 1U));
-                    properties->duty_cycle = (uint8_t) ((((uint16_t) ocrb_value + 1U) * 100U) / ((uint16_t) ocra_value + 1U));
+                    properties->frequency = *clock_freq / ((uint32_t) prescaler_value * ((uint32_t) ocra_value + 1U));
+                    properties->duty_cycle = (uint8_t) ((((uint32_t) ocrb_value + 1U) * 100U) / ((uint32_t) ocra_value + 1U));
                 }
                 else
                 {
