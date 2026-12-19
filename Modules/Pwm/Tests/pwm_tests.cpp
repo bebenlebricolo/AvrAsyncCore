@@ -2252,6 +2252,57 @@ TEST_F(PwmModule8BitAsyncTimerTestSuite, test_single_8_bit_async_ocr_overflow_us
     ASSERT_EQ(properties.frequency, 60606U);
 }
 
+TEST_F(PwmModule8BitTimerTestSuite, test_probe_rejects_unknown_prescaler)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    timer_8_bit_stub_set_initialised(true);
+    (void) timer_8_bit_set_prescaler(0U, (timer_8_bit_prescaler_selection_t) 6U);
+    (void) timer_8_bit_set_waveform_generation(0U, TIMER8BIT_WG_PWM_FAST_FULL_RANGE);
+
+    pwm_props_t probed = { .frequency = 123U, .duty_cycle = 45U, .pol = PWM_POLARITY_INVERTED };
+    const uint32_t cpu_freq = 16 MHz;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq));
+    EXPECT_EQ(probed.frequency, 123U);
+    EXPECT_EQ(probed.duty_cycle, 45U);
+    EXPECT_EQ(probed.pol, PWM_POLARITY_INVERTED);
+}
+
+TEST_F(PwmModule8BitAsyncTimerTestSuite, test_probe_rejects_unknown_prescaler)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    timer_8_bit_async_stub_set_initialised(true);
+    (void) timer_8_bit_async_set_prescaler(0U, (timer_8_bit_async_prescaler_selection_t) 6U);
+    (void) timer_8_bit_async_set_waveform_generation(0U, TIMER8BIT_ASYNC_WG_PWM_FAST_FULL_RANGE);
+
+    pwm_props_t probed = { .frequency = 123U, .duty_cycle = 45U, .pol = PWM_POLARITY_INVERTED };
+    const uint32_t cpu_freq = 16 MHz;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq));
+    EXPECT_EQ(probed.frequency, 123U);
+    EXPECT_EQ(probed.duty_cycle, 45U);
+    EXPECT_EQ(probed.pol, PWM_POLARITY_INVERTED);
+}
+
+TEST_F(PwmModule16BitTimerTestSuite, test_probe_rejects_unknown_prescaler)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_16_BIT;
+    pwm_config.hard[0].timer_index = 0U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+    timer_16_bit_stub_set_initialised(true);
+    (void) timer_16_bit_set_prescaler(0U, (timer_16_bit_prescaler_selection_t) 6U);
+    (void) timer_16_bit_set_waveform_generation(0U, TIMER16BIT_WG_PWM_FAST_8_bit_FULL_RANGE);
+
+    pwm_props_t probed = { .frequency = 123U, .duty_cycle = 45U, .pol = PWM_POLARITY_INVERTED };
+    const uint32_t cpu_freq = 16 MHz;
+    ASSERT_EQ(PWM_ERROR_CONFIG, pwm_probe_config(0U, PWM_TYPE_HARDWARE, &probed, &cpu_freq));
+    EXPECT_EQ(probed.frequency, 123U);
+    EXPECT_EQ(probed.duty_cycle, 45U);
+    EXPECT_EQ(probed.pol, PWM_POLARITY_INVERTED);
+}
+
 TEST_F(PwmModuleTestSuite, test_config_single_rejects_invalid_properties)
 {
     pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;

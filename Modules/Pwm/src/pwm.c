@@ -1941,6 +1941,10 @@ static pwm_error_t probe_timer_8_bit_single(const uint8_t index, pwm_props_t * c
         return PWM_ERROR_CONFIG;
     }
     const uint16_t prescaler_value = timer_8_bit_prescaler_to_value(prescaler);
+    if (0U == prescaler_value)
+    {
+        return PWM_ERROR_CONFIG;
+    }
 
     timerr = timer_8_bit_get_waveform_generation(timer_config->timer_index, &waveform);
     if (TIMER_ERROR_OK != timerr)
@@ -2124,6 +2128,10 @@ static pwm_error_t probe_timer_8_bit_async_single(const uint8_t index, pwm_props
         return PWM_ERROR_CONFIG;
     }
     const uint16_t prescaler_value = timer_8_bit_async_prescaler_to_value(prescaler);
+    if (0U == prescaler_value)
+    {
+        return PWM_ERROR_CONFIG;
+    }
 
     timerr = timer_8_bit_async_get_waveform_generation(timer_config->timer_index, &waveform);
     if (TIMER_ERROR_OK != timerr)
@@ -2307,6 +2315,10 @@ static pwm_error_t probe_timer_16_bit_single(const uint8_t index, pwm_props_t * 
         return PWM_ERROR_CONFIG;
     }
     const uint16_t prescaler_value = timer_16_bit_prescaler_to_value(prescaler);
+    if (0U == prescaler_value)
+    {
+        return PWM_ERROR_CONFIG;
+    }
 
     timerr = timer_16_bit_get_waveform_generation(timer_config->timer_index, &waveform);
     if (TIMER_ERROR_OK != timerr)
