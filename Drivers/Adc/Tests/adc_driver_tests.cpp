@@ -396,6 +396,34 @@ TEST_F(AdcTestFixture, adc_read_millivolt_uses_selected_reference)
     EXPECT_EQ(2500U, reading);
 }
 
+TEST_F(AdcTestFixture, adc_read_millivolt_rejects_zero_supply_voltage)
+{
+    const adc_voltage_ref_t references[] =
+    {
+        ADC_VOLTAGE_REF_AVCC,
+        ADC_VOLTAGE_REF_AREF_PIN,
+    };
+
+    for (uint8_t i = 0U; i < 2U; i++)
+    {
+        config.ref = references[i];
+        config.supply_voltage_mv = 0U;
+        ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));
+        ASSERT_EQ(ADC_ERROR_OK, adc_register_channel(ADC_MUX_ADC0));
+        set_conversion_result(512U);
+        adc_register_stub.adcsra_reg |= ADIF_MSK;
+        adc_register_stub.adcsra_reg &= ~ADSC_MSK;
+        ASSERT_EQ(ADC_ERROR_OK, adc_process());
+
+        adc_result_t raw_result = 0U;
+        ASSERT_EQ(ADC_ERROR_OK, adc_read_raw(ADC_MUX_ADC0, &raw_result));
+        ASSERT_EQ(512U, raw_result);
+        adc_millivolts_t reading = 123U;
+        EXPECT_EQ(ADC_ERROR_CONFIG, adc_read_millivolt(ADC_MUX_ADC0, &reading));
+        EXPECT_EQ(0U, reading);
+    }
+}
+
 TEST_F(AdcTestFixture, adc_process_reads_left_aligned_result)
 {
     ASSERT_EQ(ADC_ERROR_OK, adc_base_init(&config));

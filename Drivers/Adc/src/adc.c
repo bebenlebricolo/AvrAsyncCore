@@ -493,7 +493,15 @@ adc_error_t adc_read_millivolt(const adc_mux_t channel, adc_millivolts_t * const
                     break;
                 case ADC_VOLTAGE_REF_AREF_PIN:
                 case ADC_VOLTAGE_REF_AVCC:
-                    *reading = (uint16_t)(((uint32_t)result * (uint32_t)internal_configuration.base_config.supply_voltage_mv) / ADC_MAX_VALUE);
+                    if (0U == internal_configuration.base_config.supply_voltage_mv)
+                    {
+                        *reading = 0U;
+                        ret = ADC_ERROR_CONFIG;
+                    }
+                    else
+                    {
+                        *reading = (uint16_t)(((uint32_t)result * (uint32_t)internal_configuration.base_config.supply_voltage_mv) / ADC_MAX_VALUE);
+                    }
                     break;
                 default:
                     *reading = 0;

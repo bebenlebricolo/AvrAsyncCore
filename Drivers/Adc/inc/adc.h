@@ -272,7 +272,7 @@ adc_error_t adc_read_raw(const adc_mux_t channel, adc_result_t * const result);
  *      ADC_ERROR_OK              : operation succeeded
  *      ADC_ERROR_NULL_POINTER    : given reading pointer is NULL
  *      ADC_ERROR_CHANNEL_NOT_FOUND : given channel is not registered
- *      ADC_ERROR_CONFIG          : reference or supply voltage configuration is invalid
+ *      ADC_ERROR_CONFIG          : reference is invalid or supply voltage is zero
 */
 adc_error_t adc_read_millivolt(const adc_mux_t channel, adc_millivolts_t * const reading);
 
