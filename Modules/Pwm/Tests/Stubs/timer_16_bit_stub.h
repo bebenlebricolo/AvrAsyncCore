@@ -36,7 +36,7 @@ extern "C"
 #endif
 
 #include "timer_16_bit.h"
-#define TIMER_16_BIT_STUB_MAX_INSTANCES (1U)
+#define TIMER_16_BIT_STUB_MAX_INSTANCES (2U)
 
 typedef struct
 {
@@ -61,6 +61,7 @@ void timer_16_bit_stub_set_next_parameters(const timer_16_bit_prescaler_selectio
 void timer_16_bit_stub_set_initialised(const bool initialised);
 void timer_16_bit_stub_reset(void);
 timer_16_bit_stub_configuration_t* timer_16_bit_stub_get_config(void);
+timer_16_bit_stub_configuration_t* timer_16_bit_stub_get_config_for(const uint8_t id);
 
 #ifdef __cplusplus
 }

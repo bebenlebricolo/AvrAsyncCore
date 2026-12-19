@@ -36,7 +36,7 @@ extern "C"
 #endif
 
 #include "timer_8_bit_async.h"
-#define TIMER_8_BIT_ASYNC_STUB_MAX_INSTANCES (1U)
+#define TIMER_8_BIT_ASYNC_STUB_MAX_INSTANCES (2U)
 
 typedef struct
 {
@@ -59,6 +59,7 @@ void timer_8_bit_async_stub_set_next_parameters(const timer_8_bit_async_prescale
 void timer_8_bit_async_stub_set_initialised(const bool initialised);
 void timer_8_bit_async_stub_reset(void);
 timer_8_bit_async_stub_configuration_t* timer_8_bit_async_stub_get_config(void);
+timer_8_bit_async_stub_configuration_t* timer_8_bit_async_stub_get_config_for(const uint8_t id);
 
 #ifdef __cplusplus
 }

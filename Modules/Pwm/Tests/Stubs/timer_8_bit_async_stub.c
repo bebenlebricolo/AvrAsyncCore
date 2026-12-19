@@ -30,7 +30,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include "timer_8_bit_async_stub.h"
 #include "string.h"
 
-static timer_8_bit_async_stub_configuration_t configuration = {0};
+static timer_8_bit_async_stub_configuration_t configuration[TIMER_8_BIT_ASYNC_STUB_MAX_INSTANCES] = {0};
 static timer_error_t next_error = TIMER_ERROR_OK;
 
 static inline bool id_is_valid(const uint8_t id)
@@ -40,24 +40,33 @@ static inline bool id_is_valid(const uint8_t id)
 
 timer_8_bit_async_stub_configuration_t* timer_8_bit_async_stub_get_config(void)
 {
-    return &configuration;
+    return &configuration[0];
+}
+
+timer_8_bit_async_stub_configuration_t* timer_8_bit_async_stub_get_config_for(const uint8_t id)
+{
+    if (!id_is_valid(id))
+    {
+        return NULL;
+    }
+    return &configuration[id];
 }
 
 void timer_8_bit_async_stub_set_next_parameters(const timer_8_bit_async_prescaler_selection_t prescaler, const uint8_t ocra, const uint32_t accumulator)
 {
-    configuration.prescaler = prescaler;
-    configuration.ocra = ocra;
-    configuration.accumulator = accumulator;
+    configuration[0].prescaler = prescaler;
+    configuration[0].ocra = ocra;
+    configuration[0].accumulator = accumulator;
 }
 
 void timer_8_bit_async_stub_set_initialised(const bool initialised)
 {
-    configuration.initialised = initialised;
+    configuration[0].initialised = initialised;
 }
 
 void timer_8_bit_async_stub_reset(void)
 {
-    memset(&configuration, 0, sizeof(timer_8_bit_async_stub_configuration_t));
+    memset(configuration, 0, sizeof(configuration));
 }
 
 timer_error_t timer_8_bit_async_compute_matching_parameters( const uint32_t * const clock_freq,
@@ -68,9 +77,9 @@ timer_error_t timer_8_bit_async_compute_matching_parameters( const uint32_t * co
 {
     (void) clock_freq;
     (void) target_freq;
-    *prescaler = configuration.prescaler;
-    *ocra = configuration.ocra;
-    *accumulator = configuration.accumulator;
+    *prescaler = configuration[0].prescaler;
+    *ocra = configuration[0].ocra;
+    *accumulator = configuration[0].accumulator;
     return TIMER_ERROR_OK;
 }
 
@@ -194,7 +203,7 @@ timer_error_t timer_8_bit_async_set_force_compare_config(uint8_t id, timer_8_bit
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.force_comp = *force_comp_config;
+    configuration[id].force_comp = *force_comp_config;
     return next_error;
 }
 
@@ -204,7 +213,7 @@ timer_error_t timer_8_bit_async_get_force_compare_config(uint8_t id, timer_8_bit
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *force_comp_config = configuration.force_comp;
+    *force_comp_config = configuration[id].force_comp;
     return next_error;
 }
 
@@ -214,7 +223,7 @@ timer_error_t timer_8_bit_async_set_interrupt_config(uint8_t id, timer_8_bit_asy
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.it_config = *it_config;
+    configuration[id].it_config = *it_config;
     return next_error;
 }
 
@@ -224,7 +233,7 @@ timer_error_t timer_8_bit_async_get_interrupt_config(uint8_t id, timer_8_bit_asy
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *it_config = configuration.it_config;
+    *it_config = configuration[id].it_config;
     return next_error;
 }
 
@@ -235,7 +244,7 @@ timer_error_t timer_8_bit_async_get_interrupt_flags(uint8_t id, timer_8_bit_asyn
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *it_flags = configuration.it_config;
+    *it_flags = configuration[id].it_config;
     return next_error;
 }
 #endif
@@ -246,7 +255,7 @@ timer_error_t timer_8_bit_async_set_prescaler(uint8_t id, const timer_8_bit_asyn
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.prescaler = prescaler;
+    configuration[id].prescaler = prescaler;
     return next_error;
 }
 
@@ -256,7 +265,7 @@ timer_error_t timer_8_bit_async_get_prescaler(uint8_t id, timer_8_bit_async_pres
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *prescaler = configuration.prescaler;
+    *prescaler = configuration[id].prescaler;
     return next_error;
 }
 
@@ -266,7 +275,7 @@ timer_error_t timer_8_bit_async_set_compare_match_A(uint8_t id, const timer_8_bi
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.compA = compA;
+    configuration[id].compA = compA;
     return next_error;
 }
 
@@ -276,7 +285,7 @@ timer_error_t timer_8_bit_async_get_compare_match_A(uint8_t id, timer_8_bit_asyn
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *compA = configuration.compA;
+    *compA = configuration[id].compA;
     return next_error;
 }
 
@@ -286,7 +295,7 @@ timer_error_t timer_8_bit_async_set_compare_match_B(uint8_t id, timer_8_bit_asyn
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.compB = compB;
+    configuration[id].compB = compB;
     return next_error;
 }
 
@@ -296,7 +305,7 @@ timer_error_t timer_8_bit_async_get_compare_match_B(uint8_t id, timer_8_bit_asyn
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *compB = configuration.compB;
+    *compB = configuration[id].compB;
     return next_error;
 }
 
@@ -306,7 +315,7 @@ timer_error_t timer_8_bit_async_set_waveform_generation(uint8_t id, const timer_
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.waveform = waveform;
+    configuration[id].waveform = waveform;
     return next_error;
 }
 
@@ -316,7 +325,7 @@ timer_error_t timer_8_bit_async_get_waveform_generation(uint8_t id, timer_8_bit_
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *waveform = configuration.waveform;
+    *waveform = configuration[id].waveform;
     return next_error;
 }
 
@@ -326,7 +335,7 @@ timer_error_t timer_8_bit_async_set_counter_value(uint8_t id, const uint8_t tick
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.counter = ticks;
+    configuration[id].counter = ticks;
     return next_error;
 }
 
@@ -336,7 +345,7 @@ timer_error_t timer_8_bit_async_get_counter_value(uint8_t id, uint8_t * ticks)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *ticks = configuration.counter;
+    *ticks = configuration[id].counter;
     return next_error;
 }
 
@@ -346,7 +355,7 @@ timer_error_t timer_8_bit_async_set_ocra_register_value(uint8_t id, uint8_t ocra
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.ocra = ocra;
+    configuration[id].ocra = ocra;
     return next_error;
 }
 
@@ -356,7 +365,7 @@ timer_error_t timer_8_bit_async_get_ocra_register_value(uint8_t id, uint8_t * oc
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *ocra = configuration.ocra;
+    *ocra = configuration[id].ocra;
     return next_error;
 }
 
@@ -366,7 +375,7 @@ timer_error_t timer_8_bit_async_set_ocrb_register_value(uint8_t id, uint8_t ocrb
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.ocrb = ocrb;
+    configuration[id].ocrb = ocrb;
     return next_error;
 }
 
@@ -376,7 +385,7 @@ timer_error_t timer_8_bit_async_get_ocrb_register_value(uint8_t id, uint8_t * oc
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *ocrb = configuration.ocrb;
+    *ocrb = configuration[id].ocrb;
     return next_error;
 }
 
@@ -386,7 +395,7 @@ timer_error_t timer_8_bit_async_init(uint8_t id, timer_8_bit_async_config_t * co
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    timer_8_bit_async_stub_reset();
+    memset(&configuration[id], 0, sizeof(timer_8_bit_async_stub_configuration_t));
     (void) config;
     return next_error;
 }
@@ -407,7 +416,7 @@ timer_error_t timer_8_bit_async_deinit(uint8_t id)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    timer_8_bit_async_stub_reset();
+    memset(&configuration[id], 0, sizeof(timer_8_bit_async_stub_configuration_t));
     return next_error;
 }
 
@@ -417,7 +426,7 @@ timer_error_t timer_8_bit_async_start(uint8_t id)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.started = true;
+    configuration[id].started = true;
     return next_error;
 }
 
@@ -427,7 +436,7 @@ timer_error_t timer_8_bit_async_stop(uint8_t id)
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    configuration.started = false;
+    configuration[id].started = false;
     return next_error;
 }
 
@@ -437,6 +446,6 @@ timer_error_t timer_8_bit_async_is_initialised(const uint8_t id, bool * const in
     {
         return TIMER_ERROR_UNKNOWN_TIMER;
     };
-    *initialised = configuration.initialised;
+    *initialised = configuration[id].initialised;
     return next_error;
 }

@@ -36,7 +36,7 @@ extern "C"
 #endif
 
 #include "timer_8_bit.h"
-#define TIMER_8_BIT_STUB_MAX_INSTANCES (1U)
+#define TIMER_8_BIT_STUB_MAX_INSTANCES (2U)
 
 typedef struct
 {
@@ -60,6 +60,7 @@ void timer_8_bit_stub_set_initialised(const bool initialised);
 void timer_8_bit_stub_reset(void);
 void timer_8_bit_stub_get_driver_configuration(timer_8_bit_config_t * const config);
 timer_8_bit_stub_configuration_t* timer_8_bit_stub_get_config(void);
+timer_8_bit_stub_configuration_t* timer_8_bit_stub_get_config_for(const uint8_t id);
 
 #ifdef __cplusplus
 }

@@ -2252,6 +2252,163 @@ TEST_F(PwmModule8BitAsyncTimerTestSuite, test_single_8_bit_async_ocr_overflow_us
     ASSERT_EQ(properties.frequency, 60606U);
 }
 
+TEST_F(PwmModule8BitTimerTestSuite, test_timer_index_is_used_for_unit_a_writes)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 1U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    auto * other = timer_8_bit_stub_get_config_for(0U);
+    auto * target = timer_8_bit_stub_get_config_for(1U);
+    other->initialised = true;
+    target->initialised = true;
+    other->prescaler = TIMER8BIT_CLK_PRESCALER_1024;
+    other->ocra = 0xA5U;
+    other->ocrb = 0x5AU;
+    (void) timer_8_bit_set_waveform_generation(1U, TIMER8BIT_WG_PWM_FAST_OCRA_MAX);
+
+    pwm_props_t properties = { .frequency = 1 MHz, .duty_cycle = 25U, .pol = PWM_POLARITY_NORMAL };
+    const uint32_t cpu_freq = 16 MHz;
+    ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+    EXPECT_EQ(target->prescaler, TIMER8BIT_CLK_PRESCALER_1);
+    EXPECT_EQ(target->ocra, 7U);
+    EXPECT_EQ(other->prescaler, TIMER8BIT_CLK_PRESCALER_1024);
+    EXPECT_EQ(other->ocra, 0xA5U);
+    EXPECT_EQ(other->ocrb, 0x5AU);
+}
+
+TEST_F(PwmModule8BitTimerTestSuite, test_timer_index_is_used_for_unit_b_writes)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT;
+    pwm_config.hard[0].timer_index = 1U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_B;
+
+    auto * other = timer_8_bit_stub_get_config_for(0U);
+    auto * target = timer_8_bit_stub_get_config_for(1U);
+    other->initialised = true;
+    target->initialised = true;
+    other->prescaler = TIMER8BIT_CLK_PRESCALER_1024;
+    other->ocra = 0xA5U;
+    other->ocrb = 0x5AU;
+    (void) timer_8_bit_set_waveform_generation(1U, TIMER8BIT_WG_PWM_FAST_OCRA_MAX);
+
+    pwm_props_t properties = { .frequency = 1 MHz, .duty_cycle = 25U, .pol = PWM_POLARITY_NORMAL };
+    const uint32_t cpu_freq = 16 MHz;
+    ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+    EXPECT_EQ(target->prescaler, TIMER8BIT_CLK_PRESCALER_1);
+    EXPECT_EQ(target->ocra, 15U);
+    EXPECT_EQ(target->ocrb, 3U);
+    EXPECT_EQ(other->prescaler, TIMER8BIT_CLK_PRESCALER_1024);
+    EXPECT_EQ(other->ocra, 0xA5U);
+    EXPECT_EQ(other->ocrb, 0x5AU);
+}
+
+TEST_F(PwmModule8BitAsyncTimerTestSuite, test_timer_index_is_used_for_unit_a_writes)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+    pwm_config.hard[0].timer_index = 1U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    auto * other = timer_8_bit_async_stub_get_config_for(0U);
+    auto * target = timer_8_bit_async_stub_get_config_for(1U);
+    other->initialised = true;
+    target->initialised = true;
+    other->prescaler = TIMER8BIT_ASYNC_CLK_PRESCALER_1024;
+    other->ocra = 0xA5U;
+    other->ocrb = 0x5AU;
+    (void) timer_8_bit_async_set_waveform_generation(1U, TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX);
+
+    pwm_props_t properties = { .frequency = 1 MHz, .duty_cycle = 25U, .pol = PWM_POLARITY_NORMAL };
+    const uint32_t cpu_freq = 16 MHz;
+    ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+    EXPECT_EQ(target->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1);
+    EXPECT_EQ(target->ocra, 7U);
+    EXPECT_EQ(other->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1024);
+    EXPECT_EQ(other->ocra, 0xA5U);
+    EXPECT_EQ(other->ocrb, 0x5AU);
+}
+
+TEST_F(PwmModule8BitAsyncTimerTestSuite, test_timer_index_is_used_for_full_range_unit_b_writes)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+    pwm_config.hard[0].timer_index = 1U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_B;
+
+    auto * other = timer_8_bit_async_stub_get_config_for(0U);
+    auto * target = timer_8_bit_async_stub_get_config_for(1U);
+    other->initialised = true;
+    target->initialised = true;
+    other->prescaler = TIMER8BIT_ASYNC_CLK_PRESCALER_1024;
+    other->ocra = 0xA5U;
+    other->ocrb = 0x5AU;
+    (void) timer_8_bit_async_set_waveform_generation(1U, TIMER8BIT_ASYNC_WG_PWM_FAST_FULL_RANGE);
+
+    pwm_props_t properties = { .frequency = 1 MHz, .duty_cycle = 25U, .pol = PWM_POLARITY_NORMAL };
+    const uint32_t cpu_freq = 16 MHz;
+    ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+    EXPECT_EQ(target->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1);
+    EXPECT_EQ(target->ocrb, 63U);
+    EXPECT_EQ(properties.frequency, 62500U);
+    EXPECT_EQ(other->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1024);
+    EXPECT_EQ(other->ocra, 0xA5U);
+    EXPECT_EQ(other->ocrb, 0x5AU);
+}
+
+TEST_F(PwmModule8BitAsyncTimerTestSuite, test_timer_index_is_used_for_ocra_max_unit_b_writes)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_8_BIT_ASYNC;
+    pwm_config.hard[0].timer_index = 1U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_B;
+
+    auto * other = timer_8_bit_async_stub_get_config_for(0U);
+    auto * target = timer_8_bit_async_stub_get_config_for(1U);
+    other->initialised = true;
+    target->initialised = true;
+    other->prescaler = TIMER8BIT_ASYNC_CLK_PRESCALER_1024;
+    other->ocra = 0xA5U;
+    other->ocrb = 0x5AU;
+    (void) timer_8_bit_async_set_waveform_generation(1U, TIMER8BIT_ASYNC_WG_PWM_FAST_OCRA_MAX);
+
+    pwm_props_t properties = { .frequency = 1 MHz, .duty_cycle = 25U, .pol = PWM_POLARITY_NORMAL };
+    const uint32_t cpu_freq = 16 MHz;
+    ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+    EXPECT_EQ(target->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1);
+    EXPECT_EQ(target->ocra, 15U);
+    EXPECT_EQ(target->ocrb, 3U);
+    EXPECT_EQ(other->prescaler, TIMER8BIT_ASYNC_CLK_PRESCALER_1024);
+    EXPECT_EQ(other->ocra, 0xA5U);
+    EXPECT_EQ(other->ocrb, 0x5AU);
+}
+
+TEST_F(PwmModule16BitTimerTestSuite, test_timer_index_is_used_for_prescaler_write)
+{
+    pwm_config.hard[0].arch = TIMER_ARCH_16_BIT;
+    pwm_config.hard[0].timer_index = 1U;
+    pwm_config.hard[0].unit = PWM_HARD_TIMER_UNIT_A;
+
+    auto * other = timer_16_bit_stub_get_config_for(0U);
+    auto * target = timer_16_bit_stub_get_config_for(1U);
+    other->initialised = true;
+    target->initialised = true;
+    other->prescaler = TIMER16BIT_CLK_PRESCALER_1024;
+    other->ocra = 0xA5A5U;
+    (void) timer_16_bit_set_waveform_generation(1U, TIMER16BIT_WG_PWM_FAST_8_bit_FULL_RANGE);
+
+    pwm_props_t properties = { .frequency = 1 MHz, .duty_cycle = 50U, .pol = PWM_POLARITY_NORMAL };
+    const uint32_t cpu_freq = 16 MHz;
+    ASSERT_EQ(PWM_ERROR_OK, pwm_config_single(0U, PWM_TYPE_HARDWARE, &properties, &cpu_freq));
+
+    EXPECT_EQ(target->prescaler, TIMER16BIT_CLK_PRESCALER_1);
+    EXPECT_EQ(target->ocra, 127U);
+    EXPECT_EQ(other->prescaler, TIMER16BIT_CLK_PRESCALER_1024);
+    EXPECT_EQ(other->ocra, 0xA5A5U);
+}
+
 TEST_F(PwmModuleTestSuite, test_start_all_and_stop_all)
 {
     // Rewriting parts of pwm_config

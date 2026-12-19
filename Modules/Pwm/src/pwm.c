@@ -468,7 +468,7 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
     // Compute closest prescaler first
     timer_8_bit_compute_closest_prescaler(clock_freq, &properties->frequency, &prescaler);
     prescaler_value = timer_8_bit_prescaler_to_value(prescaler);
-    timerr = timer_8_bit_set_prescaler(index, prescaler);
+    timerr = timer_8_bit_set_prescaler(timer_config->timer_index, prescaler);
     if (TIMER_ERROR_OK != timerr)
     {
         return PWM_ERROR_TIMER_ISSUE;
@@ -565,7 +565,7 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                 // The closest prescaler search already selected the lowest prescaler which keeps the OCRA value
                 // within its 8 bit range, so if OCRA still comes out too small, then the requested frequency is
                 // simply out of reach for this mode : a higher prescaler would only lower the output frequency even further.
-                timerr = timer_8_bit_set_ocra_register_value(index, ocr_value);
+                timerr = timer_8_bit_set_ocra_register_value(timer_config->timer_index, ocr_value);
                 if (TIMER_ERROR_OK != timerr)
                 {
                     return PWM_ERROR_TIMER_ISSUE;
@@ -680,7 +680,7 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                     return PWM_ERROR_CONFIG;
                 }
                 // Set timer ocra value, to control output frequency
-                timerr = timer_8_bit_set_ocra_register_value(index, ocr_value);
+                timerr = timer_8_bit_set_ocra_register_value(timer_config->timer_index, ocr_value);
                 if (TIMER_ERROR_OK != timerr)
                 {
                     return PWM_ERROR_TIMER_ISSUE;
@@ -697,7 +697,7 @@ static pwm_error_t configure_timer_8_bit_single(const uint8_t index, pwm_props_t
                 // Compute exact duty cycle value for OCRB (reuse the ocr_value variable)
                 ocr_value = (properties->duty_cycle * ocr_value) / 100U;
                 // Set timer ocrb value, to control duty_cycle
-                timerr = timer_8_bit_set_ocrb_register_value(index, ocr_value);
+                timerr = timer_8_bit_set_ocrb_register_value(timer_config->timer_index, ocr_value);
                 if (TIMER_ERROR_OK != timerr)
                 {
                     return PWM_ERROR_TIMER_ISSUE;
@@ -730,7 +730,7 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
     // Compute closest prescaler first
     timer_8_bit_async_compute_closest_prescaler(clock_freq, &properties->frequency, &prescaler);
     prescaler_value = timer_8_bit_async_prescaler_to_value(prescaler);
-    timerr = timer_8_bit_async_set_prescaler(index, prescaler);
+    timerr = timer_8_bit_async_set_prescaler(timer_config->timer_index, prescaler);
     if (TIMER_ERROR_OK != timerr)
     {
         return PWM_ERROR_TIMER_ISSUE;
@@ -827,7 +827,7 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                 // The closest prescaler search already selected the lowest prescaler which keeps the OCRA value
                 // within its 8 bit range, so if OCRA still comes out too small, then the requested frequency is
                 // simply out of reach for this mode : a higher prescaler would only lower the output frequency even further.
-                timerr = timer_8_bit_async_set_ocra_register_value(index, ocr_value);
+                timerr = timer_8_bit_async_set_ocra_register_value(timer_config->timer_index, ocr_value);
                 if (TIMER_ERROR_OK != timerr)
                 {
                     return PWM_ERROR_TIMER_ISSUE;
@@ -881,7 +881,7 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
             {
                 // OCRB value represents the duty_cycle value now
                 ocr_value = (properties->duty_cycle * COUNTER_MAX_VALUE_8_BIT) / 100U;
-                timerr = timer_8_bit_async_set_ocrb_register_value(index, ocr_value);
+                timerr = timer_8_bit_async_set_ocrb_register_value(timer_config->timer_index, ocr_value);
                 if (TIMER_ERROR_OK != timerr)
                 {
                     return PWM_ERROR_TIMER_ISSUE;
@@ -944,7 +944,7 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                     return PWM_ERROR_CONFIG;
                 }
                 // Set timer ocra value, to control output frequency
-                timerr = timer_8_bit_async_set_ocra_register_value(index, ocr_value);
+                timerr = timer_8_bit_async_set_ocra_register_value(timer_config->timer_index, ocr_value);
                 if (TIMER_ERROR_OK != timerr)
                 {
                     return PWM_ERROR_TIMER_ISSUE;
@@ -961,7 +961,7 @@ static pwm_error_t configure_timer_8_bit_async_single(const uint8_t index, pwm_p
                 // Compute exact duty cycle value for OCRB (reuse the ocr_value variable)
                 ocr_value = (properties->duty_cycle * ocr_value) / 100U;
                 // Set timer ocrb value, to control duty_cycle
-                timerr = timer_8_bit_async_set_ocrb_register_value(index, ocr_value);
+                timerr = timer_8_bit_async_set_ocrb_register_value(timer_config->timer_index, ocr_value);
                 if (TIMER_ERROR_OK != timerr)
                 {
                     return PWM_ERROR_TIMER_ISSUE;
@@ -1070,7 +1070,7 @@ static pwm_error_t configure_timer_16_bit_single(const uint8_t index, pwm_props_
         return PWM_ERROR_CONFIG;
     }
 
-    timerr = timer_16_bit_set_prescaler(index, prescaler);
+    timerr = timer_16_bit_set_prescaler(timer_config->timer_index, prescaler);
     if (TIMER_ERROR_OK != timerr)
     {
         return PWM_ERROR_TIMER_ISSUE;
