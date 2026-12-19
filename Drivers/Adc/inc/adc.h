@@ -221,7 +221,8 @@ adc_error_t adc_start(void);
 adc_error_t adc_stop(void);
 
 /**
- * @brief starts conversions and retrieves results (using asynchronous, non interrupting mode)
+ * @brief starts conversions and retrieves results in polling or interrupt mode
+ * Note: in polling mode, this function is the single writer for results and scan index
  * @return
  *      ADC_ERROR_OK           : operation succeeded
  *      ADC_ERROR_CONFIG       : no channel is registered
@@ -231,7 +232,10 @@ adc_error_t adc_stop(void);
 adc_error_t adc_process(void);
 
 /**
- * @brief isr handler that might be called from within an ISR function
+ * @brief ADC conversion-complete handler
+ * Note: call only from ISR(ADC_vect), with global interrupts disabled by vector entry.
+ * Never call from main context, ISR_NOBLOCK or after sei(). Vector entry clears ADIF.
+ * Under UNIT_TESTING, single-threaded tests may call this handler directly.
 */
 void adc_isr_handler(void);
 
