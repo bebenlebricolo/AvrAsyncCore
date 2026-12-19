@@ -41,6 +41,21 @@ See `00-cross-cutting.md` → *Implementation and policy hints* for avr-libc
 Debug/Release NULL-check policy. These are documentation pointers only; they do
 not change the current code or the severity of the existing findings.
 
+## ADC fix-pass amendment — 2026-12-19
+
+Branch `adc_fixes_after_analysis` contains fixes for **ADC-M1–M10** and
+**ADC-N1–N8**. Independent review of that series added **ADC-M10** (stale ADMUX
+channel before the first conversion); final review added **ADC-N7** (active-channel
+removal while enabled) and **ADC-N8** (NULL stack lookup outputs). All three are
+fixed on the branch and excluded from the original severity counts below.
+
+Unlike the earlier read-only follow-up, this fix pass compiled and executed the
+tests: 29 ADC driver tests, 11 ADC stack tests, all 12 host suites, and the AVR
+`MinSizeRel` build pass. No hardware-in-the-loop test was run. Status annotations
+for this branch mean **FIXED IN CODE**, with target validation still required
+for ISR/main races, real W1C behavior and peripheral timing. See `02-adc.md` for
+the finding-by-finding evidence and `00-cross-cutting.md` for the global impact.
+
 ## Amendment — 2026-12-17 (second independent pass merged)
 
 This report was amended on 2026-12-17 after a second, fully independent static review
@@ -122,7 +137,7 @@ assigned under the 2026-12-17 legend and are retained only as historical counts.
 | Component | CRITICAL | MAJOR | MINOR | Follow-up status (2026-12-19) | Detail file |
 |---|---:|---:|---:|---|---|
 | Io | 2 | 1 | 6 | Code fixes present; global PUD side effect and `io_read` documentation need follow-up. | [01-io.md](01-io.md) |
-| Adc | 1 | 8 | 6 | Open in the current code; ADC-M9 is a conditional hypothesis, not a probable confirmed storm. | [02-adc.md](02-adc.md) |
+| Adc | 1 | 8 | 6 | Fixes present on `adc_fixes_after_analysis` for M1–M10/N1–N8; M10/N7/N8 were added during review and are excluded from the original counts. Target hardware validation remains pending. | [02-adc.md](02-adc.md) |
 | I2c | 2 | 16 | 5 | C1/C2 fixed; M2/M7/M12 partial; M8 not confirmed as written; M10/M11 open. | [03-i2c.md](03-i2c.md) |
 | Lcd_screen | 1 | 7 | 7 | Open in the current code; LCD-M4 and LCD-N2 impacts reinterpreted. | [04-lcd-screen.md](04-lcd-screen.md) |
 | Timer_8_bit | 2 | 4 | 3 | C/M code fixes present; T8-C1 severity reinterpreted as MAJOR; N1–N3 and new T8-C3 open. | [05-timer-8-bit.md](05-timer-8-bit.md) |

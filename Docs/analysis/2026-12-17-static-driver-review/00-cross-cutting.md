@@ -5,20 +5,22 @@ the severity legend. These are candidates for project-wide rules or shared fixes
 
 ## Follow-up status — 2026-12-19
 
-The sections below preserve the original 2026-12-17 snapshot. This table is the
-current static assessment on `main` at `b547475`; it supersedes stale status
-implied by the original text. No driver/module code or test was changed, and
-no build or test was run for this follow-up.
+The sections below preserve the original 2026-12-17 snapshot. The table records
+`main` at `b547475`, except where a row explicitly marks the
+`adc_fixes_after_analysis` branch. The earlier read-only follow-up changed no
+code; the ADC branch separately contains fixes and the test/build evidence
+described in `02-adc.md`. Global findings remain partial or open for the other
+components.
 
 | ID | Current status | Follow-up interpretation |
 |---|---|---|
-| X-M1 | **PARTIAL; original scope too broad** | The three timer drivers now validate their handle fields. UART already had handle checks, so “all drivers except I2C” was inaccurate. ADC remains open. IO register pointers are still unchecked and were omitted from the original affected list. CRITICAL applies only to a reachable invalid dereference, not as a blanket label for every driver. |
-| X-M2 | **PARTIAL** | Timer TIFR writes now use W1C masks. The cited I2C API sites were changed, but raw TWCR read-modify-writes remain in other paths and the host `clear_twint` semantics are still inverted. ADC's target-side ADIF clear is still commented out; an interrupt storm is conditional on the actual ISR wiring, not a universal PROBABLE outcome. |
-| X-M3 | **OPEN** | ADC, UART and Timebase still have the reported shared-data issues. I2C-M7 also remains open for atomicity: adding `volatile` does not protect a 16-bit pointer or counter. Prefer short SREG-saving atomic sections (for example `ATOMIC_BLOCK`) or derived counters over raw `cli()/sei()` pairs. |
+| X-M1 | **PARTIAL; ADC FIXED ON ADC BRANCH** | The three timer drivers validate their handle fields and UART already had checks, so the original scope was too broad. ADC-M7 is fixed on `adc_fixes_after_analysis` with complete handle validation, deterministic defaults, ExampleApp wiring and lifecycle/ISR guards. IO register pointers remain unchecked. CRITICAL applies only to a reachable invalid dereference, not as a blanket label. |
+| X-M2 | **PARTIAL; ADC FIXED ON ADC BRANCH** | Timer TIFR writes use W1C masks. The cited I2C API sites were changed, but raw TWCR read-modify-writes and inverted host `clear_twint` semantics remain. On the ADC branch, polling clears ADIF explicitly, the hardware ISR relies on vector-entry clearing, and init/reinit/stop/deinit clear pending ADIF. Real target W1C validation remains pending; no ADC interrupt storm was reproduced. |
+| X-M3 | **PARTIAL; ADC FIXED IN CODE ON ADC BRANCH** | ADC-M5/M6 are addressed on `adc_fixes_after_analysis`: the static pair is removed and SREG-saving atomic sections cover result, stack and ISR-shared configuration accesses. Single-threaded host tests do not prove race freedom. UART, Timebase and I2C-M7 remain open; `volatile` alone does not protect a 16-bit pointer or counter. |
 | X-M4 | **FIXED IN CODE** | All three timer init functions now return `ALREADY_INITIALISED` before reconfigure on `main`. The original line references are historical. |
-| X-N1 | **OPEN in the listed areas** | The ADC/LCD contract issues and the I2C minimum-length documentation contradiction remain. IO has a separate follow-up documentation gap for `IO_ERROR_CONFIG` in `io_read`. |
-| X-N2 | **STILL VALID** | Flat stubs still cannot prove TEMP order, real W1C behavior, or async timing. The Timer_16_bit TCNT example was fixed, but UART UBRR read order and I2C TWINT semantics remain concrete examples. The suggested W1C shadow was not implemented by the fix passes. |
-| X-N3 | **PARTIAL** | IO invalid-LUT tests, timer NULL/double-init tests, and several I2C error-path tests were added. ISR/main races, multi-instance I2C, bus error `0x00`, several NACK paths, and PWM/Timebase invalid configurations remain uncovered. The IO `<avr/io.h>` host-stub issue is fixed. |
+| X-N1 | **PARTIAL; ADC CONTRACTS FIXED ON ADC BRANCH** | ADC-N1/N2 are fixed on `adc_fixes_after_analysis`: lifecycle/process return types, const-correctness and Doxygen contracts are aligned and call sites updated. ADC-N7 also documents the stop-before-active-unregister contract. LCD contract issues, the I2C minimum-length contradiction and the IO `IO_ERROR_CONFIG` documentation gap remain. |
+| X-N2 | **STILL VALID** | Flat stubs still cannot prove TEMP order, real W1C behavior, or async timing. ADC host tests now use the correct host integer ABI and model ADLAR/ADIF behavior explicitly, but this does not prove target hardware semantics. Timer_16_bit TCNT was fixed; UART UBRR read order and I2C TWINT semantics remain concrete examples. |
+| X-N3 | **PARTIAL** | IO invalid-LUT, timer NULL/double-init, several I2C error-path and extensive ADC lifecycle/reinit/alignment/stack tests were added. ADC empty stacks, NULL stack/output lookup arguments, and active-channel unregister protection are now covered too. ISR/main races, multi-instance I2C, bus error `0x00`, several NACK paths, and PWM/Timebase invalid configurations remain uncovered. The IO `<avr/io.h>` host-stub issue is fixed. |
 
 ## Implementation and policy hints — 2026-12-19
 
@@ -38,6 +40,10 @@ ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
     /* Short snapshot or read-modify-write of shared data only. */
 }
 ```
+
+The ADC fix branch applies this pattern in `Drivers/Adc/src/adc.c` with a
+deliberate `UNIT_TESTING` no-op abstraction. Its host tests do not claim to prove
+ISR/main race freedom.
 
 `ATOMIC_RESTORESTATE` saves and restores SREG, so it does not unexpectedly
 enable interrupts when the caller had disabled them. Use `ATOMIC_FORCEON` only
@@ -66,6 +72,11 @@ dereference remains **CRITICAL**. A possible future direction discussed by the
 maintainer is macro-based checks with Debug diagnostics/assertion redirection
 and Release-specific behavior. That is a policy option, not a change assumed by
 this report.
+
+For the ADC fix pass, existing NULL checks were retained at every current call
+site, including internal paths. ADC-N8 additionally guards the stack lookup
+output pointers. No opt-out or Release removal was introduced while the future
+safety harness is designed.
 
 If such a policy is adopted later, document the API preconditions, the Debug
 redirection, and the exact Release behavior, then revisit severity explicitly.

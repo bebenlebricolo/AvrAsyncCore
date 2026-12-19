@@ -3,27 +3,45 @@
 Static review of `inc/adc.h`, `inc/adc_reg.h`, `private_inc/adc_stack.h`, `src/adc.c`,
 `src/adc_stack.c` and `Tests/`. Findings sorted by severity.
 
-> **Follow-up 2026-12-19**: no functional ADC change has been made since the
-> original review; the findings below remain open in the current code. The
-> following severity/confidence corrections apply:
-> - **ADC-M4**: the UNIT_TESTING ISR variant also requires `ADSC == 0`; it does
->   not solve the free-running-mode starvation described here.
-> - **ADC-M7**: keep **CRITICAL** for a reachable invalid handle dereference,
->   but “guaranteed NULL dereference” is too precise. The shipped example can
->   leave indeterminate handle pointers rather than pointers that are known to
->   be NULL; the invalid dereference is the confirmed issue.
-> - **ADC-M9**: reclassify **PROBABLE → HYPOTHESIS**. Normal entry into the ADC
->   vector clears ADIF in hardware. An interrupt storm requires a demonstrated
->   outside-vector call or stale-flag/interrupt wiring. Treat this as a
->   conditional **MAJOR** latent defect, escalating to **CRITICAL** only when a
->   livelock is reachable in the deployed system.
-> - **ADC-N6**: the index-repair logic error is confirmed and can disturb the
->   scan for longer than stated. No memory corruption has been demonstrated, so
->   do not label it CRITICAL without a concrete out-of-bounds trace.
->
-> Original references below are snapshot references.
+## ADC fix pass — 2026-12-19
 
-## MAJOR
+Fixes for **ADC-M1–M10** and **ADC-N1–N8** are present on branch
+`adc_fixes_after_analysis`. Independent review added **ADC-M10**, and final
+review added **ADC-N7/N8**. These three findings are fixed on the same branch
+and excluded from the original severity counts. The original findings and references below are
+retained as a historical snapshot; this section is the current status authority.
+
+**Validation performed:** 29 ADC driver tests and 11 ADC stack tests pass, all
+12 host test suites pass, and the AVR `MinSizeRel` build succeeds. No
+hardware-in-the-loop test was run. `FIXED IN CODE` therefore means that the
+change and host/AVR build evidence exist, not that target hardware behavior is
+proven. ISR/main race freedom, real W1C behavior and peripheral timing still
+require target validation.
+
+Earlier severity interpretations remain valid: **ADC-M7** is CRITICAL for a
+reachable invalid handle dereference, not a guaranteed NULL dereference;
+**ADC-M9** remains a conditional hypothesis rather than a reproduced interrupt
+storm; **ADC-N6** is a confirmed logic error without demonstrated memory
+corruption.
+
+| Finding(s) | Status on the ADC branch | Evidence and remaining limits |
+|---|---|---|
+| **ADC-M7** | **FIXED IN CODE** | All five handle pointers are validated, defaults reset the handle, the ExampleApp wires ADC registers, and init/deinit/ISR paths are guarded. Regression tests cover every handle field and deinit effects. |
+| **ADC-M1/M2** | **FIXED IN CODE** | ADPS/ADTS use three-bit masks and trigger replacement preserves ACME. Every prescaler and trigger value is tested across reinit using raw register bits. |
+| **ADC-M3** | **FIXED IN CODE** | Both ADLAR formats are decoded with ADCL-before-ADCH reads. The stub follows the configured alignment and literal vectors cover both formats. |
+| **ADC-M4/M9** | **FIXED IN CODE; TARGET VALIDATION PENDING** | Polling uses ADIF and explicit W1C clearing; the hardware ISR relies on vector-entry clearing and does not clear a newer flag. Init/reinit/stop/deinit clear pending ADIF. This supersedes the original suggestion to clear unconditionally in the shared helper. Free-running and missing-flag tests pass; no hardware storm was reproduced. |
+| **ADC-M5/M6** | **FIXED IN CODE; TARGET VALIDATION PENDING** | The static channel pointer is removed and SREG-saving atomic sections cover result, stack and ISR-shared configuration accesses. Reinit/unregister tests pass; single-threaded host tests do not prove interrupt exclusion. |
+| **ADC-M8** | **FIXED IN CODE** | REFS values match AREF/AVCC/internal 1.1 V encodings, with raw ADMUX and millivolt tests. ADC host targets no longer include the AVR sysroot, avoiding the C/C++ fixed-width ABI mismatch. |
+| **ADC-M10** | **ADDED + FIXED IN CODE** | New review finding: the first conversion could use a stale ADMUX channel. `adc_start()` and idle `adc_process()` now select the current channel before ADSC, with direct ADMUX tests including reinit. |
+| **ADC-N1/N2** | **FIXED IN CODE** | Lifecycle/process APIs return `adc_error_t`, all call sites are updated, the copy source is const, and comments/Doxygen match actual errors. The public return-type change is intentional. |
+| **ADC-N3** | **FIXED IN CODE** | Empty stacks return `ADC_ERROR_CONFIG` from start/process and do not set ADSC; the ISR does not restart a conversion. Tests cover all three entry points. |
+| **ADC-N4** | **FIXED IN CODE** | AVCC/AREF with zero supply returns `ADC_ERROR_CONFIG` and clears the output; internal 1.1 V conversions remain independent of supply voltage. |
+| **ADC-N5** | **FIXED IN CODE** | The never-used `adc_digital_in_t` enum is removed. No implicit DIDR0 behavior was invented. |
+| **ADC-N6** | **FIXED IN CODE** | Removing an earlier entry decrements the scan index, current-entry behavior is preserved, and an empty stack resets the index. Stack-level and full-driver tests pass. |
+| **ADC-N7** | **FIXED IN CODE** | Final review finding: removing the current channel while the ADC is enabled now returns `ADC_ERROR_CONFIG` without changing the stack or mux. The application must stop the ADC first; idle removal then realigns ADMUX with the repaired scan index. |
+| **ADC-N8** | **FIXED IN CODE** | Final review finding: all three stack lookup helpers reject a NULL output pointer before changing state. A non-empty-stack test proves that `find_channel`, `get_next` and `get_current` return `ADC_STACK_ERROR_NULL_POINTER` without changing count or index. |
+
+## MAJOR — original snapshot
 
 ### ADC-M1 — `ADPS_MSK` is `0x03`, should be `0x07`
 - **Refs**: `inc/adc_reg.h:70`, used at `src/adc.c:173`; test reads back with the same
@@ -102,7 +120,55 @@ Static review of `inc/adc.h`, `inc/adc_reg.h`, `private_inc/adc_stack.h`, `src/a
   stale-flag/interrupt wiring; normal ADC-vector entry clears ADIF.
 - **Suggested fix**: unconditionally write 1 to ADIF in the shared helper.
 
-## MINOR
+## Review follow-up finding — 2026-12-19
+
+### ADC-M10 — First conversion could use a stale ADMUX channel
+- **Origin**: independent review of the ADC fix series. Before the fix, init and
+  `adc_start()` did not program MUX3:0 before the first ADSC; the mux was only
+  changed after an extraction.
+- **Impact**: the result registers could contain the residual channel's value
+  while the driver stored it in the current pair. Reinit or a first registered
+  channel different from the residual mux value could therefore misattribute a
+  sample. This is a MAJOR data-integrity issue, not a demonstrated memory
+  corruption.
+- **Fix and validation**: `adc_start()` and idle `adc_process()` select the
+  current stack channel before setting ADSC, without changing the mux during an
+  ongoing conversion or after extraction already selected the next one. Direct
+  ADMUX tests cover first start, idle process and reinit. **FIXED IN CODE** on
+  the ADC branch; target hardware validation remains pending.
+
+## Final review findings — 2026-12-19
+
+### ADC-N7 — Active channel could be removed while the ADC is enabled
+- **Refs**: `src/adc.c:360-390`, `inc/adc.h:247-255`,
+  `Tests/adc_driver_tests.cpp:460-481`.
+- **Origin and impact**: final review of the fix series found that unregistering
+  the current pair while a conversion owned it could invalidate the association
+  between the ongoing conversion, the stack entry and the next scan index. This
+  is a result/scan consistency risk, not a demonstrated memory corruption.
+- **Fix and validation**: `adc_unregister_channel()` rejects removal of the
+  current channel while ADEN is set, returning `ADC_ERROR_CONFIG` and leaving the
+  stack and mux unchanged. The documented contract is to stop the ADC first.
+  After an idle removal, ADMUX is realigned with the repaired current entry.
+  The driver regression test covers rejection, state preservation, stop-first
+  removal and subsequent restart. **FIXED IN CODE**; target timing validation
+  remains pending.
+
+### ADC-N8 — Stack lookup output pointers were not checked
+- **Refs**: `src/adc_stack.c:176`, `:216`, `:243`,
+  `Tests/adc_stack_tests.cpp:204-219`.
+- **Origin and impact**: final review found that `adc_stack_find_channel()`,
+  `adc_stack_get_next()` and `adc_stack_get_current()` checked `stack` but not
+  `pair`. A NULL output pointer could therefore be dereferenced; `get_next()`
+  could also advance the index before failing. No current driver call site passes
+  NULL, so this is private-helper hardening, not a presently reachable
+  application NULL dereference.
+- **Fix and validation**: all three helpers return
+  `ADC_STACK_ERROR_NULL_POINTER` before accessing or modifying the stack when
+  either pointer is NULL. The non-empty-stack regression test verifies all three
+  returns and that count/index remain unchanged. **FIXED IN CODE**.
+
+## MINOR — original snapshot
 
 - **ADC-N1** `adc_start`/`adc_stop`/`adc_process` return `adc_state_t` while their doc
   announces `PERIPHERAL_ERROR_OK`/`ADC_ERROR_CONFIG`; `adc_base_deinit` returns `void`
@@ -120,7 +186,16 @@ Static review of `inc/adc.h`, `inc/adc_reg.h`, `private_inc/adc_stack.h`, `src/a
   index, `index` is not decremented → the scan pointer skips/shifts one channel until
   the next wrap (`adc_stack.c:157-160`).
 
-## Untested areas
+## Untested areas — original snapshot
+
+**Coverage follow-up — 2026-12-19:** tests now cover start/stop/deinit,
+prescaler and trigger reinit, AUTOTRIGGERED/free-running conversion, raw and
+millivolt reads (including zero supply), channel removal, active-channel
+protection and index repair, and empty stacks plus NULL stack/output lookup
+arguments. The list below is retained for traceability. Real
+ISR/main races, W1C/TEMP hardware semantics and peripheral timing remain outside
+what the single-threaded host stubs can prove.
+
 - `adc_start`/`adc_stop`, `adc_base_deinit` (register clearing), re-init with a
   different prescaler/trigger (both mask bugs above pass unnoticed), AUTOTRIGGERED
   mode, `adc_read_millivolt` beyond the NULL guard, `adc_stack_unregister_channel`
