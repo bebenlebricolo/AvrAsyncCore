@@ -228,6 +228,35 @@ hd44780_lcd_error_t hd44780_lcd_init(hd44780_lcd_config_t const * const config)
     return last_error;
 }
 
+hd44780_lcd_error_t hd44780_lcd_deinit(void)
+{
+    switch (internal_state)
+    {
+        case HD44780_LCD_STATE_READY:
+            break;
+
+        case HD44780_LCD_STATE_PROCESSING:
+            last_error = HD44780_LCD_ERROR_DEVICE_BUSY;
+            return last_error;
+
+        case HD44780_LCD_STATE_NOT_INITIALISED:
+            last_error = HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED;
+            return last_error;
+
+        default:
+            last_error = HD44780_LCD_ERROR_DEVICE_WRONG_STATE;
+            return last_error;
+    }
+
+    internal_state = HD44780_LCD_STATE_DEINITIALISING;
+    reset_command_sequencer(true);
+    command_sequencer.process_command = internal_command_deinit;
+    command_sequencer.nested_sequence_mode = true;
+
+    last_error = HD44780_LCD_ERROR_OK;
+    return last_error;
+}
+
 hd44780_lcd_error_t hd44780_lcd_clear(void)
 {
     hd44780_lcd_error_t err = is_ready_to_accept_instruction();
@@ -1059,6 +1088,31 @@ void internal_command_init(void)
 }
 
 
+void internal_command_deinit(void)
+{
+    switch (command_sequencer.sequence.count)
+    {
+        case 0:
+            internal_configuration.display.enabled = false;
+            internal_configuration.display.cursor_visible = false;
+            internal_configuration.display.cursor_blinking = false;
+            internal_command_handle_display_controls();
+            break;
+
+        case 1:
+            internal_configuration.display.backlight = false;
+            internal_command_set_backlight();
+            break;
+
+        default:
+            // Clear nested mode before resetting the whole driver
+            reset_command_sequencer(true);
+            (void) hd44780_lcd_driver_reset();
+            break;
+    }
+}
+
+
 void internal_command_home(void)
 {
     // Set the right data into PCF8574 buffer
@@ -1123,7 +1177,14 @@ void internal_command_set_backlight(void)
 
         last_error = HD44780_LCD_ERROR_OK;
         // Our transaction is over !
-        internal_state = HD44780_LCD_STATE_READY;
+        if (false == command_sequencer.nested_sequence_mode)
+        {
+            internal_state = HD44780_LCD_STATE_READY;
+        }
+        else
+        {
+            command_sequencer.sequence.count++;
+        }
         reset_command_sequencer(false);
     }
     else

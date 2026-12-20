@@ -372,6 +372,105 @@ TEST_F(LcdScreenTestFixtureOk, test_initialisation_keeps_display_disabled_when_c
     }
 }
 
+TEST_F(LcdScreenTestFixtureOk, test_deinit_command)
+{
+    const uint8_t expected_sent_data[5U] =
+    {
+        0x0c,
+        0x08,
+        0x8c,
+        0x88,
+        0x80
+    };
+
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    stub_timings();
+    process_command();
+    ASSERT_EQ(HD44780_LCD_STATE_READY, hd44780_lcd_get_state());
+
+    error = hd44780_lcd_deinit();
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    ASSERT_EQ(HD44780_LCD_STATE_DEINITIALISING, hd44780_lcd_get_state());
+    ASSERT_TRUE(command_sequencer->process_command == internal_command_deinit);
+    ASSERT_TRUE(command_sequencer->nested_sequence_mode);
+    ASSERT_TRUE(command_sequencer_is_reset());
+
+    sent_i2c_buffers.clear();
+    (void) i2c_stub_data_was_sent();
+    stub_timings();
+    for (uint8_t i = 0U;
+         (i < 64U) && (HD44780_LCD_STATE_NOT_INITIALISED != hd44780_lcd_get_state());
+         i++)
+    {
+        ASSERT_EQ(HD44780_LCD_ERROR_OK, hd44780_lcd_process());
+
+        uint8_t current_buffer = 0U;
+        bool is_new_buffer = false;
+        if (i2c_stub_get_buffer_content(0U, &current_buffer, &is_new_buffer)
+        && is_new_buffer)
+        {
+            sent_i2c_buffers.push_back(current_buffer);
+        }
+    }
+
+    ASSERT_EQ(HD44780_LCD_STATE_NOT_INITIALISED, hd44780_lcd_get_state());
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, hd44780_lcd_get_last_error());
+    ASSERT_FALSE(internal_configuration->display.enabled);
+    ASSERT_FALSE(internal_configuration->display.cursor_visible);
+    ASSERT_FALSE(internal_configuration->display.cursor_blinking);
+    ASSERT_FALSE(internal_configuration->display.backlight);
+    ASSERT_TRUE(command_sequencer->process_command == process_command_idling);
+    ASSERT_TRUE(command_sequencer_is_reset());
+
+    ASSERT_EQ(sent_i2c_buffers.size(), 5U);
+    for (uint8_t i = 0U ; i < 5U ; i++)
+    {
+        EXPECT_EQ(sent_i2c_buffers[i], expected_sent_data[i]);
+    }
+
+    error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    ASSERT_EQ(HD44780_LCD_STATE_INITIALISING, hd44780_lcd_get_state());
+}
+
+TEST_F(LcdScreenTestFixtureOk, test_deinit_rejects_invalid_states)
+{
+    hd44780_lcd_driver_reset();
+
+    auto error = hd44780_lcd_deinit();
+    ASSERT_EQ(HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED, error);
+    ASSERT_EQ(HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED, hd44780_lcd_get_last_error());
+
+    error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    error = hd44780_lcd_deinit();
+    ASSERT_EQ(HD44780_LCD_ERROR_DEVICE_WRONG_STATE, error);
+    ASSERT_EQ(HD44780_LCD_ERROR_DEVICE_WRONG_STATE, hd44780_lcd_get_last_error());
+    ASSERT_EQ(HD44780_LCD_STATE_INITIALISING, hd44780_lcd_get_state());
+}
+
+TEST_F(LcdScreenTestFixtureOk, test_deinit_rejects_busy_device)
+{
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    stub_timings();
+    process_command();
+    ASSERT_EQ(HD44780_LCD_STATE_READY, hd44780_lcd_get_state());
+
+    error = hd44780_lcd_clear();
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    ASSERT_EQ(HD44780_LCD_STATE_PROCESSING, hd44780_lcd_get_state());
+
+    error = hd44780_lcd_deinit();
+    ASSERT_EQ(HD44780_LCD_ERROR_DEVICE_BUSY, error);
+    ASSERT_EQ(HD44780_LCD_ERROR_DEVICE_BUSY, hd44780_lcd_get_last_error());
+    ASSERT_EQ(HD44780_LCD_STATE_PROCESSING, hd44780_lcd_get_state());
+}
+
 TEST_F(LcdScreenTestFixtureOk, test_clear_command)
 {
     const uint8_t expected_sent_data[4U] =

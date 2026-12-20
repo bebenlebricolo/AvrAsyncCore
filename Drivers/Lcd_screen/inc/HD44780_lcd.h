@@ -230,13 +230,14 @@ hd44780_lcd_error_t hd44780_lcd_init(hd44780_lcd_config_t const * const config);
 hd44780_lcd_error_t hd44780_lcd_get_default_config(hd44780_lcd_config_t * const config);
 
 /**
- * @brief Deinitialises device and reverts it to its default state (display off, backlight off, Old data still in RAM)
- * @note this function may only be called when device has already been initialised (otherwise, communication will essentially fail)
+ * @brief Deinitialises device and reverts it to its default state (display off, backlight off, old data still in RAM)
+ * @note The command is asynchronous: call hd44780_lcd_process() until the state returns to
+ *       HD44780_LCD_STATE_NOT_INITIALISED. Display, cursor, blinking and backlight are switched off.
  * @return hd44780_lcd_error_t
- *      HD44780_LCD_ERROR_OK                :   Operation succeeded
- *      HD44780_LCD_DEVICE_WRONG_STATE      :   Actual state does not support this operation
- *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
- *      HD44780_LCD_DEVICE_BUSY             :   Device is already processing instructions
+ *      HD44780_LCD_ERROR_OK                    : Command accepted, processing has started
+ *      HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED : Device is not initialised
+ *      HD44780_LCD_ERROR_DEVICE_WRONG_STATE    : Initialisation or deinitialisation is already in progress
+ *      HD44780_LCD_ERROR_DEVICE_BUSY           : Device is already processing instructions
 */
 hd44780_lcd_error_t hd44780_lcd_deinit(void);
 
