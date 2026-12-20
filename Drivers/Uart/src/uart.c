@@ -316,7 +316,11 @@ uart_error_t uart_set_handle(const uint8_t id, uart_handle_t const * const handl
         return UART_ERROR_BUSY;
     }
 
-    uart_internal_state[id].config.handle = *handle;
+    /* Critical: prevent an ISR from reading a partially copied register handle. */
+    UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
+    {
+        uart_internal_state[id].config.handle = *handle;
+    }
     return UART_ERROR_OK;
 }
 
@@ -745,8 +749,13 @@ static uart_error_t uart_apply_config(const uint8_t id, const uart_config_t * co
     }
     *handle->UCSRB = ucsrb;
 
-    uart_internal_state[id].config = *config;
-    uart_internal_state[id].state = UART_STATE_READY;
+    /* Critical: publish the complete configuration and handle as one coherent
+     * state against RX/TX interrupts. */
+    UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
+    {
+        uart_internal_state[id].config = *config;
+        uart_internal_state[id].state = UART_STATE_READY;
+    }
     return UART_ERROR_OK;
 }
 
@@ -855,7 +864,11 @@ uart_error_t uart_set_tx_complete_callback(const uint8_t id, uart_tx_complete_ca
         return UART_ERROR_DEVICE_NOT_FOUND;
     }
 
-    uart_internal_state[id].tx_complete_callback = callback;
+    /* Critical: keep the function-pointer write atomic against the completion ISR. */
+    UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
+    {
+        uart_internal_state[id].tx_complete_callback = callback;
+    }
     return UART_ERROR_OK;
 }
 
