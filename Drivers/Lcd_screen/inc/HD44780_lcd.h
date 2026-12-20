@@ -213,11 +213,13 @@ hd44780_lcd_error_t hd44780_lcd_get_last_error(void);
 /**
  * @brief Initialises LCD screen using the given configuration data
  * @param[in] config    :   device configuration (readonly)
+ * @note Initialization is asynchronous: call hd44780_lcd_process() until the device is READY
+ *       or an error is reported.
  * @return hd44780_lcd_error_t
- *      HD44780_LCD_ERROR_OK                :   Operation succeeded
- *      HD44780_LCD_ERROR_NULL_POINTER      :   Given pointer is uninitialised
- *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
- *      HD44780_LCD_DEVICE_BUSY             :   Device is already processing instructions
+ *      HD44780_LCD_ERROR_OK                    : Configuration accepted, initialization started
+ *      HD44780_LCD_ERROR_NULL_POINTER          : Given pointer is uninitialised
+ *      HD44780_LCD_ERROR_DEVICE_WRONG_STATE    : Device is not in NOT_INITIALISED state
+ *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE     : Invalid enum value or 5x10 font with two lines
 */
 hd44780_lcd_error_t hd44780_lcd_init(hd44780_lcd_config_t const * const config);
 

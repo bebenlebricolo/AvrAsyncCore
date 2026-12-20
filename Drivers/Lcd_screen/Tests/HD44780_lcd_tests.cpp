@@ -302,6 +302,41 @@ TEST_F(LcdScreenTestFixtureOk, test_byte_handling)
     }
 }
 
+TEST_F(LcdScreenTestFixtureOk, test_init_rejects_invalid_config_enums)
+{
+    hd44780_lcd_driver_reset();
+    const internal_configuration_t initial_configuration = *internal_configuration;
+    hd44780_lcd_config_t configs[4U];
+    for (uint8_t i = 0U ; i < 4U ; i++)
+    {
+        ASSERT_EQ(HD44780_LCD_ERROR_OK, hd44780_lcd_get_default_config(&configs[i]));
+    }
+
+    configs[0].print_controls.entry_mode = static_cast<hd44780_lcd_entry_mode_t>(0xFFU);
+    configs[1].print_controls.font = static_cast<hd44780_lcd_font_t>(0xFFU);
+    configs[2].print_controls.lines_mode = static_cast<hd44780_lcd_lines_mode_t>(0xFFU);
+    configs[3].print_controls.font = HD44780_LCD_FONT_5x10;
+    configs[3].print_controls.lines_mode = HD44780_LCD_LINES_2_LINES;
+
+    for (uint8_t i = 0U ; i < 4U ; i++)
+    {
+        const auto error = hd44780_lcd_init(&configs[i]);
+        ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, error);
+        ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, hd44780_lcd_get_last_error());
+        ASSERT_EQ(HD44780_LCD_STATE_NOT_INITIALISED, hd44780_lcd_get_state());
+        ASSERT_TRUE(command_sequencer->process_command == process_command_idling);
+        ASSERT_FALSE(command_sequencer->nested_sequence_mode);
+        ASSERT_TRUE(command_sequencer_is_reset());
+    }
+
+    ASSERT_EQ(initial_configuration.i2c_address, internal_configuration->i2c_address);
+    ASSERT_EQ(initial_configuration.indexes.i2c, internal_configuration->indexes.i2c);
+    ASSERT_EQ(initial_configuration.indexes.timebase, internal_configuration->indexes.timebase);
+    ASSERT_EQ(initial_configuration.display.entry_mode, internal_configuration->display.entry_mode);
+    ASSERT_EQ(initial_configuration.display.small_font, internal_configuration->display.small_font);
+    ASSERT_EQ(initial_configuration.display.two_lines_mode, internal_configuration->display.two_lines_mode);
+}
+
 TEST_F(LcdScreenTestFixtureOk, test_initialisation_command)
 {
     stub_timings();

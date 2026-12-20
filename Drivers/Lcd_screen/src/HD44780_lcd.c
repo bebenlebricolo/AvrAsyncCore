@@ -95,6 +95,39 @@ static void record_device_failure(const hd44780_lcd_error_t error)
     }
 }
 
+static bool entry_mode_is_supported(const hd44780_lcd_entry_mode_t entry_mode)
+{
+    switch (entry_mode)
+    {
+        case HD44780_LCD_ENTRY_MODE_CURSOR_MOVE_LEFT:
+        case HD44780_LCD_ENTRY_MODE_CURSOR_MOVE_RIGHT:
+        case HD44780_LCD_ENTRY_MODE_DISPLAY_SHIFT_RIGHT:
+        case HD44780_LCD_ENTRY_MODE_DISPLAY_SHIFT_LEFT:
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+static bool display_format_is_supported(const hd44780_lcd_font_t font,
+                                        const hd44780_lcd_lines_mode_t lines_mode)
+{
+    if (((HD44780_LCD_FONT_5x8 != font) && (HD44780_LCD_FONT_5x10 != font))
+    || ((HD44780_LCD_LINES_1_LINE != lines_mode) && (HD44780_LCD_LINES_2_LINES != lines_mode)))
+    {
+        return false;
+    }
+
+    // HD44780 does not support a 5x10 font with two lines
+    if ((HD44780_LCD_FONT_5x10 == font) && (HD44780_LCD_LINES_2_LINES == lines_mode))
+    {
+        return false;
+    }
+
+    return true;
+}
+
 #ifndef UNIT_TESTING
 static
 #endif
@@ -222,6 +255,14 @@ hd44780_lcd_error_t hd44780_lcd_init(hd44780_lcd_config_t const * const config)
     if(HD44780_LCD_STATE_NOT_INITIALISED != internal_state)
     {
         last_error = HD44780_LCD_ERROR_DEVICE_WRONG_STATE;
+        return last_error;
+    }
+
+    if ((false == entry_mode_is_supported(config->print_controls.entry_mode))
+    || (false == display_format_is_supported(config->print_controls.font,
+                                             config->print_controls.lines_mode)))
+    {
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
         return last_error;
     }
 
@@ -387,16 +428,7 @@ hd44780_lcd_error_t hd44780_lcd_configure_display(hd44780_lcd_font_t p_font, hd4
         return err;
     }
 
-    if (((HD44780_LCD_FONT_5x8 != p_font) && (HD44780_LCD_FONT_5x10 != p_font))
-    || ((HD44780_LCD_LINES_1_LINE != p_line_mode) && (HD44780_LCD_LINES_2_LINES != p_line_mode)))
-    {
-        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
-        return last_error;
-    }
-
-    // This device does not accept 5x10 font and 2 lines mode at the same time
-    if((HD44780_LCD_FONT_5x10 == p_font)
-    && (HD44780_LCD_LINES_2_LINES == p_line_mode))
+    if (false == display_format_is_supported(p_font, p_line_mode))
     {
         last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
         return last_error;
@@ -453,17 +485,10 @@ hd44780_lcd_error_t hd44780_lcd_set_entry_mode(const hd44780_lcd_entry_mode_t en
         return err;
     }
 
-    switch (entry_mode)
+    if (false == entry_mode_is_supported(entry_mode))
     {
-        case HD44780_LCD_ENTRY_MODE_CURSOR_MOVE_LEFT:
-        case HD44780_LCD_ENTRY_MODE_CURSOR_MOVE_RIGHT:
-        case HD44780_LCD_ENTRY_MODE_DISPLAY_SHIFT_RIGHT:
-        case HD44780_LCD_ENTRY_MODE_DISPLAY_SHIFT_LEFT:
-            break;
-
-        default:
-            last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
-            return last_error;
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        return last_error;
     }
 
     internal_configuration.display.entry_mode = entry_mode;
