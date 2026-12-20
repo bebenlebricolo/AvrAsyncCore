@@ -234,6 +234,33 @@ public:
     CircularBuffer<i2c_error_t> i2c_error_collection;
 };
 
+TEST(hd44780_lcd_screen_api_tests, test_i2c_stub_rejected_writes_are_not_delivered)
+{
+    i2c_stub_clear();
+    uint8_t value = 0xA5U;
+
+    i2c_stub_force_error_on_next_calls(I2C_ERROR_DEVICE_NOT_FOUND);
+    EXPECT_EQ(I2C_ERROR_DEVICE_NOT_FOUND, i2c_write(0U, 0x27U, &value, 1U, 3U));
+    EXPECT_FALSE(i2c_stub_data_was_sent());
+
+    i2c_stub_force_error_on_next_calls(I2C_ERROR_OK);
+    i2c_stub_force_state(I2C_STATE_MASTER_TRANSMITTING);
+    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_write(0U, 0x27U, &value, 1U, 3U));
+    EXPECT_FALSE(i2c_stub_data_was_sent());
+
+    i2c_stub_force_state(I2C_STATE_READY);
+    ASSERT_EQ(I2C_ERROR_OK, i2c_write(0U, 0x27U, &value, 1U, 3U));
+
+    uint8_t sent_value = 0U;
+    bool is_new = false;
+    ASSERT_TRUE(i2c_stub_get_buffer_content(0U, &sent_value, &is_new));
+    EXPECT_TRUE(is_new);
+    EXPECT_EQ(value, sent_value);
+
+    i2c_stub_clear();
+    EXPECT_FALSE(i2c_stub_data_was_sent());
+}
+
 TEST(hd44780_lcd_screen_api_tests, test_default_config)
 {
     hd44780_lcd_driver_reset();

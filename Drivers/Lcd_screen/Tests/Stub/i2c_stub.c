@@ -42,6 +42,7 @@ static i2c_state_t forced_state = I2C_STATE_READY;
 
 void i2c_stub_clear(void)
 {
+    is_new = false;
     force_error_on_next_calls = false;
     next_error = I2C_ERROR_OK;
     forced_state = I2C_STATE_READY;
@@ -72,14 +73,19 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
     (void) target_address;
     (void) retries;
 
-    i2c_stub_buffer.buffer = buffer;
-    i2c_stub_buffer.length = length;
-    is_new = true;
+    if (I2C_STATE_READY != forced_state)
+    {
+        return I2C_ERROR_ALREADY_PROCESSING;
+    }
 
-    if(force_error_on_next_calls)
+    if ((force_error_on_next_calls) && (I2C_ERROR_OK != next_error))
     {
         return next_error;
     }
+
+    i2c_stub_buffer.buffer = buffer;
+    i2c_stub_buffer.length = length;
+    is_new = true;
     return I2C_ERROR_OK;
 }
 
