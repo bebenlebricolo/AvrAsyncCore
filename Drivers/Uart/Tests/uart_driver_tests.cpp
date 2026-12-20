@@ -188,17 +188,17 @@ TEST_F(UartTestFixture, DoubleSpeed115200WritesU2XAndUbrr16)
     EXPECT_TRUE(double_speed);
 }
 
-TEST_F(UartTestFixture, FrameFormat9E2IsWrittenAndReadBack)
+TEST_F(UartTestFixture, FrameFormat8E2IsWrittenAndReadBack)
 {
     ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
-    ASSERT_EQ(uart_set_character_size(INSTANCE_0, UART_CHAR_SIZE_9_BIT), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_character_size(INSTANCE_0, UART_CHAR_SIZE_8_BIT), UART_ERROR_OK);
     ASSERT_EQ(uart_set_parity(INSTANCE_0, UART_PARITY_EVEN), UART_ERROR_OK);
     ASSERT_EQ(uart_set_stop_bits(INSTANCE_0, UART_STOP_BITS_2), UART_ERROR_OK);
 
     const uart_register_stub_t & regs = uart_register_stub[INSTANCE_0];
-    /* async (UMSEL=00) | UCSZ[1:0]=11 | UPM=10 | USBS=1 -> 0x2E, UCSZ2 set in UCSRnB */
+    /* async (UMSEL=00) | UCSZ[1:0]=11 | UPM=10 | USBS=1 -> 0x2E, UCSZ2 clear for 8-bit */
     EXPECT_EQ(regs.ucsrc_reg, 0x2EU);
-    EXPECT_NE(regs.ucsrb_reg & UCSZ2_MSK, 0U);
+    EXPECT_EQ(regs.ucsrb_reg & UCSZ2_MSK, 0U);
 
     uart_char_size_t char_size = UART_CHAR_SIZE_5_BIT;
     uart_parity_t parity = UART_PARITY_NONE;
@@ -206,9 +206,58 @@ TEST_F(UartTestFixture, FrameFormat9E2IsWrittenAndReadBack)
     ASSERT_EQ(uart_get_character_size(INSTANCE_0, &char_size), UART_ERROR_OK);
     ASSERT_EQ(uart_get_parity(INSTANCE_0, &parity), UART_ERROR_OK);
     ASSERT_EQ(uart_get_stop_bits(INSTANCE_0, &stop_bits), UART_ERROR_OK);
-    EXPECT_EQ(char_size, UART_CHAR_SIZE_9_BIT);
+    EXPECT_EQ(char_size, UART_CHAR_SIZE_8_BIT);
     EXPECT_EQ(parity, UART_PARITY_EVEN);
     EXPECT_EQ(stop_bits, UART_STOP_BITS_2);
+}
+
+TEST_F(UartTestFixture, UnsupportedFrameConfigsAreRejectedWithoutWrites)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    const uart_register_stub_t & regs = uart_register_stub[INSTANCE_0];
+
+    EXPECT_EQ(uart_set_character_size(INSTANCE_0, UART_CHAR_SIZE_9_BIT), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_set_character_size(INSTANCE_0, static_cast<uart_char_size_t>(0xFFU)), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_set_parity(INSTANCE_0, static_cast<uart_parity_t>(0xFFU)), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_set_stop_bits(INSTANCE_0, static_cast<uart_stop_bits_t>(0xFFU)), UART_ERROR_INVALID_CONFIG);
+
+    uart_config_t unsupported = config;
+    unsupported.char_size = UART_CHAR_SIZE_9_BIT;
+    EXPECT_EQ(uart_reconfigure(INSTANCE_0, &unsupported), UART_ERROR_INVALID_CONFIG);
+
+    EXPECT_EQ(regs.ucsrc_reg, 0x06U);
+    EXPECT_EQ(regs.ucsrb_reg, RXEN_MSK | TXEN_MSK);
+    EXPECT_EQ(regs.ucsra_reg, 0U);
+    EXPECT_EQ(regs.ubrrl_reg, 103U);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].config.char_size, UART_CHAR_SIZE_8_BIT);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].config.parity, UART_PARITY_NONE);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].config.stop_bits, UART_STOP_BITS_1);
+
+    uart_handle_t handle_1 = {};
+    uart_register_stub_init_handle(INSTANCE_1, &handle_1);
+    unsupported.handle = handle_1;
+    EXPECT_EQ(uart_init(INSTANCE_1, &unsupported), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_internal_state[INSTANCE_1].state, UART_STATE_NOT_INITIALISED);
+    EXPECT_EQ(uart_register_stub[INSTANCE_1].ucsrc_reg, 0U);
+    EXPECT_EQ(uart_register_stub[INSTANCE_1].ucsrb_reg, 0U);
+    EXPECT_EQ(uart_register_stub[INSTANCE_1].ucsra_reg, 0U);
+    EXPECT_EQ(uart_register_stub[INSTANCE_1].ubrrl_reg, 0U);
+}
+
+TEST_F(UartTestFixture, InvalidBaudDoesNotPartiallyReconfigure)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+
+    uart_config_t reconfigured = config;
+    reconfigured.baudrate = 0UL;
+    EXPECT_EQ(uart_reconfigure(INSTANCE_0, &reconfigured), UART_ERROR_INVALID_CONFIG);
+
+    const uart_register_stub_t & regs = uart_register_stub[INSTANCE_0];
+    EXPECT_EQ(regs.ucsrc_reg, 0x06U);
+    EXPECT_EQ(regs.ucsrb_reg, RXEN_MSK | TXEN_MSK);
+    EXPECT_EQ(regs.ucsra_reg, 0U);
+    EXPECT_EQ(regs.ubrrl_reg, 103U);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].config.baudrate, 9600UL);
 }
 
 TEST_F(UartTestFixture, InterruptModeEnablesRxInterruptOnly)

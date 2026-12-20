@@ -33,7 +33,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
  * Transfers are non-blocking : transmit relies on an internal buffer drained either by uart_process()
  * (polling workflow) or by the UDRE interrupt (interrupt workflow), receive relies on a ring buffer
  * filled either by uart_isr_rx_handler() or by uart_process() and drained by the application.
- * MSPIM mode (datasheet §25) is out of scope.
+ * MSPIM mode (datasheet §25) and 9-bit/MPCM frames are out of scope. Configurations requesting
+ * 9-bit frames are rejected with UART_ERROR_INVALID_CONFIG because the payload API transports 8-bit bytes.
 */
 #ifndef UART_HEADER
 #define UART_HEADER
@@ -120,7 +121,7 @@ typedef enum
     UART_CHAR_SIZE_6_BIT = 0x1, /**< 6 data bits  (UCSZn = 001) */
     UART_CHAR_SIZE_7_BIT = 0x2, /**< 7 data bits  (UCSZn = 010) */
     UART_CHAR_SIZE_8_BIT = 0x3, /**< 8 data bits  (UCSZn = 011) */
-    UART_CHAR_SIZE_9_BIT = 0x7, /**< 9 data bits  (UCSZn = 111, sets UCSZn2) */
+    UART_CHAR_SIZE_9_BIT = 0x7, /**< 9 data bits (UCSZn = 111), rejected as unsupported by this payload API */
 } uart_char_size_t;
 
 /**
@@ -172,7 +173,7 @@ typedef struct
 typedef struct
 {
     uint32_t baudrate;          /**< Baud rate in bits per second, converted to UBRR using F_CPU (datasheet §24.4) */
-    uart_char_size_t char_size; /**< Number of data bits per frame                                             */
+    uart_char_size_t char_size; /**< Number of data bits per frame (5 to 8 supported; 9-bit rejected)          */
     uart_parity_t parity;       /**< Parity mode                                                               */
     uart_stop_bits_t stop_bits; /**< Number of stop bits                                                       */
     bool double_speed;          /**< Sets U2Xn : doubles the baud rate for a given UBRR (async mode only)      */
@@ -262,12 +263,13 @@ uart_error_t uart_get_baudrate(const uint8_t id, uint32_t * const baudrate);
 /**
  * @brief sets the character size (number of data bits per frame) of selected UART instance
  * @param[in]   id        : selected UART driver instance to be configured
- * @param[in]   char_size : number of data bits per frame (5 to 9)
+ * @param[in]   char_size : number of data bits per frame (5 to 8; 9-bit and unknown values are rejected)
  * @return uart_error_t :
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object (could not access to device's registers)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
  *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
+ *      UART_ERROR_INVALID_CONFIG   : Unsupported or unknown character size
 */
 uart_error_t uart_set_character_size(const uint8_t id, const uart_char_size_t char_size);
 
@@ -292,6 +294,7 @@ uart_error_t uart_get_character_size(const uint8_t id, uart_char_size_t * const 
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object (could not access to device's registers)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
  *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
+ *      UART_ERROR_INVALID_CONFIG   : Unknown parity mode
 */
 uart_error_t uart_set_parity(const uint8_t id, const uart_parity_t parity);
 
@@ -316,6 +319,7 @@ uart_error_t uart_get_parity(const uint8_t id, uart_parity_t * const parity);
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object (could not access to device's registers)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
  *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
+ *      UART_ERROR_INVALID_CONFIG   : Unknown stop-bit configuration
 */
 uart_error_t uart_set_stop_bits(const uint8_t id, const uart_stop_bits_t stop_bits);
 
@@ -396,7 +400,7 @@ uart_error_t uart_get_interrupt_mode(const uint8_t id, bool * const use_interrup
  *      UART_ERROR_NULL_HANDLE          : Uninitialised handle in config object
  *      UART_ERROR_DEVICE_NOT_FOUND     : Selected instance id does not exist in available instances
  *      UART_ERROR_ALREADY_INITIALISED  : Instance already initialised, use uart_reconfigure() instead
- *      UART_ERROR_INVALID_CONFIG       : Given baud rate cannot be represented with a 12-bit UBRR at F_CPU
+ *      UART_ERROR_INVALID_CONFIG       : Invalid baud/frame format, including unsupported 9-bit/MPCM mode
 */
 uart_error_t uart_init(const uint8_t id, const uart_config_t * const config);
 
@@ -411,7 +415,7 @@ uart_error_t uart_init(const uint8_t id, const uart_config_t * const config);
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
  *      UART_ERROR_NOT_INITIALISED  : Instance is not initialised, use uart_init() instead
  *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
- *      UART_ERROR_INVALID_CONFIG   : Given baud rate cannot be represented with a 12-bit UBRR at F_CPU
+ *      UART_ERROR_INVALID_CONFIG   : Invalid baud/frame format, including unsupported 9-bit/MPCM mode
 */
 uart_error_t uart_reconfigure(const uint8_t id, const uart_config_t * const config);
 

@@ -80,6 +80,39 @@ static inline bool is_tx_active(const uint8_t id)
 #endif
 }
 
+static inline bool is_char_size_supported(const uart_char_size_t char_size)
+{
+    switch (char_size)
+    {
+        case UART_CHAR_SIZE_5_BIT:
+        case UART_CHAR_SIZE_6_BIT:
+        case UART_CHAR_SIZE_7_BIT:
+        case UART_CHAR_SIZE_8_BIT:
+            return true;
+
+        default:
+            /* 9-bit frames and MPCM need payload support this API does not expose. */
+            return false;
+    }
+}
+
+static inline bool is_parity_supported(const uart_parity_t parity)
+{
+    return (parity == UART_PARITY_NONE) || (parity == UART_PARITY_EVEN) || (parity == UART_PARITY_ODD);
+}
+
+static inline bool is_stop_bits_supported(const uart_stop_bits_t stop_bits)
+{
+    return (stop_bits == UART_STOP_BITS_1) || (stop_bits == UART_STOP_BITS_2);
+}
+
+static inline bool is_config_supported(const uart_config_t * const config)
+{
+    return is_char_size_supported(config->char_size)
+        && is_parity_supported(config->parity)
+        && is_stop_bits_supported(config->stop_bits);
+}
+
 static inline bool is_handle_initialised(const uart_handle_t * const handle)
 {
     return (handle->UCSRA != 0) && (handle->UCSRB != 0) && (handle->UCSRC != 0)
@@ -387,6 +420,10 @@ uart_error_t uart_set_character_size(const uint8_t id, const uart_char_size_t ch
     {
         return UART_ERROR_BUSY;
     }
+    if (!is_char_size_supported(char_size))
+    {
+        return UART_ERROR_INVALID_CONFIG;
+    }
 
     /* UCSZn[2:0] is split across UCSRnB.UCSZn2 (bit 2) and UCSRnC.UCSZn[1:0] (bits 2:1) */
     const uint8_t ucsz = (uint8_t)char_size & 0x7U;
@@ -446,6 +483,10 @@ uart_error_t uart_set_parity(const uint8_t id, const uart_parity_t parity)
     {
         return UART_ERROR_BUSY;
     }
+    if (!is_parity_supported(parity))
+    {
+        return UART_ERROR_INVALID_CONFIG;
+    }
 
     *handle->UCSRC = (uint8_t)((*handle->UCSRC & (uint8_t)~UPM_MSK) | (((uint8_t)parity << UPM0_BIT) & UPM_MSK));
     uart_internal_state[id].config.parity = parity;
@@ -490,6 +531,10 @@ uart_error_t uart_set_stop_bits(const uint8_t id, const uart_stop_bits_t stop_bi
     if (is_tx_active(id))
     {
         return UART_ERROR_BUSY;
+    }
+    if (!is_stop_bits_supported(stop_bits))
+    {
+        return UART_ERROR_INVALID_CONFIG;
     }
 
     if (stop_bits == UART_STOP_BITS_2)
@@ -649,7 +694,20 @@ uart_error_t uart_get_interrupt_mode(const uint8_t id, bool * const use_interrup
 
 static uart_error_t uart_apply_config(const uint8_t id, const uart_config_t * const config)
 {
-    uart_handle_t * const handle = &uart_internal_state[id].config.handle;
+    const uart_handle_t * const handle = &config->handle;
+
+    /* Validate everything before touching hardware or publishing internal state. */
+    if (!is_config_supported(config))
+    {
+        return UART_ERROR_INVALID_CONFIG;
+    }
+
+    uint16_t ubrr = 0U;
+    const uart_error_t ubrr_error = uart_compute_ubrr(config->baudrate, config->double_speed, &ubrr);
+    if (ubrr_error != UART_ERROR_OK)
+    {
+        return ubrr_error;
+    }
 
     /* Frame format : asynchronous USART mode (UMSELn = 00, MSPIM out of scope), no clock polarity */
     uint8_t ucsrc = (uint8_t)(((uint8_t)config->char_size & 0x3U) << UCSZ0_BIT)
@@ -670,18 +728,10 @@ static uart_error_t uart_apply_config(const uint8_t id, const uart_config_t * co
     /* Status register A : only U2Xn is configurable here, MPCM stays off */
     *handle->UCSRA = config->double_speed ? U2X_MSK : 0U;
     uart_clear_tx_complete(handle);
-
-    /* Baud rate */
-    uint16_t ubrr = 0U;
-    const uart_error_t ubrr_error = uart_compute_ubrr(config->baudrate, config->double_speed, &ubrr);
-    if (ubrr_error != UART_ERROR_OK)
-    {
-        return ubrr_error;
-    }
     uart_write_ubrr(handle, ubrr);
 
     /* Control register B : enable receiver + transmitter, then RX interrupt if requested.
-       UDRIE stays off : it is enabled by uart_write() only while a transmission is ongoing */
+       UDRIE and TXCIE stay off until a transmission needs them. */
     uint8_t ucsrb = RXEN_MSK | TXEN_MSK;
     if (config->interrupt_enabled)
     {
@@ -714,9 +764,6 @@ uart_error_t uart_init(const uint8_t id, const uart_config_t * const config)
     {
         return UART_ERROR_NULL_HANDLE;
     }
-
-    /* Take ownership of the provided handle before applying the rest of the configuration */
-    uart_internal_state[id].config.handle = config->handle;
 
     const uart_error_t error = uart_apply_config(id, config);
     if (error != UART_ERROR_OK)
@@ -752,7 +799,6 @@ uart_error_t uart_reconfigure(const uint8_t id, const uart_config_t * const conf
         return UART_ERROR_BUSY;
     }
 
-    uart_internal_state[id].config.handle = config->handle;
     return uart_apply_config(id, config);
 }
 
