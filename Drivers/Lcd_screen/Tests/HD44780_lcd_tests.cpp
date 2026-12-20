@@ -48,7 +48,7 @@ struct CircularBuffer
     T* next()
     {
         T * out = nullptr;
-        if (index <= values.size() && values.size() != 0)
+        if ((values.size() != 0U) && (index < values.size()))
         {
             out = &(values[index]);
             ++index;
@@ -74,11 +74,13 @@ struct CircularBuffer
     void operator= (const std::vector<T>& other)
     {
         values = other;
+        index = 0;
     }
 
     void clear()
     {
         values.clear();
+        index = 0;
     }
 
     T* operator[](const size_t p_index)
@@ -90,6 +92,30 @@ protected:
     std::vector<T> values;
     size_t index = 0;
 };
+
+TEST(CircularBufferTest, AssignmentResetsIndexAndBoundsNext)
+{
+    CircularBuffer<int> buffer;
+    buffer = std::vector<int> {1, 2, 3, 4};
+    ASSERT_NE(nullptr, buffer.next());
+    ASSERT_NE(nullptr, buffer.next());
+
+    buffer = std::vector<int> {9, 8};
+    int* value = buffer.next();
+    ASSERT_NE(nullptr, value);
+    EXPECT_EQ(9, *value);
+
+    value = buffer.next();
+    ASSERT_NE(nullptr, value);
+    EXPECT_EQ(8, *value);
+
+    value = buffer.next();
+    ASSERT_NE(nullptr, value);
+    EXPECT_EQ(9, *value);
+
+    buffer.clear();
+    EXPECT_EQ(nullptr, buffer.next());
+}
 
 class LcdScreenTestFixtureBase : public ::testing::Test
 {
