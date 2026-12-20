@@ -1058,6 +1058,32 @@ uart_error_t uart_get_rx_error_flags(const uint8_t id, uart_rx_error_flags_t * c
 
     return UART_ERROR_OK;
 }
+
+uart_error_t uart_get_rx_overflow(const uint8_t id, bool * const overflowed)
+{
+    if (!is_valid_id(id))
+    {
+        return UART_ERROR_DEVICE_NOT_FOUND;
+    }
+    if (overflowed == NULL)
+    {
+        return UART_ERROR_NULL_POINTER;
+    }
+    if (!uart_internal_state[id].is_initialised)
+    {
+        return UART_ERROR_NOT_INITIALISED;
+    }
+
+    const uart_internal_state_t * const state = &uart_internal_state[id];
+    bool overflow = false;
+    UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
+    {
+        overflow = state->rx_overflow;
+    }
+
+    *overflowed = overflow;
+    return overflow ? UART_ERROR_BUFFER_FULL : UART_ERROR_OK;
+}
 #endif /* UART_IMPLEM_RX */
 
 /* #############################################################################################

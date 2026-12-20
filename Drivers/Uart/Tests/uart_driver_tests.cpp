@@ -622,7 +622,9 @@ TEST_F(UartTransferTestFixture, RxRingOverflowDropsByteAndWrapsAround)
     stub_clear_rxc(INSTANCE_0);
     ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
     EXPECT_EQ(available, UART_RX_BUFFER_SIZE);
-    EXPECT_TRUE(uart_internal_state[INSTANCE_0].rx_overflow);
+    bool overflowed = false;
+    EXPECT_EQ(uart_get_rx_overflow(INSTANCE_0, &overflowed), UART_ERROR_BUFFER_FULL);
+    EXPECT_TRUE(overflowed);
 
     /* all bytes come out in order despite the head wrap-around */
     for (uint16_t i = 0U; i < UART_RX_BUFFER_SIZE; i++)
@@ -635,7 +637,8 @@ TEST_F(UartTransferTestFixture, RxRingOverflowDropsByteAndWrapsAround)
     ASSERT_EQ(uart_flush_rx(INSTANCE_0), UART_ERROR_OK);
     ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
     EXPECT_EQ(available, 0U);
-    EXPECT_FALSE(uart_internal_state[INSTANCE_0].rx_overflow);
+    EXPECT_EQ(uart_get_rx_overflow(INSTANCE_0, &overflowed), UART_ERROR_OK);
+    EXPECT_FALSE(overflowed);
 }
 
 TEST_F(UartTransferTestFixture, RxReadHonoursMaxLength)
@@ -706,6 +709,18 @@ TEST_F(UartTransferTestFixture, RxFlushResetsWrapStateForNextByte)
     EXPECT_EQ(byte, 0x42U);
     ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
     EXPECT_EQ(available, 0U);
+}
+
+TEST_F(UartTransferTestFixture, RxOverflowGetterGuards)
+{
+    bool overflowed = true;
+    EXPECT_EQ(uart_get_rx_overflow(INVALID_ID, &overflowed), UART_ERROR_DEVICE_NOT_FOUND);
+    EXPECT_EQ(uart_get_rx_overflow(INSTANCE_1, &overflowed), UART_ERROR_NOT_INITIALISED);
+
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    EXPECT_EQ(uart_get_rx_overflow(INSTANCE_0, nullptr), UART_ERROR_NULL_POINTER);
+    EXPECT_EQ(uart_get_rx_overflow(INSTANCE_0, &overflowed), UART_ERROR_OK);
+    EXPECT_FALSE(overflowed);
 }
 
 TEST_F(UartTransferTestFixture, ProcessAndReadGuards)

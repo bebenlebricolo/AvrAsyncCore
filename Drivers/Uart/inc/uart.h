@@ -544,6 +544,7 @@ uart_error_t uart_rx_available(const uint8_t id, uint16_t * const count);
 
 /**
  * @brief discards all bytes currently held in the internal RX ring buffer
+ * @note Also clears the latched RX overflow reported by uart_get_rx_overflow().
  * @param[in]   id  : selected UART driver instance
  * @return uart_error_t :
  *      UART_ERROR_OK               : Operation succeeded
@@ -566,6 +567,22 @@ uart_error_t uart_flush_rx(const uint8_t id);
  *      UART_ERROR_NO_DATA          : RX ring buffer is empty, no flags latched
 */
 uart_error_t uart_get_rx_error_flags(const uint8_t id, uart_rx_error_flags_t * const flags);
+
+/**
+ * @brief returns whether a received byte was dropped because the RX ring buffer was full
+ * @details The overflow latch is set by the RX ISR/process and cleared by uart_flush_rx() or a
+ * lifecycle reset. This query does not clear it.
+ * @param[in]   id         : selected UART driver instance
+ * @param[out]  overflowed : true when at least one byte was dropped since the last clear
+ * @return uart_error_t :
+ *      UART_ERROR_OK               : No overflow is latched, overflowed is false
+ *      UART_ERROR_IMPLEM_DISABLED  : RX half was stripped at compile time (UART_IMPLEM_RX not defined)
+ *      UART_ERROR_NULL_POINTER     : Uninitialised pointer parameter
+ *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_NOT_INITIALISED  : Instance is not initialised
+ *      UART_ERROR_BUFFER_FULL      : Overflow is latched, overflowed is true
+*/
+uart_error_t uart_get_rx_overflow(const uint8_t id, bool * const overflowed);
 #endif /* UART_IMPLEM_RX */
 
 /* #############################################################################################
