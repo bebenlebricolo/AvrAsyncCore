@@ -1198,7 +1198,7 @@ void internal_command_shift_display(void)
                 break;
 
             case HD44780_LCD_DISPLAY_SHIFT_LEFT:
-                data_byte |= HD44780_LCD_CURSOR_OR_SHIFT_CURSOR_ONLY
+                data_byte |= HD44780_LCD_CURSOR_OR_SHIFT_SHIFT_ONLY
                           |  HD44780_LCD_CURSOR_OR_SHIFT_LEFT;
                 break;
 

@@ -741,6 +741,60 @@ TEST_F(LcdScreenTestFixtureOk, test_shift_display_preserves_left_parameter)
     ASSERT_EQ(HD44780_LCD_DISPLAY_SHIFT_LEFT, command_sequencer->parameters.shift);
 }
 
+TEST_F(LcdScreenTestFixtureOk, test_shift_display_left_command)
+{
+    const uint8_t expected_sent_data[4U] =
+    {
+        0x1c,
+        0x18,
+        0x8c,
+        0x88
+    };
+
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    stub_timings();
+    process_command();
+
+    error = hd44780_lcd_shift_display(HD44780_LCD_DISPLAY_SHIFT_LEFT);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    process_command();
+
+    ASSERT_EQ(sent_i2c_buffers.size(), 4U);
+    for (uint8_t i = 0U ; i < 4U ; i++)
+    {
+        EXPECT_EQ(sent_i2c_buffers[i], expected_sent_data[i]);
+    }
+}
+
+TEST_F(LcdScreenTestFixtureOk, test_shift_display_right_command)
+{
+    const uint8_t expected_sent_data[4U] =
+    {
+        0x1c,
+        0x18,
+        0xcc,
+        0xc8
+    };
+
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    stub_timings();
+    process_command();
+
+    error = hd44780_lcd_shift_display(HD44780_LCD_DISPLAY_SHIFT_RIGHT);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    process_command();
+
+    ASSERT_EQ(sent_i2c_buffers.size(), 4U);
+    for (uint8_t i = 0U ; i < 4U ; i++)
+    {
+        EXPECT_EQ(sent_i2c_buffers[i], expected_sent_data[i]);
+    }
+}
+
 TEST_F(LcdScreenTestFixtureOk, test_shift_display_rejects_invalid_direction)
 {
     auto error = hd44780_lcd_init(&config);
