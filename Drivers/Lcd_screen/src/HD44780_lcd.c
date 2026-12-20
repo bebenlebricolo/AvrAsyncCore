@@ -331,7 +331,7 @@ hd44780_lcd_error_t hd44780_lcd_set_display_on_off(const bool enabled)
 
     // Update commands sequencer to handle the initialisation command at next process() call
     internal_state = HD44780_LCD_STATE_PROCESSING;
-    reset_command_sequencer(false);
+    reset_command_sequencer(true);
     command_sequencer.process_command = internal_command_handle_display_controls;
 
     last_error = HD44780_LCD_ERROR_OK;
