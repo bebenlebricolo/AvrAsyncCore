@@ -69,6 +69,17 @@ static inline bool is_valid_id(const uint8_t id)
     return id < UART_DEVICES_COUNT;
 }
 
+static inline bool is_tx_active(const uint8_t id)
+{
+#ifdef UART_IMPLEM_TX
+    const uart_internal_state_t * const state = &uart_internal_state[id];
+    return (state->state == UART_STATE_TX_BUSY) || (state->tx_buffer.count > 0U);
+#else
+    (void) id;
+    return false;
+#endif
+}
+
 static inline bool is_handle_initialised(const uart_handle_t * const handle)
 {
     return (handle->UCSRA != 0) && (handle->UCSRB != 0) && (handle->UCSRC != 0)
@@ -231,6 +242,10 @@ uart_error_t uart_set_handle(const uint8_t id, uart_handle_t const * const handl
     {
         return UART_ERROR_NULL_HANDLE;
     }
+    if (is_tx_active(id))
+    {
+        return UART_ERROR_BUSY;
+    }
 
     uart_internal_state[id].config.handle = *handle;
     return UART_ERROR_OK;
@@ -271,6 +286,11 @@ uart_error_t uart_set_baudrate(const uint8_t id, const uint32_t baudrate)
     if (!is_handle_initialised(handle))
     {
         return UART_ERROR_NULL_HANDLE;
+    }
+
+    if (is_tx_active(id))
+    {
+        return UART_ERROR_BUSY;
     }
 
     /* UBRR depends on the current U2Xn setting : read it back from hardware */
@@ -328,6 +348,11 @@ uart_error_t uart_set_character_size(const uint8_t id, const uart_char_size_t ch
         return UART_ERROR_NULL_HANDLE;
     }
 
+    if (is_tx_active(id))
+    {
+        return UART_ERROR_BUSY;
+    }
+
     /* UCSZn[2:0] is split across UCSRnB.UCSZn2 (bit 2) and UCSRnC.UCSZn[1:0] (bits 2:1) */
     const uint8_t ucsz = (uint8_t)char_size & 0x7U;
 
@@ -382,6 +407,11 @@ uart_error_t uart_set_parity(const uint8_t id, const uart_parity_t parity)
         return UART_ERROR_NULL_HANDLE;
     }
 
+    if (is_tx_active(id))
+    {
+        return UART_ERROR_BUSY;
+    }
+
     *handle->UCSRC = (uint8_t)((*handle->UCSRC & (uint8_t)~UPM_MSK) | (((uint8_t)parity << UPM0_BIT) & UPM_MSK));
     uart_internal_state[id].config.parity = parity;
 
@@ -420,6 +450,11 @@ uart_error_t uart_set_stop_bits(const uint8_t id, const uart_stop_bits_t stop_bi
     if (!is_handle_initialised(handle))
     {
         return UART_ERROR_NULL_HANDLE;
+    }
+
+    if (is_tx_active(id))
+    {
+        return UART_ERROR_BUSY;
     }
 
     if (stop_bits == UART_STOP_BITS_2)
@@ -467,6 +502,11 @@ uart_error_t uart_set_double_speed(const uint8_t id, const bool double_speed)
     if (!is_handle_initialised(handle))
     {
         return UART_ERROR_NULL_HANDLE;
+    }
+
+    if (is_tx_active(id))
+    {
+        return UART_ERROR_BUSY;
     }
 
     if (double_speed)
@@ -521,6 +561,11 @@ uart_error_t uart_set_interrupt_mode(const uint8_t id, const bool use_interrupts
     if (!is_handle_initialised(handle))
     {
         return UART_ERROR_NULL_HANDLE;
+    }
+
+    if (is_tx_active(id))
+    {
+        return UART_ERROR_BUSY;
     }
 
     if (use_interrupts)
@@ -665,6 +710,10 @@ uart_error_t uart_reconfigure(const uint8_t id, const uart_config_t * const conf
     if (!is_handle_initialised(&config->handle))
     {
         return UART_ERROR_NULL_HANDLE;
+    }
+    if (is_tx_active(id))
+    {
+        return UART_ERROR_BUSY;
     }
 
     uart_internal_state[id].config.handle = config->handle;

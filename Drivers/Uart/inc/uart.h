@@ -214,6 +214,7 @@ uart_error_t uart_get_default_config(uart_config_t * const config);
  *      UART_ERROR_NULL_POINTER     : Uninitialised pointer parameter
  *      UART_ERROR_NULL_HANDLE      : Given handle is not initialised with real addresses
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
 */
 uart_error_t uart_set_handle(const uint8_t id, uart_handle_t const * const handle);
 
@@ -241,6 +242,7 @@ uart_error_t uart_get_handle(const uint8_t id, uart_handle_t * const handle);
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object (could not access to device's registers)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
  *      UART_ERROR_INVALID_CONFIG   : Given baud rate cannot be represented with a 12-bit UBRR at F_CPU
 */
 uart_error_t uart_set_baudrate(const uint8_t id, const uint32_t baudrate);
@@ -265,6 +267,7 @@ uart_error_t uart_get_baudrate(const uint8_t id, uint32_t * const baudrate);
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object (could not access to device's registers)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
 */
 uart_error_t uart_set_character_size(const uint8_t id, const uart_char_size_t char_size);
 
@@ -288,6 +291,7 @@ uart_error_t uart_get_character_size(const uint8_t id, uart_char_size_t * const 
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object (could not access to device's registers)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
 */
 uart_error_t uart_set_parity(const uint8_t id, const uart_parity_t parity);
 
@@ -311,6 +315,7 @@ uart_error_t uart_get_parity(const uint8_t id, uart_parity_t * const parity);
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object (could not access to device's registers)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
 */
 uart_error_t uart_set_stop_bits(const uint8_t id, const uart_stop_bits_t stop_bits);
 
@@ -334,6 +339,7 @@ uart_error_t uart_get_stop_bits(const uint8_t id, uart_stop_bits_t * const stop_
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object (could not access to device's registers)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
 */
 uart_error_t uart_set_double_speed(const uint8_t id, const bool double_speed);
 
@@ -358,6 +364,7 @@ uart_error_t uart_get_double_speed(const uint8_t id, bool * const double_speed);
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object (could not access to device's registers)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_BUSY             : A transmission is ongoing, mode cannot change mid-transfer
 */
 uart_error_t uart_set_interrupt_mode(const uint8_t id, const bool use_interrupts);
 
@@ -403,12 +410,14 @@ uart_error_t uart_init(const uint8_t id, const uart_config_t * const config);
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
  *      UART_ERROR_NOT_INITIALISED  : Instance is not initialised, use uart_init() instead
+ *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
  *      UART_ERROR_INVALID_CONFIG   : Given baud rate cannot be represented with a 12-bit UBRR at F_CPU
 */
 uart_error_t uart_reconfigure(const uint8_t id, const uart_config_t * const config);
 
 /**
  * @brief restores selected peripheral's configuration back to default and disables it
+ * @note Any ongoing transmission is cancelled, its buffer is reset and no completion callback is fired.
  * @param[in]   id      : selected UART driver instance to be configured
  * @return uart_error_t :
  *      UART_ERROR_OK               : Operation succeeded

@@ -358,6 +358,69 @@ TEST_F(UartTransferTestFixture, TxWriteGuards)
     EXPECT_EQ(uart_write(INSTANCE_0, payload, UART_TX_BUFFER_SIZE), UART_ERROR_OK); /* max size accepted */
 }
 
+TEST_F(UartTransferTestFixture, ConfigurationChangesDuringTxAreRejected)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    const uint8_t payload[] = { 'A' };
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
+
+    uart_config_t reconfigured = config;
+    reconfigured.baudrate = 19200UL;
+    EXPECT_EQ(uart_set_handle(INSTANCE_0, &handle), UART_ERROR_BUSY);
+    EXPECT_EQ(uart_set_baudrate(INSTANCE_0, 19200UL), UART_ERROR_BUSY);
+    EXPECT_EQ(uart_set_character_size(INSTANCE_0, UART_CHAR_SIZE_8_BIT), UART_ERROR_BUSY);
+    EXPECT_EQ(uart_set_parity(INSTANCE_0, UART_PARITY_NONE), UART_ERROR_BUSY);
+    EXPECT_EQ(uart_set_stop_bits(INSTANCE_0, UART_STOP_BITS_1), UART_ERROR_BUSY);
+    EXPECT_EQ(uart_set_double_speed(INSTANCE_0, true), UART_ERROR_BUSY);
+    EXPECT_EQ(uart_set_interrupt_mode(INSTANCE_0, true), UART_ERROR_BUSY);
+    EXPECT_EQ(uart_reconfigure(INSTANCE_0, &reconfigured), UART_ERROR_BUSY);
+
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].state, UART_STATE_TX_BUSY);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 1U);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].config.baudrate, 9600UL);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ubrrl_reg, 103U);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ucsrb_reg, RXEN_MSK | TXEN_MSK);
+
+    /* Deinit is the explicit cancellation path and leaves no pending callback. */
+    ASSERT_EQ(uart_deinit(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].state, UART_STATE_NOT_INITIALISED);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 0U);
+    EXPECT_FALSE(uart_internal_state[INSTANCE_0].tx_complete_pending);
+}
+
+TEST_F(UartTransferTestFixture, ReconfigureAfterTxCompletionIsAccepted)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    const uint8_t payload[] = { 'A' };
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
+
+    uart_config_t reconfigured = config;
+    reconfigured.baudrate = 19200UL;
+    EXPECT_EQ(uart_reconfigure(INSTANCE_0, &reconfigured), UART_ERROR_BUSY);
+
+    stub_set_udre(INSTANCE_0);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    ASSERT_EQ(uart_reconfigure(INSTANCE_0, &reconfigured), UART_ERROR_OK);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ubrrl_reg, 51U);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].state, UART_STATE_READY);
+}
+
+TEST_F(UartTransferTestFixture, InterruptModeChangeDuringTxIsRejected)
+{
+    config.interrupt_enabled = true;
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    stub_set_udre(INSTANCE_0);
+
+    const uint8_t payload[] = { 'A' };
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
+    EXPECT_EQ(uart_set_interrupt_mode(INSTANCE_0, false), UART_ERROR_BUSY);
+    EXPECT_TRUE(uart_internal_state[INSTANCE_0].config.interrupt_enabled);
+
+    uart_isr_udre_handler(INSTANCE_0);
+    ASSERT_EQ(uart_set_interrupt_mode(INSTANCE_0, false), UART_ERROR_OK);
+    EXPECT_FALSE(uart_internal_state[INSTANCE_0].config.interrupt_enabled);
+}
+
 TEST_F(UartTransferTestFixture, TxUdreInterruptDrainsBuffer)
 {
     config.interrupt_enabled = true;
