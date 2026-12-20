@@ -765,6 +765,25 @@ TEST_F(UartTransferTestFixture, RxOverflowGetterGuards)
     EXPECT_FALSE(overflowed);
 }
 
+TEST_F(UartTransferTestFixture, TransferStatusGuardsRequireInit)
+{
+    uint16_t count = 0U;
+    uart_rx_error_flags_t flags = {};
+    bool busy = false;
+
+    EXPECT_EQ(uart_flush_rx(INSTANCE_1), UART_ERROR_NOT_INITIALISED);
+    EXPECT_EQ(uart_rx_available(INSTANCE_1, &count), UART_ERROR_NOT_INITIALISED);
+    EXPECT_EQ(uart_get_rx_error_flags(INSTANCE_1, &flags), UART_ERROR_NOT_INITIALISED);
+    EXPECT_EQ(uart_is_tx_busy(INSTANCE_1, &busy), UART_ERROR_NOT_INITIALISED);
+    EXPECT_EQ(uart_is_tx_busy(INSTANCE_0, nullptr), UART_ERROR_NULL_POINTER);
+}
+
+TEST_F(UartTransferTestFixture, TxCallbackMayBeRegisteredBeforeInit)
+{
+    ASSERT_EQ(uart_set_tx_complete_callback(INSTANCE_1, test_tx_complete_callback), UART_ERROR_OK);
+    EXPECT_EQ(uart_internal_state[INSTANCE_1].tx_complete_callback, test_tx_complete_callback);
+}
+
 TEST_F(UartTransferTestFixture, ProcessAndReadGuards)
 {
     const uint8_t payload[] = { 'A' };

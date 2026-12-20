@@ -929,6 +929,10 @@ uart_error_t uart_is_tx_busy(const uint8_t id, bool * const busy)
     {
         return UART_ERROR_NULL_POINTER;
     }
+    if (!uart_internal_state[id].is_initialised)
+    {
+        return UART_ERROR_NOT_INITIALISED;
+    }
 
     *busy = (uart_internal_state[id].state == UART_STATE_TX_BUSY);
     return UART_ERROR_OK;
@@ -1025,6 +1029,10 @@ uart_error_t uart_rx_available(const uint8_t id, uint16_t * const count)
     {
         return UART_ERROR_NULL_POINTER;
     }
+    if (!uart_internal_state[id].is_initialised)
+    {
+        return UART_ERROR_NOT_INITIALISED;
+    }
 
     UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
     {
@@ -1038,6 +1046,10 @@ uart_error_t uart_flush_rx(const uint8_t id)
     if (!is_valid_id(id))
     {
         return UART_ERROR_DEVICE_NOT_FOUND;
+    }
+    if (!uart_internal_state[id].is_initialised)
+    {
+        return UART_ERROR_NOT_INITIALISED;
     }
 
     uart_internal_state_t * const state = &uart_internal_state[id];
@@ -1063,6 +1075,10 @@ uart_error_t uart_get_rx_error_flags(const uint8_t id, uart_rx_error_flags_t * c
     if (flags == NULL)
     {
         return UART_ERROR_NULL_POINTER;
+    }
+    if (!uart_internal_state[id].is_initialised)
+    {
+        return UART_ERROR_NOT_INITIALISED;
     }
 
     const uart_internal_state_t * const state = &uart_internal_state[id];

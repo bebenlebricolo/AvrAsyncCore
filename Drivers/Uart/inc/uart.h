@@ -440,11 +440,11 @@ uart_error_t uart_get_state(const uint8_t id, uart_state_t * const state);
 /**
  * @brief registers a callback fired each time a non-blocking transmission (uart_write) completes on selected instance
  * @note The callback is deferred to uart_process() in main-loop context, including in interrupt mode.
+ * Registration is allowed before uart_init() because it only stores the function pointer.
  * @param[in]   id       : selected UART driver instance
  * @param[in]   callback : callback to be called on transmission completion (may be NULL to unregister)
  * @return uart_error_t :
  *      UART_ERROR_OK               : Operation succeeded
- *      UART_ERROR_NULL_POINTER     : Uninitialised pointer parameter is not expected here, NULL callback unregisters
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
 */
 uart_error_t uart_set_tx_complete_callback(const uint8_t id, uart_tx_complete_callback_t callback);
@@ -497,6 +497,7 @@ uart_error_t uart_write(const uint8_t id, const uint8_t * const buffer, const ui
  *      UART_ERROR_IMPLEM_DISABLED  : TX half was stripped at compile time (UART_IMPLEM_TX not defined)
  *      UART_ERROR_NULL_POINTER     : Uninitialised pointer parameter
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_NOT_INITIALISED  : Instance is not initialised
 */
 uart_error_t uart_is_tx_busy(const uint8_t id, bool * const busy);
 #endif /* UART_IMPLEM_TX */
@@ -540,6 +541,7 @@ uart_error_t uart_read_byte(const uint8_t id, uint8_t * const byte);
  *      UART_ERROR_IMPLEM_DISABLED  : RX half was stripped at compile time (UART_IMPLEM_RX not defined)
  *      UART_ERROR_NULL_POINTER     : Uninitialised pointer parameter
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_NOT_INITIALISED  : Instance is not initialised
 */
 uart_error_t uart_rx_available(const uint8_t id, uint16_t * const count);
 
@@ -551,6 +553,7 @@ uart_error_t uart_rx_available(const uint8_t id, uint16_t * const count);
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_IMPLEM_DISABLED  : RX half was stripped at compile time (UART_IMPLEM_RX not defined)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_NOT_INITIALISED  : Instance is not initialised
 */
 uart_error_t uart_flush_rx(const uint8_t id);
 
@@ -565,6 +568,7 @@ uart_error_t uart_flush_rx(const uint8_t id);
  *      UART_ERROR_IMPLEM_DISABLED  : RX half was stripped at compile time (UART_IMPLEM_RX not defined)
  *      UART_ERROR_NULL_POINTER     : Uninitialised pointer parameter
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_NOT_INITIALISED  : Instance is not initialised
  *      UART_ERROR_NO_DATA          : RX ring buffer is empty, no flags latched
 */
 uart_error_t uart_get_rx_error_flags(const uint8_t id, uart_rx_error_flags_t * const flags);
