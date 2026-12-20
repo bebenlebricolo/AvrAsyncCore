@@ -4,11 +4,18 @@ Static review of `inc/HD44780_lcd.h`, `inc/HD44780_lcd_private.h`,
 `src/HD44780_lcd.c` (1216 lines, I2C backpack PCF8574, 4-bit mode) and `Tests/`.
 Findings sorted by severity.
 
+## Merge status — 2026-12-20
+
+The LCD fix pass is merged on `main` via PR #50 (`e8cf753`). All scoped LCD
+findings are therefore **FIXED ON MAIN**. The branch section below is retained
+as the validation snapshot; target validation and residual stub limits are
+unchanged.
+
 ## LCD fix pass status — 2026-12-20
 
 Branch `lcd_driver_fixes_after_analysis` at `c23e2ad`, based on `main` at
-`a89a3df` (PR #49 merged), is the current status authority for this component.
-It resolves every previously open finding below and the follow-up findings
+`a89a3df` (PR #49 merged), is retained as the validation snapshot; the merge
+status above is the current authority. It resolves every previously open finding below and the follow-up findings
 added during validation. **LCD-M8**, **LCD-M9** and **LCD-N8–N14** are new and
 excluded from the original severity counts. The original findings, references
 and severity counts remain unchanged as a historical snapshot.

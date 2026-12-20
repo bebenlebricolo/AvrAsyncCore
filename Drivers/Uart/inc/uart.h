@@ -619,8 +619,8 @@ void uart_isr_rx_handler(const uint8_t id);
 
 /**
  * @brief data register empty interrupt handler, to be called from ISR(USARTn_UDRE_vect) of the matching instance.
- * Pushes the next pending TX byte into UDRn. After the last byte, disables UDRIE and arms TXCIE;
- * the TXC handler then completes the frame and queues the main-context notification.
+ * Pushes the next pending TX byte into UDRn. After the last byte, disables UDRIE. In wait_for_txc
+ * mode it also arms TXCIE for the TXC handler; legacy mode completes immediately without TXCIE.
  * Never blocks; the application callback is deferred to uart_process().
  * @param[in]   id  : selected UART driver instance (0 for USART0, 1 for USART1)
 */
