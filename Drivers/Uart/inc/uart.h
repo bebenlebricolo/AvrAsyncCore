@@ -180,6 +180,8 @@ typedef struct
     bool interrupt_enabled;     /**< Use the interrupt-based workflow (RX ISR always, UDRE ISR while transmitting)
                                      or polling via uart_process(). UDRIE is managed dynamically by the driver
                                      and only enabled while a transmission is ongoing */
+    bool wait_for_txc;          /**< false: legacy READY after the last UDR load; true: wait for TXC frame completion.
+                                     True requires ISR(USARTn_TX_vect) in interrupt mode and uart_process() for callbacks. */
     uart_handle_t handle;       /**< Handle which will be used to effectively interact with peripheral         */
 } uart_config_t;
 
@@ -216,6 +218,7 @@ uart_error_t uart_get_default_config(uart_config_t * const config);
  *      UART_ERROR_NULL_HANDLE      : Given handle is not initialised with real addresses
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
  *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
+ *      UART_ERROR_ALREADY_INITIALISED : Handle is wired; deinit before replacing it
 */
 uart_error_t uart_set_handle(const uint8_t id, uart_handle_t const * const handle);
 
@@ -237,6 +240,7 @@ uart_error_t uart_get_handle(const uint8_t id, uart_handle_t * const handle);
 
 /**
  * @brief sets the baud rate of selected UART instance (converted to UBRRn using F_CPU and the current double speed setting)
+ * @note UBRR is truncated toward zero; use uart_get_baudrate() to inspect the effective rate and its error.
  * @param[in]   id       : selected UART driver instance to be configured
  * @param[in]   baudrate : baud rate in bits per second
  * @return uart_error_t :
@@ -375,6 +379,7 @@ uart_error_t uart_set_interrupt_mode(const uint8_t id, const bool use_interrupts
 
 /**
  * @brief reads selected instance processing mode : either interrupt-based or polling-based
+ * @note Returns the configured mode, including in TX-only builds where RXCIE is not implemented.
  * @param[in]    id             : selected UART driver instance to be configured
  * @param[out]   use_interrupts : tells whether driver is used in interrupt-based processing mode or polling mode
  * @return uart_error_t :
@@ -407,6 +412,8 @@ uart_error_t uart_init(const uint8_t id, const uart_config_t * const config);
 
 /**
  * @brief reconfigures an already initialised instance with a new configuration object (peripheral is kept enabled)
+ * @note The register handle must match the current one; deinit before changing peripherals.
+ *       The RX ring and overflow latch are preserved; call uart_flush_rx() to discard old-frame data.
  * @param[in]   id      : selected UART driver instance to be configured
  * @param[in]   config  : configuration representation used to configure physical USART peripheral
  * @return uart_error_t :
@@ -416,7 +423,7 @@ uart_error_t uart_init(const uint8_t id, const uart_config_t * const config);
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
  *      UART_ERROR_NOT_INITIALISED  : Instance is not initialised, use uart_init() instead
  *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
- *      UART_ERROR_INVALID_CONFIG   : Invalid baud/frame format, including unsupported 9-bit/MPCM mode
+ *      UART_ERROR_INVALID_CONFIG   : Invalid baud/frame format, unsupported 9-bit/MPCM mode, or handle mismatch
 */
 uart_error_t uart_reconfigure(const uint8_t id, const uart_config_t * const config);
 
@@ -428,6 +435,7 @@ uart_error_t uart_reconfigure(const uint8_t id, const uart_config_t * const conf
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
+ *      UART_ERROR_NOT_INITIALISED  : Instance is not initialised
 */
 uart_error_t uart_deinit(const uint8_t id);
 
@@ -463,7 +471,8 @@ uart_error_t uart_set_tx_complete_callback(const uint8_t id, uart_tx_complete_ca
  * when the polling workflow is used (interrupt_enabled = false). Pushes at most one pending TX byte into
  * UDRn when UDRE is set and/or pulls one received byte from UDRn into the RX ring buffer when RXC is set.
  * In interrupt-based workflow the ISR handlers advance RX/TX and this function only pumps deferred
- * TX complete callbacks. In polling workflow it also advances the RX/TX state machines and checks TXC.
+ * TX complete callbacks. In polling workflow it also advances the RX/TX state machines and checks TXC
+ * when wait_for_txc is enabled.
  * @param[in]   id  : selected UART driver instance
  * @return uart_error_t :
  *      UART_ERROR_OK               : Operation succeeded (or nothing to do)
@@ -476,9 +485,10 @@ uart_error_t uart_process(const uint8_t id);
 /**
  * @brief starts a non-blocking transmission of the given buffer on selected instance.
  * @details The buffer is copied into the internal TX buffer; bytes are then pushed to UDRn one by one,
- * either by uart_process() (polling) or by the UDRE interrupt (interrupt mode). Once the last byte has
- * been written to UDRn, the driver waits for TXC before returning to READY; this flag indicates that the
- * complete frame has been shifted out. The completion notification is then deferred to uart_process().
+ * either by uart_process() (polling) or by the UDRE interrupt (interrupt mode). With wait_for_txc=false
+ * (default), the driver returns to READY after the last UDR load, preserving the legacy contract. With
+ * wait_for_txc=true, it waits for TXC indicating the complete frame shifted out. In both modes the
+ * completion notification is deferred to uart_process().
  * @param[in]   id     : selected UART driver instance
  * @param[in]   buffer : pointer to the payload to be sent
  * @param[in]   length : number of bytes to send (shall be <= UART_TX_BUFFER_SIZE)
@@ -496,7 +506,7 @@ uart_error_t uart_write(const uint8_t id, const uint8_t * const buffer, const ui
 /**
  * @brief tells whether a non-blocking transmission started with uart_write() is still ongoing
  * @param[in]   id   : selected UART driver instance
- * @param[out]  busy : true until TXC reports that the complete frame has been shifted out
+ * @param[out]  busy : true while a transfer is ongoing; in wait_for_txc mode, until the complete frame shifts out
  * @return uart_error_t :
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_IMPLEM_DISABLED  : TX half was stripped at compile time (UART_IMPLEM_TX not defined)
@@ -616,9 +626,9 @@ void uart_isr_rx_handler(const uint8_t id);
 void uart_isr_udre_handler(const uint8_t id);
 
 /**
- * @brief transmit complete interrupt handler, to be called from ISR(USARTn_TX_vect) of the matching instance.
- * Consumes TXC after the complete frame has shifted out, returns the instance to READY and queues the
- * main-context completion notification. Never blocks.
+ * @brief transmit complete interrupt handler, to be called from ISR(USARTn_TX_vect) of the matching instance
+ * when wait_for_txc is enabled. Consumes TXC after the complete frame has shifted out, returns the instance
+ * to READY and queues the main-context completion notification. Never blocks.
  * @param[in]   id  : selected UART driver instance (0 for USART0, 1 for USART1)
 */
 void uart_isr_tx_handler(const uint8_t id);

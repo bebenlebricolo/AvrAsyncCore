@@ -69,6 +69,7 @@ TEST_F(UartTestFixture, DefaultConfigIs9600_8N1_NormalSpeed_Polling)
     EXPECT_EQ(def.stop_bits, UART_STOP_BITS_1);
     EXPECT_FALSE(def.double_speed);
     EXPECT_FALSE(def.interrupt_enabled);
+    EXPECT_FALSE(def.wait_for_txc);
 }
 
 TEST_F(UartTestFixture, DefaultConfigRejectsNullPointer)
@@ -332,6 +333,55 @@ TEST_F(UartTestFixture, ReconfigureRequiresInitFirst)
     EXPECT_EQ(uart_reconfigure(INSTANCE_0, nullptr), UART_ERROR_NULL_POINTER);
 }
 
+TEST_F(UartTestFixture, HandleReplacementRequiresDeinit)
+{
+    config.interrupt_enabled = true;
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+
+    uart_handle_t handle_1 = {};
+    uart_register_stub_init_handle(INSTANCE_1, &handle_1);
+    EXPECT_EQ(uart_set_handle(INSTANCE_0, &handle_1), UART_ERROR_ALREADY_INITIALISED);
+
+    uart_config_t cross_handle = config;
+    cross_handle.handle = handle_1;
+    EXPECT_EQ(uart_reconfigure(INSTANCE_0, &cross_handle), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].config.handle.UCSRA, handle.UCSRA);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ucsrb_reg & RXCIE_MSK, RXCIE_MSK);
+
+    ASSERT_EQ(uart_deinit(INSTANCE_0), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_handle(INSTANCE_0, &handle_1), UART_ERROR_OK);
+    config.handle = handle_1;
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ucsrb_reg, 0U);
+    EXPECT_EQ(uart_register_stub[INSTANCE_1].ucsrb_reg, RXEN_MSK | TXEN_MSK | RXCIE_MSK);
+}
+
+TEST_F(UartTestFixture, DeinitRequiresInit)
+{
+    uart_handle_t handle_1 = {};
+    uart_register_stub_init_handle(INSTANCE_1, &handle_1);
+    ASSERT_EQ(uart_set_handle(INSTANCE_1, &handle_1), UART_ERROR_OK);
+
+    EXPECT_EQ(uart_deinit(INSTANCE_1), UART_ERROR_NOT_INITIALISED);
+    EXPECT_EQ(uart_register_stub[INSTANCE_1].ucsrb_reg, 0U);
+}
+
+TEST_F(UartTestFixture, InterruptModeGetterUsesConfiguredMode)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_interrupt_mode(INSTANCE_0, true), UART_ERROR_OK);
+    uart_register_stub[INSTANCE_0].ucsrb_reg &= (uint8_t)~RXCIE_MSK;
+
+    bool use_interrupts = false;
+    ASSERT_EQ(uart_get_interrupt_mode(INSTANCE_0, &use_interrupts), UART_ERROR_OK);
+    EXPECT_TRUE(use_interrupts);
+
+    ASSERT_EQ(uart_set_interrupt_mode(INSTANCE_0, false), UART_ERROR_OK);
+    uart_register_stub[INSTANCE_0].ucsrb_reg |= RXCIE_MSK;
+    ASSERT_EQ(uart_get_interrupt_mode(INSTANCE_0, &use_interrupts), UART_ERROR_OK);
+    EXPECT_FALSE(use_interrupts);
+}
+
 TEST_F(UartTestFixture, DeinitClearsRegistersAndState)
 {
     ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
@@ -379,6 +429,7 @@ protected:
     {
         UartTestFixture::SetUp();
         g_tx_callback_count = 0;
+        config.wait_for_txc = true;
         ASSERT_EQ(uart_set_tx_complete_callback(INSTANCE_0, test_tx_complete_callback), UART_ERROR_OK);
     }
 
@@ -430,6 +481,31 @@ TEST_F(UartTransferTestFixture, TxPollingWriteDrainsBufferAndFiresCallback)
 
     /* No new completion : callback is not fired again */
     ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(g_tx_callback_count, 1);
+}
+
+TEST_F(UartTransferTestFixture, TxPollingIgnoresMidTransferTxcLatch)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    stub_set_udre(INSTANCE_0);
+
+    const uint8_t payload[] = { 'H', 'i' };
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 2U), UART_ERROR_OK);
+    ASSERT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 1U);
+
+    /* A previous frame completes while the second byte is still pending. */
+    stub_set_txc(INSTANCE_0);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].udr_reg, 'i');
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].state, UART_STATE_TX_BUSY);
+    EXPECT_EQ(g_tx_callback_count, 0);
+    EXPECT_FALSE(uart_internal_state[INSTANCE_0].tx_complete_pending);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ucsra_reg & TXC_MSK, 0U);
+
+    /* Only the final frame completion may finish the transfer. */
+    stub_set_txc(INSTANCE_0);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].state, UART_STATE_READY);
     EXPECT_EQ(g_tx_callback_count, 1);
 }
 
@@ -538,6 +614,27 @@ TEST_F(UartTransferTestFixture, InterruptModeChangeDuringTxIsRejected)
     EXPECT_FALSE(uart_internal_state[INSTANCE_0].config.interrupt_enabled);
 }
 
+TEST_F(UartTransferTestFixture, TxLegacyCompletionDoesNotRequireTxc)
+{
+    config.wait_for_txc = false;
+    config.interrupt_enabled = true;
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    stub_set_udre(INSTANCE_0);
+
+    const uint8_t payload[] = { 'A' };
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ucsrb_reg & TXCIE_MSK, 0U);
+
+    uart_isr_udre_handler(INSTANCE_0);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].state, UART_STATE_READY);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ucsrb_reg & TXCIE_MSK, 0U);
+    EXPECT_TRUE(uart_internal_state[INSTANCE_0].tx_complete_pending);
+    EXPECT_EQ(g_tx_callback_count, 0);
+
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(g_tx_callback_count, 1);
+}
+
 TEST_F(UartTransferTestFixture, TxUdreInterruptDrainsBuffer)
 {
     config.interrupt_enabled = true;
@@ -567,10 +664,13 @@ TEST_F(UartTransferTestFixture, TxUdreInterruptDrainsBuffer)
     EXPECT_EQ(regs.ucsrb_reg & UDRIE_MSK, UDRIE_MSK);
     EXPECT_EQ(g_tx_callback_count, 0);
 
+    /* A stale mid-transfer TXC must be cleared by the last UDR load. */
+    stub_set_txc(INSTANCE_0);
     stub_set_udre(INSTANCE_0);
     uart_isr_udre_handler(INSTANCE_0);
     EXPECT_EQ(regs.udr_reg, 0x02U);
     EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 0U);
+    EXPECT_EQ(regs.ucsra_reg & TXC_MSK, 0U);
     EXPECT_EQ(regs.ucsrb_reg & UDRIE_MSK, 0U);
     EXPECT_EQ(regs.ucsrb_reg & TXCIE_MSK, TXCIE_MSK);
     EXPECT_EQ(g_tx_callback_count, 0);
