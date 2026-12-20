@@ -158,6 +158,19 @@ TEST_F(UartTestFixture, GetBaudrateRecomputesFromRegisters)
     EXPECT_EQ(uart_get_baudrate(INVALID_ID, &baud), UART_ERROR_DEVICE_NOT_FOUND);
 }
 
+TEST_F(UartTestFixture, GetBaudrateUsesFullTwelveBitUbrr)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    uart_register_stub[INSTANCE_0].ubrrh_reg = 0x0AU;
+    uart_register_stub[INSTANCE_0].ubrrl_reg = 0xBCU;
+
+    uint32_t baud = 0U;
+    ASSERT_EQ(uart_get_baudrate(INSTANCE_0, &baud), UART_ERROR_OK);
+    /* UBRR = 0xABC = 2748 : 16 MHz / (16 * 2749) = 363 bps.
+     * The flat stub cannot model TEMP; AVR disassembly checks the read order. */
+    EXPECT_EQ(baud, 363UL);
+}
+
 TEST_F(UartTestFixture, DoubleSpeed115200WritesU2XAndUbrr16)
 {
     ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);

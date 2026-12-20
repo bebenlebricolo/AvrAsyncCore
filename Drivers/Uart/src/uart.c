@@ -116,6 +116,15 @@ static void uart_write_ubrr(const uart_handle_t * const handle, const uint16_t u
     *handle->UBRRL = (uint8_t)(ubrr & 0xFFU);
 }
 
+static uint16_t uart_read_ubrr(const uart_handle_t * const handle)
+{
+    /* Datasheet 16-bit access rule: reading the low byte first latches the
+     * high byte into TEMP; reading high first would return an unrelated TEMP. */
+    const uint8_t low = *handle->UBRRL;
+    const uint8_t high = *handle->UBRRH & 0x0FU;
+    return (uint16_t)(((uint16_t)high << 8U) | low);
+}
+
 static void uart_reset_ring_buffers(const uint8_t id)
 {
 #ifdef UART_IMPLEM_RX
@@ -327,7 +336,7 @@ uart_error_t uart_get_baudrate(const uint8_t id, uint32_t * const baudrate)
     }
 
     /* Recompute the effective baud rate from the programmed UBRR and U2Xn (datasheet §24.4) */
-    const uint16_t ubrr = (uint16_t)(((*handle->UBRRH & 0x0FU) << 8U) | *handle->UBRRL);
+    const uint16_t ubrr = uart_read_ubrr(handle);
     const uint32_t divisor = ((*handle->UCSRA & U2X_MSK) != 0U) ? UART_BAUD_DIVIDER_DOUBLE_SPEED
                                                                 : UART_BAUD_DIVIDER_NORMAL;
     *baudrate = F_CPU / (divisor * ((uint32_t)ubrr + 1U));
