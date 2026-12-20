@@ -125,6 +125,16 @@ static uint16_t uart_read_ubrr(const uart_handle_t * const handle)
     return (uint16_t)(((uint16_t)high << 8U) | low);
 }
 
+static void uart_clear_tx_complete(const uart_handle_t * const handle)
+{
+#ifdef UNIT_TESTING
+    /* Flat host registers model the write-1-to-clear flag by clearing the bit. */
+    *handle->UCSRA &= (uint8_t)~TXC_MSK;
+#else
+    *handle->UCSRA |= TXC_MSK;
+#endif
+}
+
 static void uart_reset_ring_buffers(const uint8_t id)
 {
 #ifdef UART_IMPLEM_RX
@@ -140,8 +150,8 @@ static void uart_reset_ring_buffers(const uint8_t id)
 #ifdef UART_IMPLEM_TX
 /**
  * @brief pushes at most one pending TX byte into UDRn if the data register is empty (UDREn set).
- * When the last byte is handed over to the hardware, the instance goes back to READY, UDRIE is
- * disabled (interrupt mode) and the TX complete notification is queued for uart_process().
+ * When the last byte is handed over to the hardware, UDRIE is disabled and TXCIE is armed
+ * (interrupt mode). The instance returns to READY only when TXC reports the frame shifted out.
 */
 static void uart_tx_step(const uint8_t id)
 {
@@ -157,18 +167,34 @@ static void uart_tx_step(const uint8_t id)
 
         if (state->tx_buffer.count == 0U)
         {
-            /* Last byte written to UDRn : disable UDRIE before publishing READY
-             * so a new writer cannot re-arm against a completing ISR. */
             if (state->config.interrupt_enabled)
             {
                 *handle->UCSRB &= (uint8_t)~UDRIE_MSK;
+                *handle->UCSRB |= TXCIE_MSK;
             }
-            if (state->tx_complete_callback != 0)
-            {
-                state->tx_complete_pending = true;
-            }
-            state->state = UART_STATE_READY;
+            /* Stay TX_BUSY until TXC reports the complete frame shifted out. */
         }
+    }
+}
+
+static void uart_tx_complete_step(const uint8_t id)
+{
+    uart_internal_state_t * const state = &uart_internal_state[id];
+    uart_handle_t * const handle = &state->config.handle;
+
+    if ((state->state == UART_STATE_TX_BUSY) && (state->tx_buffer.count == 0U)
+        && ((*handle->UCSRA & TXC_MSK) != 0U))
+    {
+        uart_clear_tx_complete(handle);
+        if (state->config.interrupt_enabled)
+        {
+            *handle->UCSRB &= (uint8_t)~TXCIE_MSK;
+        }
+        if (state->tx_complete_callback != 0)
+        {
+            state->tx_complete_pending = true;
+        }
+        state->state = UART_STATE_READY;
     }
 }
 #endif /* UART_IMPLEM_TX */
@@ -582,9 +608,9 @@ uart_error_t uart_set_interrupt_mode(const uint8_t id, const bool use_interrupts
 #ifdef UART_IMPLEM_RX
         *handle->UCSRB |= RXCIE_MSK;
 #endif
-        /* UDRIE is managed dynamically by the TX state machine, only while transmitting */
+        /* UDRIE and TXCIE are managed dynamically by the TX state machine. */
 #ifdef UART_IMPLEM_TX
-        *handle->UCSRB &= (uint8_t)~UDRIE_MSK;
+        *handle->UCSRB &= (uint8_t)~(UDRIE_MSK | TXCIE_MSK);
 #endif
     }
     else
@@ -643,6 +669,7 @@ static uart_error_t uart_apply_config(const uint8_t id, const uart_config_t * co
 
     /* Status register A : only U2Xn is configurable here, MPCM stays off */
     *handle->UCSRA = config->double_speed ? U2X_MSK : 0U;
+    uart_clear_tx_complete(handle);
 
     /* Baud rate */
     uint16_t ubrr = 0U;
@@ -744,6 +771,7 @@ uart_error_t uart_deinit(const uint8_t id)
 
     /* Disable receiver, transmitter and all interrupt sources */
     *handle->UCSRB = 0U;
+    uart_clear_tx_complete(handle);
     *handle->UCSRA = 0U;
 
     uart_reset_ring_buffers(id);
@@ -765,7 +793,7 @@ uart_error_t uart_get_state(const uint8_t id, uart_state_t * const state)
         return UART_ERROR_NULL_POINTER;
     }
 
-    *state = uart_internal_state[id].is_initialised ? uart_internal_state[id].state
+    *state = uart_internal_state[id].is_initialised ? (uart_state_t)uart_internal_state[id].state
                                                     : UART_STATE_NOT_INITIALISED;
     return UART_ERROR_OK;
 }
@@ -827,11 +855,12 @@ uart_error_t uart_process(const uint8_t id)
 #endif
 #ifdef UART_IMPLEM_TX
         uart_tx_step(id);
+        uart_tx_complete_step(id);
 #endif
     }
 
 #ifdef UART_IMPLEM_TX
-    /* Interrupt mode only pumps deferred callbacks; polling also advances RX/TX. */
+    /* Interrupt mode only pumps deferred callbacks; polling also advances RX/TX and checks TXC. */
     uart_process_tx_complete(id);
 #endif
 
@@ -857,12 +886,16 @@ uart_error_t uart_write(const uint8_t id, const uint8_t * const buffer, const ui
     {
         return UART_ERROR_INVALID_CONFIG;
     }
-    if (uart_internal_state[id].state == UART_STATE_TX_BUSY)
+    if (is_tx_active(id))
     {
         return UART_ERROR_BUSY;
     }
 
     uart_internal_state_t * const state = &uart_internal_state[id];
+
+    /* Disable stale completion sources and clear TXC before reusing the ring. */
+    *state->config.handle.UCSRB &= (uint8_t)~(UDRIE_MSK | TXCIE_MSK);
+    uart_clear_tx_complete(&state->config.handle);
 
     /* Copy the payload into the internal TX ring buffer (previous transfer is over, ring is empty) */
     state->tx_buffer.head = 0U;
@@ -1112,9 +1145,12 @@ void uart_isr_udre_handler(const uint8_t id)
 
 void uart_isr_tx_handler(const uint8_t id)
 {
-    /* TXCn is not used by the driver (completion is signalled once the last byte is written
-       to UDRn), this handler is kept for API completeness and stays empty */
-    (void)id;
+    if (is_valid_id(id) && uart_internal_state[id].is_initialised)
+    {
+#ifdef UART_IMPLEM_TX
+        uart_tx_complete_step(id);
+#endif
+    }
 }
 
 #ifdef UNIT_TESTING

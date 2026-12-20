@@ -304,6 +304,8 @@ protected:
 
     /* Simulate the hardware : data register empty and ready for the next byte */
     static void stub_set_udre(const uint8_t id) { uart_register_stub[id].ucsra_reg |= UDRE_MSK; }
+    /* Simulate the hardware : the complete frame has been shifted out */
+    static void stub_set_txc(const uint8_t id) { uart_register_stub[id].ucsra_reg |= TXC_MSK; }
     /* Simulate the hardware : one frame received (RXC set, reading UDR clears it on real HW) */
     static void stub_push_rx_byte(const uint8_t id, const uint8_t byte, const uint8_t error_bits)
     {
@@ -330,14 +332,23 @@ TEST_F(UartTransferTestFixture, TxPollingWriteDrainsBufferAndFiresCallback)
     ASSERT_EQ(uart_is_tx_busy(INSTANCE_0, &busy), UART_ERROR_OK);
     EXPECT_TRUE(busy);
 
-    /* Polling process pushes the second byte and completes the transfer */
+    /* Polling pushes the last byte but remains busy until TXC */
     ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
     EXPECT_EQ(uart_register_stub[INSTANCE_0].udr_reg, 'i');
     ASSERT_EQ(uart_get_state(INSTANCE_0, &state), UART_ERROR_OK);
+    EXPECT_EQ(state, UART_STATE_TX_BUSY);
+    EXPECT_EQ(g_tx_callback_count, 0);
+    EXPECT_FALSE(uart_internal_state[INSTANCE_0].tx_complete_pending);
+
+    /* TXC marks the complete frame shifted out; the next process completes and pumps the callback */
+    stub_set_txc(INSTANCE_0);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    ASSERT_EQ(uart_get_state(INSTANCE_0, &state), UART_ERROR_OK);
     EXPECT_EQ(state, UART_STATE_READY);
     EXPECT_EQ(g_tx_callback_count, 1);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ucsra_reg & TXC_MSK, 0U);
 
-    /* Buffer drained : nothing more to do, callback not fired again */
+    /* No new completion : callback is not fired again */
     ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
     EXPECT_EQ(g_tx_callback_count, 1);
 }
@@ -350,10 +361,15 @@ TEST_F(UartTransferTestFixture, TxWriteIsBusyWhileTransferOngoing)
     ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
     EXPECT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_BUSY);
 
-    /* Once UDRE is set, polling drains the pending byte */
+    /* Once UDRE is set, polling drains the pending byte but TXC is still required */
     stub_set_udre(INSTANCE_0);
     ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
     EXPECT_EQ(uart_register_stub[INSTANCE_0].udr_reg, 'A');
+    EXPECT_EQ(g_tx_callback_count, 0);
+    EXPECT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_BUSY);
+
+    stub_set_txc(INSTANCE_0);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
     EXPECT_EQ(g_tx_callback_count, 1);
     EXPECT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
 }
@@ -413,6 +429,10 @@ TEST_F(UartTransferTestFixture, ReconfigureAfterTxCompletionIsAccepted)
 
     stub_set_udre(INSTANCE_0);
     ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(uart_reconfigure(INSTANCE_0, &reconfigured), UART_ERROR_BUSY);
+
+    stub_set_txc(INSTANCE_0);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
     ASSERT_EQ(uart_reconfigure(INSTANCE_0, &reconfigured), UART_ERROR_OK);
     EXPECT_EQ(uart_register_stub[INSTANCE_0].ubrrl_reg, 51U);
     EXPECT_EQ(uart_internal_state[INSTANCE_0].state, UART_STATE_READY);
@@ -430,6 +450,10 @@ TEST_F(UartTransferTestFixture, InterruptModeChangeDuringTxIsRejected)
     EXPECT_TRUE(uart_internal_state[INSTANCE_0].config.interrupt_enabled);
 
     uart_isr_udre_handler(INSTANCE_0);
+    EXPECT_EQ(uart_set_interrupt_mode(INSTANCE_0, false), UART_ERROR_BUSY);
+
+    stub_set_txc(INSTANCE_0);
+    uart_isr_tx_handler(INSTANCE_0);
     ASSERT_EQ(uart_set_interrupt_mode(INSTANCE_0, false), UART_ERROR_OK);
     EXPECT_FALSE(uart_internal_state[INSTANCE_0].config.interrupt_enabled);
 }
@@ -468,14 +492,24 @@ TEST_F(UartTransferTestFixture, TxUdreInterruptDrainsBuffer)
     EXPECT_EQ(regs.udr_reg, 0x02U);
     EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 0U);
     EXPECT_EQ(regs.ucsrb_reg & UDRIE_MSK, 0U);
+    EXPECT_EQ(regs.ucsrb_reg & TXCIE_MSK, TXCIE_MSK);
     EXPECT_EQ(g_tx_callback_count, 0);
-    EXPECT_TRUE(uart_internal_state[INSTANCE_0].tx_complete_pending);
+    EXPECT_FALSE(uart_internal_state[INSTANCE_0].tx_complete_pending);
 
-    bool busy = true;
+    bool busy = false;
+    ASSERT_EQ(uart_is_tx_busy(INSTANCE_0, &busy), UART_ERROR_OK);
+    EXPECT_TRUE(busy);
+
+    /* TXC completes the frame, then uart_process pumps the deferred callback */
+    stub_set_txc(INSTANCE_0);
+    uart_isr_tx_handler(INSTANCE_0);
+    EXPECT_EQ(regs.ucsrb_reg & TXCIE_MSK, 0U);
+    EXPECT_EQ(regs.ucsra_reg & TXC_MSK, 0U);
+    EXPECT_TRUE(uart_internal_state[INSTANCE_0].tx_complete_pending);
+    EXPECT_EQ(g_tx_callback_count, 0);
     ASSERT_EQ(uart_is_tx_busy(INSTANCE_0, &busy), UART_ERROR_OK);
     EXPECT_FALSE(busy);
 
-    /* The application callback is deferred to main-context uart_process() */
     ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
     EXPECT_EQ(g_tx_callback_count, 1);
     EXPECT_FALSE(uart_internal_state[INSTANCE_0].tx_complete_pending);
@@ -505,6 +539,8 @@ TEST_F(UartTransferTestFixture, TxCallbackCanChainWriteFromProcess)
     ASSERT_EQ(uart_write(INSTANCE_0, first_payload, 1U), UART_ERROR_OK);
     uart_isr_udre_handler(INSTANCE_0);
     EXPECT_EQ(g_tx_callback_count, 0);
+    stub_set_txc(INSTANCE_0);
+    uart_isr_tx_handler(INSTANCE_0);
 
     ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
     EXPECT_EQ(g_tx_callback_count, 1);
@@ -522,6 +558,8 @@ TEST_F(UartTransferTestFixture, TxCallbackCanChainWriteFromProcess)
     EXPECT_EQ(uart_register_stub[INSTANCE_0].udr_reg, 'B');
     EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 0U);
     EXPECT_EQ(g_tx_callback_count, 1);
+    stub_set_txc(INSTANCE_0);
+    uart_isr_tx_handler(INSTANCE_0);
 
     ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
     EXPECT_EQ(g_tx_callback_count, 2);
@@ -537,8 +575,12 @@ TEST_F(UartTransferTestFixture, TxCompletionNotificationsCoalesceBeforeProcess)
     const uint8_t payload[] = { 'A' };
     ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
     uart_isr_udre_handler(INSTANCE_0);
+    stub_set_txc(INSTANCE_0);
+    uart_isr_tx_handler(INSTANCE_0);
     ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
     uart_isr_udre_handler(INSTANCE_0);
+    stub_set_txc(INSTANCE_0);
+    uart_isr_tx_handler(INSTANCE_0);
 
     EXPECT_TRUE(uart_internal_state[INSTANCE_0].tx_complete_pending);
     EXPECT_EQ(g_tx_callback_count, 0);

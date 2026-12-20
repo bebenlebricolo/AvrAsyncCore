@@ -76,8 +76,8 @@ typedef struct
 */
 typedef struct
 {
-    bool is_initialised;            /**< Determines whether this instance has been initialised or not         */
-    uart_state_t state;             /**< Current driver state (idle / transmitting)                            */
+    volatile bool is_initialised;   /**< Determines whether this instance has been initialised or not         */
+    volatile uint8_t state;         /**< UART_STATE_* value, byte-wide for atomic AVR reads/writes            */
     uart_config_t config;           /**< Copy of the configuration last applied to this instance               */
     uart_tx_complete_callback_t tx_complete_callback; /**< Application callback fired when a transmission completes  */
 #ifdef UART_IMPLEM_RX

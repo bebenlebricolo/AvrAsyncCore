@@ -458,7 +458,7 @@ uart_error_t uart_set_tx_complete_callback(const uint8_t id, uart_tx_complete_ca
  * when the polling workflow is used (interrupt_enabled = false). Pushes at most one pending TX byte into
  * UDRn when UDRE is set and/or pulls one received byte from UDRn into the RX ring buffer when RXC is set.
  * In interrupt-based workflow the ISR handlers advance RX/TX and this function only pumps deferred
- * TX complete callbacks. In polling workflow it also advances the RX/TX state machines.
+ * TX complete callbacks. In polling workflow it also advances the RX/TX state machines and checks TXC.
  * @param[in]   id  : selected UART driver instance
  * @return uart_error_t :
  *      UART_ERROR_OK               : Operation succeeded (or nothing to do)
@@ -471,8 +471,9 @@ uart_error_t uart_process(const uint8_t id);
 /**
  * @brief starts a non-blocking transmission of the given buffer on selected instance.
  * @details The buffer is copied into the internal TX buffer; bytes are then pushed to UDRn one by one,
- * either by uart_process() (polling) or by the UDRE interrupt (interrupt mode). The buffer is released
- * once the last byte has been written to UDRn and the completion notification is deferred to uart_process().
+ * either by uart_process() (polling) or by the UDRE interrupt (interrupt mode). Once the last byte has
+ * been written to UDRn, the driver waits for TXC before returning to READY; this flag indicates that the
+ * complete frame has been shifted out. The completion notification is then deferred to uart_process().
  * @param[in]   id     : selected UART driver instance
  * @param[in]   buffer : pointer to the payload to be sent
  * @param[in]   length : number of bytes to send (shall be <= UART_TX_BUFFER_SIZE)
@@ -490,7 +491,7 @@ uart_error_t uart_write(const uint8_t id, const uint8_t * const buffer, const ui
 /**
  * @brief tells whether a non-blocking transmission started with uart_write() is still ongoing
  * @param[in]   id   : selected UART driver instance
- * @param[out]  busy : true while bytes are still being pushed to UDRn
+ * @param[out]  busy : true until TXC reports that the complete frame has been shifted out
  * @return uart_error_t :
  *      UART_ERROR_OK               : Operation succeeded
  *      UART_ERROR_IMPLEM_DISABLED  : TX half was stripped at compile time (UART_IMPLEM_TX not defined)
@@ -598,7 +599,8 @@ void uart_isr_rx_handler(const uint8_t id);
 
 /**
  * @brief data register empty interrupt handler, to be called from ISR(USARTn_UDRE_vect) of the matching instance.
- * Pushes the next pending TX byte into UDRn, or disables UDRIE and queues the TX complete notification when done.
+ * Pushes the next pending TX byte into UDRn. After the last byte, disables UDRIE and arms TXCIE;
+ * the TXC handler then completes the frame and queues the main-context notification.
  * Never blocks; the application callback is deferred to uart_process().
  * @param[in]   id  : selected UART driver instance (0 for USART0, 1 for USART1)
 */
@@ -606,7 +608,8 @@ void uart_isr_udre_handler(const uint8_t id);
 
 /**
  * @brief transmit complete interrupt handler, to be called from ISR(USARTn_TX_vect) of the matching instance.
- * Never blocks.
+ * Consumes TXC after the complete frame has shifted out, returns the instance to READY and queues the
+ * main-context completion notification. Never blocks.
  * @param[in]   id  : selected UART driver instance (0 for USART0, 1 for USART1)
 */
 void uart_isr_tx_handler(const uint8_t id);
