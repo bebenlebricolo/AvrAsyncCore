@@ -56,7 +56,7 @@ static uint8_t data_byte = 0;
 // Internal state machine persistent memory
 static hd44780_lcd_state_t          internal_state = HD44780_LCD_STATE_NOT_INITIALISED;
 static internal_configuration_t     internal_configuration = {0};
-static hd44780_lcd_error_t last_error = HD44780_LCD_ERROR_UNKNOWN;
+static hd44780_lcd_error_t last_error = HD44780_LCD_ERROR_OK;
 static uint8_t error_count = 0;
 static process_commands_sequencer_t command_sequencer =
 {
@@ -78,6 +78,56 @@ static process_commands_sequencer_t command_sequencer =
 /* ##################################################################################################
    ################################### Static functions declaration #################################
    ################################################################################################## */
+static void record_device_success(void)
+{
+    error_count = 0;
+    last_error = HD44780_LCD_ERROR_OK;
+}
+
+static void record_device_failure(const hd44780_lcd_error_t error)
+{
+    last_error = error;
+    // A latched error seen by later process() calls is not a new transaction failure
+    if ((HD44780_LCD_ERROR_OK != error)
+    && (HD44780_LCD_ERROR_I2C_BUSY != error))
+    {
+        ++error_count;
+    }
+}
+
+static bool entry_mode_is_supported(const hd44780_lcd_entry_mode_t entry_mode)
+{
+    switch (entry_mode)
+    {
+        case HD44780_LCD_ENTRY_MODE_CURSOR_MOVE_LEFT:
+        case HD44780_LCD_ENTRY_MODE_CURSOR_MOVE_RIGHT:
+        case HD44780_LCD_ENTRY_MODE_DISPLAY_SHIFT_RIGHT:
+        case HD44780_LCD_ENTRY_MODE_DISPLAY_SHIFT_LEFT:
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+static bool display_format_is_supported(const hd44780_lcd_font_t font,
+                                        const hd44780_lcd_lines_mode_t lines_mode)
+{
+    if (((HD44780_LCD_FONT_5x8 != font) && (HD44780_LCD_FONT_5x10 != font))
+    || ((HD44780_LCD_LINES_1_LINE != lines_mode) && (HD44780_LCD_LINES_2_LINES != lines_mode)))
+    {
+        return false;
+    }
+
+    // HD44780 does not support a 5x10 font with two lines
+    if ((HD44780_LCD_FONT_5x10 == font) && (HD44780_LCD_LINES_2_LINES == lines_mode))
+    {
+        return false;
+    }
+
+    return true;
+}
+
 #ifndef UNIT_TESTING
 static
 #endif
@@ -147,6 +197,11 @@ hd44780_lcd_state_t hd44780_lcd_get_state(void)
 }
 
 #ifdef UNIT_TESTING
+uint8_t get_error_count(void)
+{
+    return error_count;
+}
+
 uint8_t get_data_byte(void)
 {
     return data_byte;
@@ -173,7 +228,8 @@ hd44780_lcd_error_t hd44780_lcd_driver_reset(void)
     i2c_buffer = 0;
     data_byte = 0;
     last_error = HD44780_LCD_ERROR_OK;
-    reset_command_sequencer(false);
+    error_count = 0;
+    reset_command_sequencer(true);
     memset(&internal_configuration, 0, sizeof(internal_configuration_t));
     internal_state = HD44780_LCD_STATE_NOT_INITIALISED;
     return HD44780_LCD_ERROR_OK;
@@ -202,6 +258,14 @@ hd44780_lcd_error_t hd44780_lcd_init(hd44780_lcd_config_t const * const config)
         return last_error;
     }
 
+    if ((false == entry_mode_is_supported(config->print_controls.entry_mode))
+    || (false == display_format_is_supported(config->print_controls.font,
+                                             config->print_controls.lines_mode)))
+    {
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        return last_error;
+    }
+
     /* Copy user configuration to internal representation */
     internal_configuration.i2c_address = config->i2c_address;
     internal_configuration.display.backlight = config->display_controls.with_backlight;
@@ -220,7 +284,38 @@ hd44780_lcd_error_t hd44780_lcd_init(hd44780_lcd_config_t const * const config)
     reset_command_sequencer(true);
     command_sequencer.process_command = internal_command_init;
     command_sequencer.nested_sequence_mode = true;
+    // Initialisation forces the display off; restore the requested state in the final step
+    command_sequencer.parameters.enabled = config->display_controls.display_enabled;
     command_sequencer.sequence.waiting = true;
+
+    last_error = HD44780_LCD_ERROR_OK;
+    return last_error;
+}
+
+hd44780_lcd_error_t hd44780_lcd_deinit(void)
+{
+    switch (internal_state)
+    {
+        case HD44780_LCD_STATE_READY:
+            break;
+
+        case HD44780_LCD_STATE_PROCESSING:
+            last_error = HD44780_LCD_ERROR_DEVICE_BUSY;
+            return last_error;
+
+        case HD44780_LCD_STATE_NOT_INITIALISED:
+            last_error = HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED;
+            return last_error;
+
+        default:
+            last_error = HD44780_LCD_ERROR_DEVICE_WRONG_STATE;
+            return last_error;
+    }
+
+    internal_state = HD44780_LCD_STATE_DEINITIALISING;
+    reset_command_sequencer(true);
+    command_sequencer.process_command = internal_command_deinit;
+    command_sequencer.nested_sequence_mode = true;
 
     last_error = HD44780_LCD_ERROR_OK;
     return last_error;
@@ -277,7 +372,7 @@ hd44780_lcd_error_t hd44780_lcd_set_display_on_off(const bool enabled)
 
     // Update commands sequencer to handle the initialisation command at next process() call
     internal_state = HD44780_LCD_STATE_PROCESSING;
-    reset_command_sequencer(false);
+    reset_command_sequencer(true);
     command_sequencer.process_command = internal_command_handle_display_controls;
 
     last_error = HD44780_LCD_ERROR_OK;
@@ -324,7 +419,7 @@ hd44780_lcd_error_t hd44780_lcd_set_blinking_cursor(const bool blinking)
     return last_error;
 }
 
-hd44780_lcd_error_t hd44780_lcd_confgure_display(hd44780_lcd_font_t p_font, hd44780_lcd_lines_mode_t p_line_mode)
+hd44780_lcd_error_t hd44780_lcd_configure_display(hd44780_lcd_font_t p_font, hd44780_lcd_lines_mode_t p_line_mode)
 {
     hd44780_lcd_error_t err = is_ready_to_accept_instruction();
     if (HD44780_LCD_ERROR_OK != err)
@@ -333,11 +428,10 @@ hd44780_lcd_error_t hd44780_lcd_confgure_display(hd44780_lcd_font_t p_font, hd44
         return err;
     }
 
-    // This device does not accept 5x10 font and 2 lines mode at the same time
-    if((HD44780_LCD_FONT_5x10 == p_font)
-    && (HD44780_LCD_LINES_2_LINES == p_line_mode))
+    if (false == display_format_is_supported(p_font, p_line_mode))
     {
-        return HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        return last_error;
     }
 
     internal_configuration.display.small_font = HD44780_LCD_FONT_5x8 == p_font;
@@ -350,6 +444,11 @@ hd44780_lcd_error_t hd44780_lcd_confgure_display(hd44780_lcd_font_t p_font, hd44
 
     last_error = HD44780_LCD_ERROR_OK;
     return last_error;
+}
+
+hd44780_lcd_error_t hd44780_lcd_confgure_display(hd44780_lcd_font_t p_font, hd44780_lcd_lines_mode_t p_line_mode)
+{
+    return hd44780_lcd_configure_display(p_font, p_line_mode);
 }
 
 
@@ -384,6 +483,12 @@ hd44780_lcd_error_t hd44780_lcd_set_entry_mode(const hd44780_lcd_entry_mode_t en
     {
         last_error = err;
         return err;
+    }
+
+    if (false == entry_mode_is_supported(entry_mode))
+    {
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        return last_error;
     }
 
     internal_configuration.display.entry_mode = entry_mode;
@@ -447,6 +552,13 @@ hd44780_lcd_error_t hd44780_lcd_move_relative(const hd44780_lcd_cursor_move_acti
         return err;
     }
 
+    if ((HD44780_LCD_CURSOR_MOVE_RIGHT != move)
+    && (HD44780_LCD_CURSOR_MOVE_LEFT != move))
+    {
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        return last_error;
+    }
+
     // Update commands sequencer to handle the initialisation command at next process() call
     reset_command_sequencer(true);
     internal_state = HD44780_LCD_STATE_PROCESSING;
@@ -467,10 +579,18 @@ hd44780_lcd_error_t hd44780_lcd_shift_display(const hd44780_lcd_display_shift_t 
         return err;
     }
 
-    command_sequencer.parameters.shift = shift;
+    if ((HD44780_LCD_DISPLAY_SHIFT_RIGHT != shift)
+    && (HD44780_LCD_DISPLAY_SHIFT_LEFT != shift))
+    {
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        return last_error;
+    }
+
     // Update commands sequencer to handle the initialisation command at next process() call
     internal_state = HD44780_LCD_STATE_PROCESSING;
     reset_command_sequencer(true);
+    // Reset wipes the parameter union, so store the requested direction afterwards
+    command_sequencer.parameters.shift = shift;
     command_sequencer.process_command = internal_command_shift_display;
 
     last_error = HD44780_LCD_ERROR_OK;
@@ -517,32 +637,11 @@ hd44780_lcd_error_t hd44780_lcd_print(const uint8_t length, char const * const b
 
 hd44780_lcd_error_t hd44780_lcd_process(void)
 {
-    // Caller-argument rejections are not device failures : they shall not feed
-    // the error count which aborts commands when the device stops answering
-    if (HD44780_LCD_ERROR_OK != last_error
-    && (HD44780_LCD_ERROR_I2C_BUSY != last_error)
-    && (HD44780_LCD_ERROR_DEVICE_BUSY != last_error)
-    && (HD44780_LCD_ERROR_NULL_POINTER != last_error)
-    && (HD44780_LCD_ERROR_SIZE_ERROR != last_error))
-    {
-        ++error_count;
-        if (error_count >= MAX_ERROR_COUNT)
-        {
-            reset_command_sequencer(true);
-            internal_state = HD44780_LCD_STATE_READY;
-            last_error = HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT;
-            return last_error;
-        }
-    }
-    else
-    {
-        error_count = 0;
-    }
-
     // Shall be initialised before process is called
     if (HD44780_LCD_STATE_NOT_INITIALISED == internal_state)
     {
-        return HD44780_LCD_ERROR_DEVICE_WRONG_STATE;
+        last_error = HD44780_LCD_ERROR_DEVICE_WRONG_STATE;
+        return last_error;
     }
 
     // Reset last error except if last error was about I2C write issues
@@ -555,6 +654,24 @@ hd44780_lcd_error_t hd44780_lcd_process(void)
 
     // Process stuff !
     command_sequencer.process_command();
+
+    if (error_count >= MAX_ERROR_COUNT)
+    {
+        reset_command_sequencer(true);
+        // A failed init/deinit shall not make the device accept commands
+        if ((HD44780_LCD_STATE_PROCESSING == internal_state)
+        || (HD44780_LCD_STATE_READY == internal_state))
+        {
+            internal_state = HD44780_LCD_STATE_READY;
+        }
+        else
+        {
+            internal_state = HD44780_LCD_STATE_NOT_INITIALISED;
+        }
+        error_count = 0;
+        last_error = HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT;
+    }
+
     return last_error;
 }
 
@@ -611,7 +728,7 @@ void bootup_sequence_handler(uint8_t time_to_wait, bool end_with_wait)
         if( TIMEBASE_ERROR_OK != tim_err)
         {
             // Error handling placeholder
-            last_error = HD44780_LCD_ERROR_TIMEBASE_BROKEN;
+            record_device_failure(HD44780_LCD_ERROR_TIMEBASE_BROKEN);
             return;
         }
         prepare_i2c_buffer(TRANSMISSION_MODE_INSTRUCTION);
@@ -624,7 +741,7 @@ void bootup_sequence_handler(uint8_t time_to_wait, bool end_with_wait)
     i2c_err = i2c_get_state(internal_configuration.indexes.i2c, &i2c_state);
     if (I2C_ERROR_OK != i2c_err)
     {
-        last_error = HD44780_LCD_ERROR_INVALID_ADDRESS;
+        record_device_failure(HD44780_LCD_ERROR_INVALID_ADDRESS);
         return;
     }
 
@@ -641,7 +758,7 @@ void bootup_sequence_handler(uint8_t time_to_wait, bool end_with_wait)
                                                 &duration);
             if (TIMEBASE_ERROR_OK != tim_err)
             {
-                last_error = HD44780_LCD_ERROR_TIMEBASE_BROKEN;
+                record_device_failure(HD44780_LCD_ERROR_TIMEBASE_BROKEN);
                 return;
             }
 
@@ -672,14 +789,21 @@ void bootup_sequence_handler(uint8_t time_to_wait, bool end_with_wait)
                 if( I2C_ERROR_OK != i2c_err)
                 {
                     hd44780_lcd_error_t error = convert_i2c_write_error(i2c_err);
-                    last_error = error;
+                    record_device_failure(error);
+                    // Restart the same boot step; a rejected write must not advance the count
                     reset_command_sequencer(false);
+                    command_sequencer.sequence.waiting = true;
+                }
+                else
+                {
+                    record_device_success();
                 }
             }
         }
         else
         {
-            // I2C device is not ready yet, nothing to do except from checking later
+            // Shared-bus waits are visible but are not failed transactions
+            record_device_failure(HD44780_LCD_ERROR_I2C_BUSY);
         }
     }
     // We are not waiting anymore
@@ -718,18 +842,25 @@ bool write_buffer(void)
     i2c_err = i2c_get_state(internal_configuration.indexes.i2c, &i2c_state);
     if (I2C_ERROR_OK != i2c_err)
     {
-        last_error = HD44780_LCD_ERROR_INVALID_ADDRESS;
+        record_device_failure(HD44780_LCD_ERROR_INVALID_ADDRESS);
         return write_completed;
     }
 
     if (true == command_sequencer.sequence.waiting)
     {
+        if (I2C_STATE_READY != i2c_state)
+        {
+            // Shared-bus waits are visible but are not failed transactions
+            record_device_failure(HD44780_LCD_ERROR_I2C_BUSY);
+            return false;
+        }
+
         tim_err = timebase_get_duration_now(internal_configuration.indexes.timebase,
                                             &command_sequencer.start_time,
                                             &duration);
         if (TIMEBASE_ERROR_OK != tim_err)
         {
-            last_error = HD44780_LCD_ERROR_TIMEBASE_BROKEN;
+            record_device_failure(HD44780_LCD_ERROR_TIMEBASE_BROKEN);
             return false;
         }
 
@@ -745,12 +876,12 @@ bool write_buffer(void)
             if (I2C_ERROR_OK != i2c_err)
             {
                 hd44780_lcd_error_t error = convert_i2c_write_error(i2c_err);
-                last_error = error;
+                record_device_failure(error);
             }
             else
             {
                 // Reset last error whenever an I2C write completes.
-                last_error = HD44780_LCD_ERROR_OK;
+                record_device_success();
                 write_completed = true;
             }
         }
@@ -770,7 +901,7 @@ bool write_buffer(void)
                 if (TIMEBASE_ERROR_OK != tim_err)
                 {
                     // Error handling here
-                    last_error = HD44780_LCD_ERROR_TIMEBASE_BROKEN;
+                    record_device_failure(HD44780_LCD_ERROR_TIMEBASE_BROKEN);
                     return false;
                 }
                 command_sequencer.sequence.waiting = true;
@@ -784,16 +915,20 @@ bool write_buffer(void)
                 if (I2C_ERROR_OK != i2c_err)
                 {
                     hd44780_lcd_error_t error = convert_i2c_write_error(i2c_err);
-                    last_error = error;
+                    record_device_failure(error);
+                    // Do not advance to E-low: the controller never latched the high pulse
+                    return false;
                 }
 
+                record_device_success();
                 command_sequencer.sequence.pulse_sent = true;
                 command_sequencer.sequence.waiting = false;
             }
         }
         else
         {
-            //Do nothing until I2C device becomes available again
+            // Shared-bus waits are visible but are not failed transactions
+            record_device_failure(HD44780_LCD_ERROR_I2C_BUSY);
         }
 
     }
@@ -1009,7 +1144,7 @@ void internal_command_init(void)
             internal_command_handle_function_set();
             break;
 
-        // Set display off
+        // HD44780 initialisation requires the display off at this step
         case 5:
             internal_configuration.display.enabled = false;
             internal_command_handle_display_controls();
@@ -1025,10 +1160,39 @@ void internal_command_init(void)
             internal_command_set_entry_mode();
             break;
 
+        // Restore the display state requested by the application
+        case 8:
+            internal_configuration.display.enabled = command_sequencer.parameters.enabled;
+            internal_command_handle_display_controls();
+            break;
+
         // Stop execution
         default:
             reset_command_sequencer(true);
             internal_state = HD44780_LCD_STATE_READY;
+            break;
+    }
+}
+
+
+void internal_command_deinit(void)
+{
+    switch (command_sequencer.sequence.count)
+    {
+        case 0:
+            internal_configuration.display.enabled = false;
+            internal_configuration.display.cursor_visible = false;
+            internal_configuration.display.cursor_blinking = false;
+            internal_command_handle_display_controls();
+            break;
+
+        case 1:
+            internal_configuration.display.backlight = false;
+            internal_command_set_backlight();
+            break;
+
+        default:
+            (void) hd44780_lcd_driver_reset();
             break;
     }
 }
@@ -1079,7 +1243,7 @@ void internal_command_set_backlight(void)
     {
         // Error handling here
         // Let the driver know something bad happen (usually, we are in a wrong state)
-        last_error = HD44780_LCD_ERROR_I2C_PERIPHERAL_ISSUE;
+        record_device_failure(HD44780_LCD_ERROR_I2C_PERIPHERAL_ISSUE);
         return;
     }
 
@@ -1092,12 +1256,26 @@ void internal_command_set_backlight(void)
         if (I2C_ERROR_OK != i2c_err)
         {
             hd44780_lcd_error_t error = convert_i2c_write_error(i2c_err);
-            last_error = error;
+            record_device_failure(error);
+            return;
         }
 
+        record_device_success();
         // Our transaction is over !
-        internal_state = HD44780_LCD_STATE_READY;
+        if (false == command_sequencer.nested_sequence_mode)
+        {
+            internal_state = HD44780_LCD_STATE_READY;
+        }
+        else
+        {
+            command_sequencer.sequence.count++;
+        }
         reset_command_sequencer(false);
+    }
+    else
+    {
+        // Keep the command pending but make the shared-bus wait visible
+        record_device_failure(HD44780_LCD_ERROR_I2C_BUSY);
     }
 }
 
@@ -1150,20 +1328,14 @@ void internal_command_move_relative(void)
 
             case HD44780_LCD_CURSOR_MOVE_UP:
             case HD44780_LCD_CURSOR_MOVE_DOWN:
-                // Not implemented right now :
-                // Requires to know exactly the current position of the cursor
-                // And to process the new position given the current screen configuration (one, two lines)
-                // For instance : actual address is 0x13 (first line, column N°19). Move UP instruction :
-                // New address should be (0x13 + MAX_CHARACTERS_PER_LINE(=40)) % MAX_CHARACTERS_TOTAL => new position = 0x3B
-                // NOTE : for both a 2 lines display and 1 line display :
-                //  1 line : cursor will remain at the same position : input can be discarded, state is set to "READY" and function returns
-                //  2 lines : UP and DOWN exhibit the same behavior, providing the cursor does 'teleport' when reaching the boundaries of the screen.
-                //  Otherwise, cursor shall be stuck to the screen boundaries
+                // Vertical movement requires a tracked cursor position, which this driver does not store
+                last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
                 internal_state = HD44780_LCD_STATE_READY;
                 reset_command_sequencer(false);
                 return;
 
             default:
+                last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
                 internal_state = HD44780_LCD_STATE_READY;
                 reset_command_sequencer(false);
                 return;
@@ -1190,7 +1362,7 @@ void internal_command_shift_display(void)
                 break;
 
             case HD44780_LCD_DISPLAY_SHIFT_LEFT:
-                data_byte |= HD44780_LCD_CURSOR_OR_SHIFT_CURSOR_ONLY
+                data_byte |= HD44780_LCD_CURSOR_OR_SHIFT_SHIFT_ONLY
                           |  HD44780_LCD_CURSOR_OR_SHIFT_LEFT;
                 break;
 

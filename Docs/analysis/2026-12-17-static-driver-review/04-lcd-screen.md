@@ -4,13 +4,71 @@ Static review of `inc/HD44780_lcd.h`, `inc/HD44780_lcd_private.h`,
 `src/HD44780_lcd.c` (1216 lines, I2C backpack PCF8574, 4-bit mode) and `Tests/`.
 Findings sorted by severity.
 
+## LCD fix pass status — 2026-12-20
+
+Branch `lcd_driver_fixes_after_analysis` at `c23e2ad`, based on `main` at
+`a89a3df` (PR #49 merged), is the current status authority for this component.
+It resolves every previously open finding below and the follow-up findings
+added during validation. **LCD-M8**, **LCD-M9** and **LCD-N8–N14** are new and
+excluded from the original severity counts. The original findings, references
+and severity counts remain unchanged as a historical snapshot.
+
+**Validation performed:** 52 LCD tests pass within 308 tests across 12 host
+executables; 20 shuffled LCD seeds pass; the AVR `MinSizeRel` build passes.
+Independent safety and contract reviews, including follow-up rounds, report no
+remaining blocker or new regression. A five-seed shuffle of every host
+executable passes 59/60 runs; the only failure is the unrelated
+`timer_8_bit_async` seed-4 order dependency outside the LCD diff. **No
+hardware-in-the-loop validation was run.** FIXED IN CODE therefore does not
+prove target timing, electrical behavior or real I2C recovery.
+
+| Finding(s) | Status | Evidence and remaining limits |
+|---|---|---|
+| **LCD-C1, LCD-M3** | **FIXED ON MAIN** | Previous PR #47 commits `28ced74` and `11f3ee6` reject NULL/zero/excessive print requests before sequencer access and keep caller-argument errors out of device-failure accounting. |
+| **LCD-M1** | **FIXED IN CODE** | `e0869af`: LEFT now uses S/C=1 and emits display-shift command `0x18`; RIGHT emits `0x1C`. Byte-exact tests cover both directions. |
+| **LCD-M2** | **FIXED IN CODE** | `709f5e4`: asynchronous deinit sequences display/cursor/blink off, backlight off, then full driver reset to NOT_INITIALISED. Invalid-state, byte-stream and re-init tests added. |
+| **LCD-M4** | **FIXED IN CODE** | `4efe0c1`: backlight waits report I2C_BUSY, remain pending without counting a device failure, and complete only after a successful write. Busy/recovery test added. |
+| **LCD-M5** | **FIXED IN CODE** | `4f12b73`, with deinit coverage in `c23e2ad`: abort maps INITIALISING/DEINITIALISING to NOT_INITIALISED and PROCESSING to READY instead of unconditionally forcing READY. |
+| **LCD-M6** | **FIXED IN CODE** | `38221f9`: shift parameters are stored after the sequencer reset and invalid directions are rejected before arming. This commit precedes M1 so the LEFT command bug is no longer masked. |
+| **LCD-M7** | **FIXED IN CODE** | `ec0cd00`: init keeps the datasheet-required display-off step, then restores the requested `display_enabled` state in a final display-control step. Enabled and disabled configurations are tested. |
+| **LCD-M8** (new, MAJOR) | **FIXED IN CODE** | `9c52964`: a rejected bootup E-high/E-low write restarts the same boot step instead of advancing `sequence.count` without a successful write. Both failure paths and persistent-error abort are tested. |
+| **LCD-M9** (new, MAJOR) | **FIXED IN CODE** | `9de2f3d`: a rejected regular E-high write returns before `pulse_sent` is set, preventing E-low or byte completion from being reported for a nibble never latched. High/low retry tests added. |
+| **LCD-N1** | **FIXED IN CODE** | `805c803`: correctly spelled `hd44780_lcd_configure_display` added; the legacy misspelled symbol remains as a deprecated wrapper for source and link compatibility. |
+| **LCD-N2** | **FIXED IN CODE** | `a7a7b90` clears the error counter and initializes `last_error` to OK; `31c80c6` also makes driver reset clear nested handler/count/parameter state. Deterministic and shuffled-order regressions added. |
+| **LCD-N3** | **FIXED IN CODE** | `e611e1a`: UP, DOWN and unknown relative moves return UNSUPPORTED_VALUE before changing state or arming a command. |
+| **LCD-N4** | **CONTRACT DOCUMENTED** | `49bd96e`: print documents that the caller buffer is not copied and must remain alive and unchanged until the command completes or is aborted. No RAM buffer was added. |
+| **LCD-N5** | **FIXED IN CODE** | `a7a7b90`: only fresh device-operation failures increment the counter, success resets it, busy waits do not increment it, and MAX_ERROR_COUNT_HIT aborts once instead of remaining sticky. |
+| **LCD-N6** | **FIXED IN CODE** | `28310a3`: entry-mode and display-format setters reject unknown enums and latch UNSUPPORTED_VALUE; valid byte streams are preserved. |
+| **LCD-N7** | **FIXED IN CODE** | `a7a7b90`: process in NOT_INITIALISED returns and latches DEVICE_WRONG_STATE without feeding the device-failure counter. |
+| **LCD-N8** (new, MINOR) | **FIXED IN CODE** | `16d863e`: bootup and regular command busy waits now report I2C_BUSY like backlight, without incrementing the failure counter. Init and home busy/recovery tests added. Permanent lock still requires a permanently unavailable bus, which remains a target hypothesis. |
+| **LCD-N9** (new, MINOR) | **FIXED IN CODE** | `af4df97`: `hd44780_lcd_set_display_on_off` now uses the same full sequencer reset as every other command-arming API. No current public-state behavior changes. |
+| **LCD-N10** (new, MINOR, test only) | **FIXED IN CODE** | `4bace09`: CircularBuffer uses `index < size` and resets its index on assignment/clear, removing the latent one-past-end read. |
+| **LCD-N11, LCD-N14** (new, MINOR, test only) | **FIXED IN CODE** | `d87b2be`: tick copies use `length * sizeof(uint16_t)` and FIFO reads check empty length/index before accessing the backing array. Tick-sequence and 45-empty-read tests added. |
+| **LCD-N12** (new, MINOR) | **FIXED IN CODE** | `71f20ac`: init shares the setter validators and rejects invalid entry mode/font/line values before configuration or state mutation; the public init error contract is aligned. |
+| **LCD-N13** (new, MINOR, test only) | **FIXED IN CODE** | `cf67f91`: rejected or busy I2C writes are no longer published as sent, and stub clear resets `is_new`. Direct rejected/busy/success tests added. |
+
+### Residual limits and review notes
+
+- No target-hardware validation was performed. Flat host stubs do not prove
+  HD44780 execution timing, PCF8574 electrical behavior, natural asynchronous
+  I2C interleaving or real NACK/busy recovery.
+- `i2c_get_state` and timebase failure injection remain unavailable in the
+  current stubs. Fixture `process_command()` helpers also retain their
+  pre-existing unbounded wait for READY; new regression tests use bounded loops.
+- `last_error` reports the latest event: a subsequent I2C_BUSY wait can replace
+  an earlier latched device error while the consecutive-failure counter is
+  preserved. This does not re-trigger a sticky abort.
+- The pre-existing Clear/Home execution-time reliance on the 2 ms enable-pulse
+  constant still requires target measurement, as noted below.
+
 ## Transverse fix pass status — 2026-12-19
 
 On branch `flat_oob_memory_sanity_fixes` (base main `2008257`), **LCD-C1** and
 **LCD-M3** are **FIXED IN CODE**; every other LCD finding below remains **OPEN**.
 The original findings, references and severity counts are retained unchanged as a
-historical snapshot; this section is the current status authority and supersedes
-the earlier 2026-12-19 follow-up note below only for the IDs listed here.
+historical snapshot. The 2026-12-20 section above is the current authority; this
+section records only the transverse scope and supersedes the earlier 2026-12-19
+follow-up note below only for the IDs listed here.
 
 **Validation performed:** 21 LCD tests pass, within the transverse branch total
 of 233 tests across 12 host executables plus a successful AVR `MinSizeRel`
@@ -144,8 +202,11 @@ Only the scoped IDs are marked fixed; the LCD module as a whole is not proven.
   pulse (`HD44780_lcd_private.h:71`) only covers the 1.52 ms Clear/Home execution by
   coincidence of the constant.
 
-## Untested areas
-- `print` with `length == 0` / `> 80` / `buffer == NULL`; `shift_display` (both directions —
-  M1 is undetected); `move_cursor_to_coord` out-of-range checks (`src:410-428`);
-  `confgure_display` rejecting 5x10 + 2 lines (`src:334-341`); `driver_reset` after an
-  error; `process` in NOT_INITIALISED state; backlight with I2C busy (M4).
+## Remaining validation areas — 2026-12-20
+
+- Real target init/deinit/shift/print timing, NACK recovery and shared-bus
+  behavior, including the physical display state after an aborted deinit.
+- `move_cursor_to_coord` out-of-range boundary tests (the original snapshot
+  reference was `src:410-428`).
+- Natural asynchronous I2C interleaving and explicit `i2c_get_state`/timebase
+  failure injection in the host stubs.

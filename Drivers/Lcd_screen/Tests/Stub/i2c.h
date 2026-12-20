@@ -78,6 +78,7 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
 
 /* Unit testing specificities */
 void i2c_stub_force_error_on_next_calls(const i2c_error_t p_next_error);
+void i2c_stub_force_state(const i2c_state_t p_forced_state);
 void i2c_stub_clear(void);
 
 bool i2c_stub_get_buffer_content(const uint8_t index, uint8_t * const value, bool * const is_new_value);

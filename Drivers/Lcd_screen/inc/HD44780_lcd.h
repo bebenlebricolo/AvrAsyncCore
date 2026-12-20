@@ -77,8 +77,8 @@ typedef enum
 
     HD44780_LCD_ERROR_TIMEBASE_BROKEN,          /**< Alerts about the timebase returning errors                         */
 
-    HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT,      /**< In case maximum error count is reached.
-                                                     This avoids to send data over and over again on a dead device      */
+    HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT,      /**< Maximum consecutive device failures reached; the command is aborted
+                                                     once and the failure counter is reset                              */
     HD44780_LCD_ERROR_UNKNOWN,                  /**< Failure for an unsupported reason                                  */
 } hd44780_lcd_error_t;
 
@@ -200,6 +200,7 @@ typedef enum
 
 /**
  * @brief Resets the driver to its original state
+ * @note Also clears the latched error and the consecutive device-failure counter.
  * @return HD44780_LCD_ERROR_OK
 */
 hd44780_lcd_error_t hd44780_lcd_driver_reset(void);
@@ -212,11 +213,13 @@ hd44780_lcd_error_t hd44780_lcd_get_last_error(void);
 /**
  * @brief Initialises LCD screen using the given configuration data
  * @param[in] config    :   device configuration (readonly)
+ * @note Initialization is asynchronous: call hd44780_lcd_process() until the device is READY
+ *       or an error is reported.
  * @return hd44780_lcd_error_t
- *      HD44780_LCD_ERROR_OK                :   Operation succeeded
- *      HD44780_LCD_ERROR_NULL_POINTER      :   Given pointer is uninitialised
- *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
- *      HD44780_LCD_DEVICE_BUSY             :   Device is already processing instructions
+ *      HD44780_LCD_ERROR_OK                    : Configuration accepted, initialization started
+ *      HD44780_LCD_ERROR_NULL_POINTER          : Given pointer is uninitialised
+ *      HD44780_LCD_ERROR_DEVICE_WRONG_STATE    : Device is not in NOT_INITIALISED state
+ *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE     : Invalid enum value or 5x10 font with two lines
 */
 hd44780_lcd_error_t hd44780_lcd_init(hd44780_lcd_config_t const * const config);
 
@@ -230,24 +233,32 @@ hd44780_lcd_error_t hd44780_lcd_init(hd44780_lcd_config_t const * const config);
 hd44780_lcd_error_t hd44780_lcd_get_default_config(hd44780_lcd_config_t * const config);
 
 /**
- * @brief Deinitialises device and reverts it to its default state (display off, backlight off, Old data still in RAM)
- * @note this function may only be called when device has already been initialised (otherwise, communication will essentially fail)
+ * @brief Deinitialises device and reverts it to its default state (display off, backlight off, old data still in RAM)
+ * @note The command is asynchronous: call hd44780_lcd_process() until the state returns to
+ *       HD44780_LCD_STATE_NOT_INITIALISED. Display, cursor, blinking and backlight are switched off.
  * @return hd44780_lcd_error_t
- *      HD44780_LCD_ERROR_OK                :   Operation succeeded
- *      HD44780_LCD_DEVICE_WRONG_STATE      :   Actual state does not support this operation
- *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
- *      HD44780_LCD_DEVICE_BUSY             :   Device is already processing instructions
+ *      HD44780_LCD_ERROR_OK                    : Command accepted, processing has started
+ *      HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED : Device is not initialised
+ *      HD44780_LCD_ERROR_DEVICE_WRONG_STATE    : Initialisation or deinitialisation is already in progress
+ *      HD44780_LCD_ERROR_DEVICE_BUSY           : Device is already processing instructions
 */
 hd44780_lcd_error_t hd44780_lcd_deinit(void);
 
 /**
  * @brief Main function of this API which needs to be called as often as possible in the aim to keep the clock ticking!
- * @note this function may only be called when device has already been initialised (otherwise, communication will essentially fail)
+ * @note When NOT_INITIALISED, returns and latches HD44780_LCD_ERROR_DEVICE_WRONG_STATE.
+ *       Only fresh device-operation failures increment the failure counter; a successful transaction resets it.
+ *       Reaching the maximum aborts the current command once and resets the counter.
  * @return hd44780_lcd_error_t
- *      HD44780_LCD_ERROR_OK                :   Operation succeeded
- *      HD44780_LCD_DEVICE_WRONG_STATE      :   Actual state does not support this operation
- *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
- *      HD44780_LCD_DEVICE_BUSY             :   Device is already processing instructions
+ *      HD44780_LCD_ERROR_OK                    : No new error occurred
+ *      HD44780_LCD_ERROR_DEVICE_WRONG_STATE    : Device is not initialised
+ *      HD44780_LCD_ERROR_INVALID_ADDRESS       : I2C rejected the configured address or instance
+ *      HD44780_LCD_ERROR_I2C_PERIPHERAL_ISSUE  : I2C transmission failed
+ *      HD44780_LCD_ERROR_I2C_MALFORMED_REQUEST : I2C request was malformed
+ *      HD44780_LCD_ERROR_I2C_BUSY              : I2C bus is busy, the pending command will be retried
+ *      HD44780_LCD_ERROR_TIMEBASE_BROKEN       : Timebase operation failed
+ *      HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT   : Maximum consecutive device failures reached
+ *      HD44780_LCD_ERROR_UNKNOWN               : Failure for an unsupported reason
 */
 hd44780_lcd_error_t hd44780_lcd_process(void);
 
@@ -319,6 +330,8 @@ hd44780_lcd_error_t hd44780_lcd_set_blinking_cursor(const bool blinking);
 /**
  * @brief Enables or disables the LCD backlight LED
  * @param[in] enabled : Sets the backlight state
+ * @note If the I2C bus is busy, the command stays pending and hd44780_lcd_process()
+ *       reports HD44780_LCD_ERROR_I2C_BUSY until the bus becomes ready.
  * @return
  *      HD44780_LCD_ERROR_OK                :   Operation succeeded
  *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
@@ -345,16 +358,29 @@ hd44780_lcd_error_t hd44780_lcd_set_entry_mode(const hd44780_lcd_entry_mode_t en
 
 /**
  * @brief Configures the display modes of LCD screen
- * @details This functions allows to configure the number of lines and the font kind the user
+ * @details This function allows to configure the number of lines and the font kind the user
  *          wants to use with this device
  *
  * @param[in] p_font :  selected font : 5x8 (one line or 2 lines) or 5x10 (1 line only)
+ * @param[in] p_line_mode : selected line count; 5x10 font supports one line only
  * @return
- *      HD44780_LCD_ERROR_OK                :   Operation succeeded
- *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE :   Input parameter does not resolve do any supported value
- *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
- *      HD44780_LCD_DEVICE_BUSY             :   Device is already processing instructions
- *      HD44780_LCD_DEVICE_NOT_INITIALISED  :   Device is not initialised yet, perform an initialisation cycle before using this function
+ *      HD44780_LCD_ERROR_OK                    : Command accepted
+ *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE     : Unknown enum value or 5x10 font with two lines
+ *      HD44780_LCD_ERROR_DEVICE_BUSY           : Device is already processing instructions
+ *      HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED : Device is not initialised yet
+*/
+hd44780_lcd_error_t hd44780_lcd_configure_display(hd44780_lcd_font_t p_font, hd44780_lcd_lines_mode_t p_line_mode);
+
+/**
+ * @brief Configures the display modes of LCD screen through the legacy misspelled symbol
+ * @deprecated Use hd44780_lcd_configure_display instead.
+ * @param[in] p_font :  selected font : 5x8 (one line or 2 lines) or 5x10 (1 line only)
+ * @param[in] p_line_mode : selected line count; 5x10 font supports one line only
+ * @return
+ *      HD44780_LCD_ERROR_OK                    : Command accepted
+ *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE     : Unknown enum value or 5x10 font with two lines
+ *      HD44780_LCD_ERROR_DEVICE_BUSY           : Device is already processing instructions
+ *      HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED : Device is not initialised yet
 */
 hd44780_lcd_error_t hd44780_lcd_confgure_display(hd44780_lcd_font_t p_font, hd44780_lcd_lines_mode_t p_line_mode);
 
@@ -376,6 +402,8 @@ hd44780_lcd_error_t hd44780_lcd_move_cursor_to_coord(const uint8_t line, const u
 /**
  * @brief Moves the cursor relatively to its current location
  * @param[in] move : Selected cursor movement (1rst reads current location and process new location starting from there)
+ * @note Only LEFT and RIGHT are supported; UP, DOWN and invalid values return
+ *       HD44780_LCD_ERROR_UNSUPPORTED_VALUE without arming a command.
  * @return
  *      HD44780_LCD_ERROR_OK                :   Operation succeeded
  *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE :   Input parameter does not resolve do any supported value
@@ -402,6 +430,9 @@ hd44780_lcd_error_t hd44780_lcd_shift_display(const hd44780_lcd_display_shift_t 
  * @param[in] length    :   message length
  * @param[in] buffer    :   message buffer
  * @note length parameter is checked against the maximum available length of LCD screen. If length is 0 or bigger than this maximum, you'll receive HD44780_LCD_ERROR_SIZE_ERROR error
+ * @note The buffer is not copied. The caller shall keep it alive and unchanged until the print
+ *       command completes or is aborted (when hd44780_lcd_get_state() no longer returns
+ *       HD44780_LCD_STATE_PROCESSING).
  * @return
  *      HD44780_LCD_ERROR_OK                :   Operation succeeded
  *      HD44780_LCD_ERROR_NULL_POINTER      :   Given message buffer is uninitialised

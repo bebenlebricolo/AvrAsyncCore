@@ -42,13 +42,20 @@ static stubbed_data_fifo_t ticks_data;
 
 static inline uint16_t get_stubbed_value(stubbed_data_fifo_t * const source)
 {
+    if(source->length == 0)
+    {
+        source->index = 0;
+        return 0;
+    }
+
+    if (source->index >= source->length)
+    {
+        source->index = 0;
+    }
+
     uint16_t returned_value = source->values[source->index];
     source->index++;
     // Loopback to 0 when reached the end of pre-programmed data array
-    if(source->length == 0)
-    {
-        return 0;
-    }
     source->index %= source->length;
     return returned_value;
 }
@@ -79,7 +86,7 @@ void timebase_stub_set_times(uint16_t const * const ticks, const uint8_t len)
 {
     memset(&ticks_data, 0, sizeof(stubbed_data_fifo_t));
     uint8_t length = (len <= TIMEBASE_STUB_MAX_STUBBED_TIMES) ? len : TIMEBASE_STUB_MAX_STUBBED_TIMES;
-    memcpy(ticks_data.values, ticks, length);
+    memcpy(ticks_data.values, ticks, length * sizeof(uint16_t));
     ticks_data.length = length;
 }
 
