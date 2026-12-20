@@ -652,6 +652,24 @@ TEST_F(UartTransferTestFixture, TxLegacyCompletionDoesNotRequireTxc)
     EXPECT_EQ(g_tx_callback_count, 1);
 }
 
+TEST_F(UartTransferTestFixture, TxLegacyPollingCompletionDoesNotRequireTxc)
+{
+    config.wait_for_txc = false;
+    config.interrupt_enabled = false;
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    stub_set_udre(INSTANCE_0);
+
+    const uint8_t payload[] = { 'A' };
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].state, UART_STATE_READY);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ucsrb_reg & TXCIE_MSK, 0U);
+    EXPECT_TRUE(uart_internal_state[INSTANCE_0].tx_complete_pending);
+    EXPECT_EQ(g_tx_callback_count, 0);
+
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(g_tx_callback_count, 1);
+}
+
 TEST_F(UartTransferTestFixture, TxUdreInterruptDrainsBuffer)
 {
     config.interrupt_enabled = true;
