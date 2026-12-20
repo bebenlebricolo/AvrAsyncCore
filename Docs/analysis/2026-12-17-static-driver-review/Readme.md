@@ -145,7 +145,9 @@ follow-ups added **LCD-M8**, **LCD-M9** and **LCD-N8–N14**, all resolved in
 code or by a documented contract and excluded from the original severity counts.
 LCD-N4 documents the asynchronous caller-buffer lifetime without adding a RAM
 copy; LCD-N8 remains MINOR because recovery is cooperative and a permanent lock
-requires a permanently unavailable bus, which is still a target hypothesis.
+requires a permanently unavailable bus, which is still a target hypothesis. The
+pass is merged on `main` via PR #50 (`e8cf753`), so its current finding statuses
+are **FIXED ON MAIN**.
 
 Validation: **52 LCD tests within 308 host tests across 12 executables**, 20
 shuffled LCD seeds, and the AVR `MinSizeRel` build pass. Independent safety and
@@ -154,6 +156,29 @@ new regression. A five-seed shuffle of every host executable passes 59/60 runs;
 the only failure is the unrelated `timer_8_bit_async` seed-4 order dependency
 outside the LCD diff. **No hardware-in-the-loop validation was run.** See
 `04-lcd-screen.md` for commit-level evidence and residual target/stub limits.
+
+## UART fix-pass amendment — 2026-12-20
+
+Branch `uart_driver_fixes_after_analysis` at `d1d5827`, based on `main` at
+`e8cf753` (LCD PR #50 merged), resolves or documents **UART-C2**, **UART-M1–M8**
+and **UART-N1–N9**. UART-C1 is refuted as written and is not counted as an active
+CRITICAL; the distinct reachable stale-UDRE race is tracked as UART-C2. New IDs
+are excluded from the original severity counts.
+
+Validation: **48 UART tests within 330 host tests across 12 executables**, 20
+shuffled UART seeds, TX-only/RX-only profile builds with `-Werror`, and the AVR
+`MinSizeRel` build pass. Independent TX and safety reviews, including follow-up
+rounds, report no remaining blocker or regression. A five-seed shuffle of every
+host executable passes 59/60 runs; the only failure is the unrelated
+`timer_8_bit_async` seed-4 order dependency outside this diff. **No
+hardware-in-the-loop validation was run.**
+
+`wait_for_txc` defaults to `false`, preserving legacy completion without a TX
+vector and preserving positional config initializers. Accurate mode is opt-in:
+it clears stale TXC after every UDR load and requires the RX/UDRE/TXC handlers
+plus regular `uart_process()` calls. Callbacks are always deferred to main
+context. See `09-uart.md` for finding-level evidence, migration wiring and
+residual target-validation limits.
 
 ## Amendment — 2026-12-17 (second independent pass merged)
 
@@ -233,17 +258,17 @@ assigned under the 2026-12-17 legend and are retained only as historical counts.
 
 ## Summary
 
-| Component | CRITICAL | MAJOR | MINOR | Follow-up status (2026-12-19) | Detail file |
+| Component | CRITICAL | MAJOR | MINOR | Current status (2026-12-20) | Detail file |
 |---|---:|---:|---:|---|---|
 | Io | 2 | 1 | 6 | Code fixes present on `main`. X-M1 IO handle-pointer portion merged on `main` via PR #47 (`c284e93`, commit `1d32e0e`), which also closes the `io_read` `IO_ERROR_CONFIG` doc gap (IO-M2); the global PUD side effect still needs follow-up. | [01-io.md](01-io.md) |
 | Adc | 1 | 8 | 6 | Fixes for M1–M10/N1–N8 merged on `main` via PR #46 (`2008257`); M10/N7/N8 were added during review and are excluded from the original counts. Target hardware validation remains pending. | [02-adc.md](02-adc.md) |
 | I2c | 2 | 16 | 5 | C1/C2 fixed; M2/M7/M12 partial; M8 not confirmed as written; M10/M11 open. I2C-N1 merged on `main` via PR #47 (`c284e93`, commit `4e6b217`); other N findings unchanged. | [03-i2c.md](03-i2c.md) |
-| Lcd_screen | 1 | 7 | 7 | LCD-C1/LCD-M3 fixed on `main` via PR #47. LCD-M1/M2/M4–M9 and LCD-N1–N14 resolved on `lcd_driver_fixes_after_analysis` at `c23e2ad`; new IDs are excluded from the original counts. Target validation and residual stub limits remain documented. | [04-lcd-screen.md](04-lcd-screen.md) |
+| Lcd_screen | 1 | 7 | 7 | LCD-C1/LCD-M3 fixed on `main` via PR #47. LCD-M1/M2/M4–M9 and LCD-N1–N14 merged on `main` via PR #50 (`e8cf753`); new IDs are excluded from the original counts. Target validation and residual stub limits remain documented. | [04-lcd-screen.md](04-lcd-screen.md) |
 | Timer_8_bit | 2 | 4 | 3 | C/M code fixes present on `main`; T8-C1 severity reinterpreted as MAJOR; N1–N3 open. T8-C3 merged on `main` via PR #47 (`c284e93`, commit `a086ae7`). | [05-timer-8-bit.md](05-timer-8-bit.md) |
-| Timer_8_bit_async | 2 | 4 | 1 | Fixes present on `main` except T8A-M3 hardware validation; T8A-C1 severity reinterpreted as MAJOR. T8A-C3 merged on `main` via PR #47 (`c284e93`, commit `e1287a9`). A separate seed-4 test-order dependency remains outside the LCD pass. | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
+| Timer_8_bit_async | 2 | 4 | 1 | Fixes present on `main` except T8A-M3 hardware validation; T8A-C1 severity reinterpreted as MAJOR. T8A-C3 merged on `main` via PR #47 (`c284e93`, commit `e1287a9`). A separate seed-4 test-order dependency remains outside the LCD/UART passes. | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
 | Timer_16_bit | 1 | 5 | 1 | C/M code fixes present on `main`; handle count corrected to 13; N1 open. T16-C2 merged on `main` via PR #47 (`c284e93`, commit `3bceb0b`). | [07-timer-16-bit.md](07-timer-16-bit.md) |
 | Timer_generic | 0 | 1 | 4 | M1/N4 fixed; N1–N3 open; no follow-up severity change. | [08-timer-generic.md](08-timer-generic.md) |
-| Uart | 1 | 4 | 5 | M1–M4 open; UART-C1 not confirmed as described; UART-N2 severity depends on the callback contract. | [09-uart.md](09-uart.md) |
+| Uart | 1 | 4 | 5 | UART-C1 refuted as written. UART-C2, M1–M8 and N1–N9 resolved on `uart_driver_fixes_after_analysis` at `d1d5827`; new IDs are excluded from the original counts. Legacy mode is preserved by default; accurate TXC mode is opt-in. Target validation remains documented. | [09-uart.md](09-uart.md) |
 | Pwm | 1 | 4 | 2 | PWM-M2 fixed on `main` via PR #47. PWM-M1, PWM-M3–M9 and PWM-N1–N3 merged on `main` via PR #49 (`a89a3df`); new IDs are excluded from the original counts. Target validation and residual stub/pre-existing limitations remain documented. | [10-pwm.md](10-pwm.md) |
 | Timebase | 1 | 7 | 2 | TB-C1/TB-M5 fixed on `main` via PR #47. TB-C2, TB-M1–M4, TB-M6–M8 and TB-N1–N4 merged on `main` via PR #48 (`22b910b`); new IDs are excluded from the original counts. Target validation and residual stub/lifecycle limitations remain documented. | [11-timebase.md](11-timebase.md) |
 | Cross-cutting | — | — | — | Original systemic statements are historical; see the dated status table in the file. | [00-cross-cutting.md](00-cross-cutting.md) |

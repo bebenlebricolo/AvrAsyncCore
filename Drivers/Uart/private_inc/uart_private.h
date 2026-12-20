@@ -76,16 +76,17 @@ typedef struct
 */
 typedef struct
 {
-    bool is_initialised;            /**< Determines whether this instance has been initialised or not         */
-    uart_state_t state;             /**< Current driver state (idle / transmitting)                            */
+    volatile bool is_initialised;   /**< Determines whether this instance has been initialised or not         */
+    volatile uint8_t state;         /**< UART_STATE_* value, byte-wide for atomic AVR reads/writes            */
     uart_config_t config;           /**< Copy of the configuration last applied to this instance               */
-    uart_tx_complete_callback_t tx_complete_callback; /**< Application callback fired when a transmission completes  */
+    uart_tx_complete_callback_t volatile tx_complete_callback; /**< Application callback fired when a transmission completes  */
 #ifdef UART_IMPLEM_RX
     uart_rx_ring_buffer_t rx_buffer;    /**< Receive ring buffer                                           */
     volatile bool rx_overflow;          /**< Set when a received byte was dropped because the ring was full */
 #endif
 #ifdef UART_IMPLEM_TX
     uart_tx_ring_buffer_t tx_buffer;    /**< Transmit ring buffer                                          */
+    volatile bool tx_complete_pending;  /**< Completion notification waiting for main-context uart_process() */
 #endif
 } uart_internal_state_t;
 
