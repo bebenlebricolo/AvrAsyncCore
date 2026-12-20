@@ -539,7 +539,16 @@ hd44780_lcd_error_t hd44780_lcd_process(void)
         if (error_count >= MAX_ERROR_COUNT)
         {
             reset_command_sequencer(true);
-            internal_state = HD44780_LCD_STATE_READY;
+            // A failed init/deinit shall not make the device accept commands
+            if ((HD44780_LCD_STATE_PROCESSING == internal_state)
+            || (HD44780_LCD_STATE_READY == internal_state))
+            {
+                internal_state = HD44780_LCD_STATE_READY;
+            }
+            else
+            {
+                internal_state = HD44780_LCD_STATE_NOT_INITIALISED;
+            }
             last_error = HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT;
             return last_error;
         }

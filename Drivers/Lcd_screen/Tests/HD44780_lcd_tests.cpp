@@ -108,6 +108,8 @@ public:
     void TearDown() override
     {
         hd44780_lcd_driver_reset();
+        i2c_stub_clear();
+        timebase_stub_clear();
         command_sequencer = nullptr;
         internal_configuration = nullptr;
     }
@@ -1059,6 +1061,35 @@ TEST_F(LcdScreenTestFixtureOk, test_print_argument_errors_do_not_latch_max_error
     {
         EXPECT_EQ(filtered_data_bytes_vect[i], (uint8_t) text[i]);
     }
+}
+
+TEST_F(LcdScreenTestFixtureWithI2cErrors, test_initialisation_max_error_returns_not_initialised)
+{
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    ASSERT_EQ(HD44780_LCD_STATE_INITIALISING, hd44780_lcd_get_state());
+
+    stub_timings();
+    i2c_stub_force_error_on_next_calls(I2C_ERROR_DEVICE_NOT_FOUND);
+    for (uint8_t i = 0U;
+         (i < 32U) && (HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT != error);
+         i++)
+    {
+        error = hd44780_lcd_process();
+    }
+
+    ASSERT_EQ(HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT, error);
+    ASSERT_EQ(HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT, hd44780_lcd_get_last_error());
+    ASSERT_EQ(HD44780_LCD_STATE_NOT_INITIALISED, hd44780_lcd_get_state());
+    ASSERT_TRUE(command_sequencer->process_command == process_command_idling);
+    ASSERT_TRUE(command_sequencer_is_reset());
+
+    error = hd44780_lcd_clear();
+    ASSERT_EQ(HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED, error);
+
+    error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    ASSERT_EQ(HD44780_LCD_STATE_INITIALISING, hd44780_lcd_get_state());
 }
 
 TEST_F(LcdScreenTestFixtureWithI2cErrors, test_command_home_max_error_hit)
