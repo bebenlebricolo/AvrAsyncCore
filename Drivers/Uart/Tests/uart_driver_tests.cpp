@@ -77,6 +77,23 @@ TEST_F(UartTestFixture, DefaultConfigRejectsNullPointer)
     EXPECT_EQ(uart_get_default_config(nullptr), UART_ERROR_NULL_POINTER);
 }
 
+TEST_F(UartTestFixture, PositionalConfigInitializerPreservesHandleLayout)
+{
+    const uart_config_t positional = {
+        9600UL,
+        UART_CHAR_SIZE_8_BIT,
+        UART_PARITY_NONE,
+        UART_STOP_BITS_1,
+        false,
+        false,
+        handle
+    };
+
+    EXPECT_EQ(positional.handle.UCSRA, handle.UCSRA);
+    EXPECT_EQ(positional.handle.UDR, handle.UDR);
+    EXPECT_FALSE(positional.wait_for_txc);
+}
+
 TEST_F(UartTestFixture, SetHandleGuards)
 {
     EXPECT_EQ(uart_set_handle(INSTANCE_0, &handle), UART_ERROR_OK);

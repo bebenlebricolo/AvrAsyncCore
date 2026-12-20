@@ -180,9 +180,10 @@ typedef struct
     bool interrupt_enabled;     /**< Use the interrupt-based workflow (RX ISR always, UDRE ISR while transmitting)
                                      or polling via uart_process(). UDRIE is managed dynamically by the driver
                                      and only enabled while a transmission is ongoing */
-    bool wait_for_txc;          /**< false: legacy READY after the last UDR load; true: wait for TXC frame completion.
-                                     True requires ISR(USARTn_TX_vect) in interrupt mode and uart_process() for callbacks. */
     uart_handle_t handle;       /**< Handle which will be used to effectively interact with peripheral         */
+    bool wait_for_txc;          /**< false: legacy READY after the last UDR load; true: wait for TXC frame completion.
+                                     True requires ISR(USARTn_TX_vect) in interrupt mode and uart_process() for callbacks.
+                                     Trailing field preserves positional initializers of earlier config versions. */
 } uart_config_t;
 
 /**
