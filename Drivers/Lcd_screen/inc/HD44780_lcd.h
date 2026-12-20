@@ -356,17 +356,29 @@ hd44780_lcd_error_t hd44780_lcd_set_entry_mode(const hd44780_lcd_entry_mode_t en
 
 /**
  * @brief Configures the display modes of LCD screen
- * @details This functions allows to configure the number of lines and the font kind the user
+ * @details This function allows to configure the number of lines and the font kind the user
  *          wants to use with this device
  *
  * @param[in] p_font :  selected font : 5x8 (one line or 2 lines) or 5x10 (1 line only)
  * @param[in] p_line_mode : selected line count; 5x10 font supports one line only
  * @return
- *      HD44780_LCD_ERROR_OK                :   Operation succeeded
- *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE :   Input parameter does not resolve do any supported value
- *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
- *      HD44780_LCD_DEVICE_BUSY             :   Device is already processing instructions
- *      HD44780_LCD_DEVICE_NOT_INITIALISED  :   Device is not initialised yet, perform an initialisation cycle before using this function
+ *      HD44780_LCD_ERROR_OK                    : Command accepted
+ *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE     : Unknown enum value or 5x10 font with two lines
+ *      HD44780_LCD_ERROR_DEVICE_BUSY           : Device is already processing instructions
+ *      HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED : Device is not initialised yet
+*/
+hd44780_lcd_error_t hd44780_lcd_configure_display(hd44780_lcd_font_t p_font, hd44780_lcd_lines_mode_t p_line_mode);
+
+/**
+ * @brief Configures the display modes of LCD screen through the legacy misspelled symbol
+ * @deprecated Use hd44780_lcd_configure_display instead.
+ * @param[in] p_font :  selected font : 5x8 (one line or 2 lines) or 5x10 (1 line only)
+ * @param[in] p_line_mode : selected line count; 5x10 font supports one line only
+ * @return
+ *      HD44780_LCD_ERROR_OK                    : Command accepted
+ *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE     : Unknown enum value or 5x10 font with two lines
+ *      HD44780_LCD_ERROR_DEVICE_BUSY           : Device is already processing instructions
+ *      HD44780_LCD_ERROR_DEVICE_NOT_INITIALISED : Device is not initialised yet
 */
 hd44780_lcd_error_t hd44780_lcd_confgure_display(hd44780_lcd_font_t p_font, hd44780_lcd_lines_mode_t p_line_mode);
 

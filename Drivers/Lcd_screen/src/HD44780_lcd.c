@@ -378,7 +378,7 @@ hd44780_lcd_error_t hd44780_lcd_set_blinking_cursor(const bool blinking)
     return last_error;
 }
 
-hd44780_lcd_error_t hd44780_lcd_confgure_display(hd44780_lcd_font_t p_font, hd44780_lcd_lines_mode_t p_line_mode)
+hd44780_lcd_error_t hd44780_lcd_configure_display(hd44780_lcd_font_t p_font, hd44780_lcd_lines_mode_t p_line_mode)
 {
     hd44780_lcd_error_t err = is_ready_to_accept_instruction();
     if (HD44780_LCD_ERROR_OK != err)
@@ -412,6 +412,11 @@ hd44780_lcd_error_t hd44780_lcd_confgure_display(hd44780_lcd_font_t p_font, hd44
 
     last_error = HD44780_LCD_ERROR_OK;
     return last_error;
+}
+
+hd44780_lcd_error_t hd44780_lcd_confgure_display(hd44780_lcd_font_t p_font, hd44780_lcd_lines_mode_t p_line_mode)
+{
+    return hd44780_lcd_configure_display(p_font, p_line_mode);
 }
 
 
