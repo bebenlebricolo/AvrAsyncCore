@@ -467,10 +467,18 @@ hd44780_lcd_error_t hd44780_lcd_shift_display(const hd44780_lcd_display_shift_t 
         return err;
     }
 
-    command_sequencer.parameters.shift = shift;
+    if ((HD44780_LCD_DISPLAY_SHIFT_RIGHT != shift)
+    && (HD44780_LCD_DISPLAY_SHIFT_LEFT != shift))
+    {
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        return last_error;
+    }
+
     // Update commands sequencer to handle the initialisation command at next process() call
     internal_state = HD44780_LCD_STATE_PROCESSING;
     reset_command_sequencer(true);
+    // Reset wipes the parameter union, so store the requested direction afterwards
+    command_sequencer.parameters.shift = shift;
     command_sequencer.process_command = internal_command_shift_display;
 
     last_error = HD44780_LCD_ERROR_OK;

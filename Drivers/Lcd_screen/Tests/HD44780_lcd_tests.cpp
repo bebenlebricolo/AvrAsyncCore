@@ -725,6 +725,39 @@ TEST_F(LcdScreenTestFixtureOk, test_move_cursor_relative)
     }
 }
 
+TEST_F(LcdScreenTestFixtureOk, test_shift_display_preserves_left_parameter)
+{
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    stub_timings();
+    process_command();
+    ASSERT_TRUE(command_sequencer_is_reset());
+
+    error = hd44780_lcd_shift_display(HD44780_LCD_DISPLAY_SHIFT_LEFT);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    ASSERT_EQ(HD44780_LCD_STATE_PROCESSING, hd44780_lcd_get_state());
+    ASSERT_TRUE(command_sequencer->process_command == internal_command_shift_display);
+    ASSERT_EQ(HD44780_LCD_DISPLAY_SHIFT_LEFT, command_sequencer->parameters.shift);
+}
+
+TEST_F(LcdScreenTestFixtureOk, test_shift_display_rejects_invalid_direction)
+{
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    stub_timings();
+    process_command();
+    ASSERT_TRUE(command_sequencer_is_reset());
+
+    error = hd44780_lcd_shift_display(static_cast<hd44780_lcd_display_shift_t>(0xFFU));
+    ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, error);
+    ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, hd44780_lcd_get_last_error());
+    ASSERT_EQ(HD44780_LCD_STATE_READY, hd44780_lcd_get_state());
+    ASSERT_TRUE(command_sequencer->process_command == process_command_idling);
+    ASSERT_TRUE(command_sequencer_is_reset());
+}
+
 TEST_F(LcdScreenTestFixtureOk, test_print_text)
 {
     auto error = hd44780_lcd_init(&config);
