@@ -501,6 +501,13 @@ hd44780_lcd_error_t hd44780_lcd_move_relative(const hd44780_lcd_cursor_move_acti
         return err;
     }
 
+    if ((HD44780_LCD_CURSOR_MOVE_RIGHT != move)
+    && (HD44780_LCD_CURSOR_MOVE_LEFT != move))
+    {
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        return last_error;
+    }
+
     // Update commands sequencer to handle the initialisation command at next process() call
     reset_command_sequencer(true);
     internal_state = HD44780_LCD_STATE_PROCESSING;
@@ -1262,20 +1269,14 @@ void internal_command_move_relative(void)
 
             case HD44780_LCD_CURSOR_MOVE_UP:
             case HD44780_LCD_CURSOR_MOVE_DOWN:
-                // Not implemented right now :
-                // Requires to know exactly the current position of the cursor
-                // And to process the new position given the current screen configuration (one, two lines)
-                // For instance : actual address is 0x13 (first line, column N°19). Move UP instruction :
-                // New address should be (0x13 + MAX_CHARACTERS_PER_LINE(=40)) % MAX_CHARACTERS_TOTAL => new position = 0x3B
-                // NOTE : for both a 2 lines display and 1 line display :
-                //  1 line : cursor will remain at the same position : input can be discarded, state is set to "READY" and function returns
-                //  2 lines : UP and DOWN exhibit the same behavior, providing the cursor does 'teleport' when reaching the boundaries of the screen.
-                //  Otherwise, cursor shall be stuck to the screen boundaries
+                // Vertical movement requires a tracked cursor position, which this driver does not store
+                last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
                 internal_state = HD44780_LCD_STATE_READY;
                 reset_command_sequencer(false);
                 return;
 
             default:
+                last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
                 internal_state = HD44780_LCD_STATE_READY;
                 reset_command_sequencer(false);
                 return;

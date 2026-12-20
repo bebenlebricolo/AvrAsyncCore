@@ -387,6 +387,8 @@ hd44780_lcd_error_t hd44780_lcd_move_cursor_to_coord(const uint8_t line, const u
 /**
  * @brief Moves the cursor relatively to its current location
  * @param[in] move : Selected cursor movement (1rst reads current location and process new location starting from there)
+ * @note Only LEFT and RIGHT are supported; UP, DOWN and invalid values return
+ *       HD44780_LCD_ERROR_UNSUPPORTED_VALUE without arming a command.
  * @return
  *      HD44780_LCD_ERROR_OK                :   Operation succeeded
  *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE :   Input parameter does not resolve do any supported value

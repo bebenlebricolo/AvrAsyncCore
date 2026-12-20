@@ -878,25 +878,34 @@ TEST_F(LcdScreenTestFixtureOk, test_move_cursor_relative)
             case HD44780_LCD_CURSOR_MOVE_UP:
             case HD44780_LCD_CURSOR_MOVE_DOWN:
             default:
+                sent_i2c_buffers.clear();
                 error = hd44780_lcd_move_relative(move_action);
-                ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
-                ASSERT_TRUE(command_sequencer->process_command == internal_command_move_relative);
-                ASSERT_TRUE(command_sequencer_is_reset());
-
-                // Nothing should be sent
-                state = hd44780_lcd_get_state();
-                ASSERT_EQ(state, HD44780_LCD_STATE_PROCESSING);
-
-                process_command();
+                ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, error);
+                ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, hd44780_lcd_get_last_error());
+                ASSERT_EQ(HD44780_LCD_STATE_READY, hd44780_lcd_get_state());
                 ASSERT_TRUE(command_sequencer->process_command == process_command_idling);
                 ASSERT_TRUE(command_sequencer_is_reset());
-
-                // Counter check sent data matches the data we want to actually send
                 ASSERT_EQ(sent_i2c_buffers.size(), 0U);
                 break;
         }
 
     }
+}
+
+TEST_F(LcdScreenTestFixtureOk, test_move_relative_rejects_invalid_value)
+{
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    stub_timings();
+    process_command();
+
+    error = hd44780_lcd_move_relative(static_cast<hd44780_lcd_cursor_move_action_t>(0xFFU));
+    ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, error);
+    ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, hd44780_lcd_get_last_error());
+    ASSERT_EQ(HD44780_LCD_STATE_READY, hd44780_lcd_get_state());
+    ASSERT_TRUE(command_sequencer->process_command == process_command_idling);
+    ASSERT_TRUE(command_sequencer_is_reset());
 }
 
 TEST_F(LcdScreenTestFixtureOk, test_shift_display_preserves_left_parameter)
