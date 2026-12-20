@@ -322,7 +322,10 @@ TEST_F(LcdScreenTestFixtureOk, test_initialisation_command)
         0x1c, 0x18,
 
         0x0c, 0x08, // Handles entry mode set
-        0x6c, 0x68  // cursor move to right, no display shift
+        0x6c, 0x68, // cursor move to right, no display shift
+
+        0x0c, 0x08, // Restore the configured display controls
+        0xfc, 0xf8  // display on, cursor visible, cursor blinking
     };
 
     ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
@@ -337,6 +340,33 @@ TEST_F(LcdScreenTestFixtureOk, test_initialisation_command)
     for (uint8_t i = 0 ; i < sent_i2c_buffers.size() ; i++)
     {
         EXPECT_EQ(sent_i2c_buffers[i], expected_sent_i2c_buffers[i]);
+    }
+}
+
+TEST_F(LcdScreenTestFixtureOk, test_initialisation_keeps_display_disabled_when_configured)
+{
+    const uint8_t expected_sent_data[4U] =
+    {
+        0x0c,
+        0x08,
+        0xbc,
+        0xb8
+    };
+
+    config.display_controls.display_enabled = false;
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    stub_timings();
+    process_command();
+
+    ASSERT_EQ(HD44780_LCD_STATE_READY, hd44780_lcd_get_state());
+    ASSERT_FALSE(internal_configuration->display.enabled);
+    ASSERT_GE(sent_i2c_buffers.size(), 4U);
+    const size_t last_command_offset = sent_i2c_buffers.size() - 4U;
+    for (uint8_t i = 0U ; i < 4U ; i++)
+    {
+        EXPECT_EQ(sent_i2c_buffers[last_command_offset + i], expected_sent_data[i]);
     }
 }
 
@@ -456,8 +486,8 @@ TEST_F(LcdScreenTestFixtureOk, test_cursor_visible)
     {
         0x0c,
         0x08,
-        0xac,
-        0xa8
+        0xec,
+        0xe8
     };
     auto error = hd44780_lcd_init(&config);
     ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
@@ -497,8 +527,8 @@ TEST_F(LcdScreenTestFixtureOk, test_blinking_cursor)
     {
         0x0c,
         0x08,
-        0x9c,
-        0x98
+        0xdc,
+        0xd8
     };
     auto error = hd44780_lcd_init(&config);
     ASSERT_EQ(HD44780_LCD_ERROR_OK, error);

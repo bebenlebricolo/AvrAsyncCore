@@ -220,6 +220,8 @@ hd44780_lcd_error_t hd44780_lcd_init(hd44780_lcd_config_t const * const config)
     reset_command_sequencer(true);
     command_sequencer.process_command = internal_command_init;
     command_sequencer.nested_sequence_mode = true;
+    // Initialisation forces the display off; restore the requested state in the final step
+    command_sequencer.parameters.enabled = config->display_controls.display_enabled;
     command_sequencer.sequence.waiting = true;
 
     last_error = HD44780_LCD_ERROR_OK;
@@ -1017,7 +1019,7 @@ void internal_command_init(void)
             internal_command_handle_function_set();
             break;
 
-        // Set display off
+        // HD44780 initialisation requires the display off at this step
         case 5:
             internal_configuration.display.enabled = false;
             internal_command_handle_display_controls();
@@ -1031,6 +1033,12 @@ void internal_command_init(void)
         // Configure the entry mode
         case 7:
             internal_command_set_entry_mode();
+            break;
+
+        // Restore the display state requested by the application
+        case 8:
+            internal_configuration.display.enabled = command_sequencer.parameters.enabled;
+            internal_command_handle_display_controls();
             break;
 
         // Stop execution
