@@ -765,7 +765,9 @@ void bootup_sequence_handler(uint8_t time_to_wait, bool end_with_wait)
                 {
                     hd44780_lcd_error_t error = convert_i2c_write_error(i2c_err);
                     record_device_failure(error);
+                    // Restart the same boot step; a rejected write must not advance the count
                     reset_command_sequencer(false);
+                    command_sequencer.sequence.waiting = true;
                 }
                 else
                 {
