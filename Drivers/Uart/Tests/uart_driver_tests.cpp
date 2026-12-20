@@ -145,6 +145,37 @@ TEST_F(UartTestFixture, BaudrateGuards)
     EXPECT_EQ(uart_set_baudrate(INVALID_ID, 9600UL), UART_ERROR_DEVICE_NOT_FOUND);
 }
 
+TEST_F(UartTestFixture, BaudrateComputationRejectsOverflowingInputs)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+
+    EXPECT_EQ(uart_set_baudrate(INSTANCE_0, 0x10000000UL), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_set_baudrate(INSTANCE_0, 0xFFFFFFFFUL), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_set_baudrate(INSTANCE_0, 1UL), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].config.baudrate, 9600UL);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ubrrl_reg, 103U);
+
+    /* Highest normal-speed baud with raw = 1, hence UBRR = 0 */
+    EXPECT_EQ(uart_set_baudrate(INSTANCE_0, 1000000UL), UART_ERROR_OK);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ubrrh_reg, 0U);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ubrrl_reg, 0U);
+}
+
+TEST_F(UartTestFixture, DoubleSpeedRejectsUnrepresentableBaudWithoutWrites)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_baudrate(INSTANCE_0, 300UL), UART_ERROR_OK);
+    ASSERT_EQ(uart_register_stub[INSTANCE_0].ubrrh_reg, 0x0DU);
+    ASSERT_EQ(uart_register_stub[INSTANCE_0].ubrrl_reg, 0x04U);
+
+    EXPECT_EQ(uart_set_double_speed(INSTANCE_0, true), UART_ERROR_INVALID_CONFIG);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ucsra_reg & U2X_MSK, 0U);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ubrrh_reg, 0x0DU);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].ubrrl_reg, 0x04U);
+    EXPECT_FALSE(uart_internal_state[INSTANCE_0].config.double_speed);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].config.baudrate, 300UL);
+}
+
 TEST_F(UartTestFixture, GetBaudrateRecomputesFromRegisters)
 {
     ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);

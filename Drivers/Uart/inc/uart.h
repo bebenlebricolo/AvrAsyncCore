@@ -344,6 +344,7 @@ uart_error_t uart_get_stop_bits(const uint8_t id, uart_stop_bits_t * const stop_
  *      UART_ERROR_NULL_HANDLE      : Uninitialised handle in config object (could not access to device's registers)
  *      UART_ERROR_DEVICE_NOT_FOUND : Selected instance id does not exist in available instances
  *      UART_ERROR_BUSY             : A transmission is ongoing, configuration is locked
+ *      UART_ERROR_INVALID_CONFIG   : Stored baud rate cannot be represented in the requested speed mode
 */
 uart_error_t uart_set_double_speed(const uint8_t id, const bool double_speed);
 

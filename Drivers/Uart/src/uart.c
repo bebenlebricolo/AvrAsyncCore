@@ -131,7 +131,8 @@ static uart_error_t uart_compute_ubrr(const uint32_t baudrate, const bool double
     }
 
     const uint32_t divisor = double_speed ? UART_BAUD_DIVIDER_DOUBLE_SPEED : UART_BAUD_DIVIDER_NORMAL;
-    const uint32_t raw = F_CPU / (divisor * baudrate);
+    /* Divide sequentially : divisor * baudrate could overflow uint32_t and wrap to zero. */
+    const uint32_t raw = (F_CPU / divisor) / baudrate;
 
     /* raw == 0 means the requested baud rate is higher than what the hardware can generate */
     if ((raw == 0U) || (raw > (UART_UBRR_MAX + 1U)))
@@ -589,6 +590,15 @@ uart_error_t uart_set_double_speed(const uint8_t id, const bool double_speed)
         return UART_ERROR_BUSY;
     }
 
+    /* Changing U2Xn changes the effective baud rate for a given UBRR : validate
+     * the new mode before changing hardware or publishing the configuration. */
+    uint16_t ubrr = 0U;
+    const uart_error_t error = uart_compute_ubrr(uart_internal_state[id].config.baudrate, double_speed, &ubrr);
+    if (error != UART_ERROR_OK)
+    {
+        return error;
+    }
+
     if (double_speed)
     {
         *handle->UCSRA |= U2X_MSK;
@@ -597,13 +607,7 @@ uart_error_t uart_set_double_speed(const uint8_t id, const bool double_speed)
     {
         *handle->UCSRA &= (uint8_t)~U2X_MSK;
     }
-
-    /* Changing U2Xn changes the effective baud rate for a given UBRR : recompute it from the stored baud rate */
-    uint16_t ubrr = 0U;
-    if (uart_compute_ubrr(uart_internal_state[id].config.baudrate, double_speed, &ubrr) == UART_ERROR_OK)
-    {
-        uart_write_ubrr(handle, ubrr);
-    }
+    uart_write_ubrr(handle, ubrr);
 
     uart_internal_state[id].config.double_speed = double_speed;
     return UART_ERROR_OK;
