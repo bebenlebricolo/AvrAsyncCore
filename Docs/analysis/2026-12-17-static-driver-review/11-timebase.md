@@ -3,11 +3,20 @@
 Static review of `inc/timebase.h`, `inc/timebase_internal.h`, `src/timebase.c` and
 `Tests/` (401 lines). Findings sorted by severity.
 
+## Merge status — 2026-12-20
+
+The Timebase fix pass is merged on `main` via PR #48 (`22b910b`). **TB-C2**,
+**TB-M1–M4**, **TB-M6–M8** and **TB-N1–N4** are therefore **FIXED ON MAIN**;
+TB-C1/TB-M5 were already fixed by PR #47. The 2026-12-19 section below is
+retained as the validation snapshot. Target validation and the documented
+residual limits are unchanged.
+
 ## Timebase fix pass status — 2026-12-19
 
 Branch `timebase_module_fixes_after_analysis` at `8aae367`, based on `main` at
-`c284e93` (PR #47 merged), is the current status authority for this component.
-It supersedes the earlier status sections below for the IDs listed here. The
+`c284e93` (PR #47 merged), is retained as the validation snapshot; the
+2026-12-20 merge status above is the current authority. It supersedes the
+earlier status sections below for the IDs listed here. The
 original findings, references and severity counts remain unchanged as a
 historical snapshot. **TB-C2**, **TB-M8**, **TB-N3** and **TB-N4** were added
 during this pass and are excluded from the original counts.

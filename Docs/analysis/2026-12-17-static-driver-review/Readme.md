@@ -67,7 +67,8 @@ back at the time of writing) fixes a scoped set of reachable NULL-dereference /
 OOB findings: **X-M1 (IO portion only)**, **T8-C3**, **T8A-C3**, **T16-C2**,
 **LCD-C1**, **LCD-M3**, **PWM-M2**, **TB-C1**, **TB-M5** and **I2C-N1**. No
 other finding is marked fixed by this pass, and no whole component is claimed
-proven.
+proven. The pass is merged on `main` via PR #47 (`c284e93`), so its current
+scoped finding statuses are **FIXED ON MAIN**.
 
 Unlike the earlier read-only follow-up, this pass compiled and ran the tests:
 233 host tests across the 12 host executables plus the AVR `MinSizeRel` build,
@@ -104,7 +105,8 @@ Branch `timebase_module_fixes_after_analysis` at `8aae367`, based on `main` at
 **TB-M8**, **TB-N3** and **TB-N4** were added during this pass and are excluded
 from the original severity counts below. TB-M4 is resolved as an
 application-owned-start documentation contract; TB-N2 follows the maintainer's
-selected stop-and-disable deinit contract.
+selected stop-and-disable deinit contract. The pass is merged on `main` via
+PR #48 (`22b910b`), so its current finding statuses are **FIXED ON MAIN**.
 
 Validation: **26 Timebase tests within 250 host tests across 12 executables**,
 five shuffled GoogleTest seeds, and the AVR `MinSizeRel` build pass. Two
@@ -122,7 +124,8 @@ Branch `pwm_driver_fixes_after_analysis` at `702afe7`, based on `main` at
 `22b910b` (PR #48 merged), fixes **PWM-M1**, **PWM-M3–M9** and **PWM-N1–N3**.
 PWM-M2 was already fixed by PR #47. New IDs **PWM-M6**, **PWM-M7**, **PWM-M8**,
 **PWM-M9** and **PWM-N3** were added during this pass and are excluded from the
-original severity counts below.
+original severity counts below. The pass is merged on `main` via PR #49
+(`a89a3df`), so its current finding statuses are **FIXED ON MAIN**.
 
 Validation: **63 PWM tests within 277 host tests across 12 executables**, five
 final shuffled GoogleTest seeds (20 additional seeds during the pass), and the
@@ -132,6 +135,25 @@ hardware-in-the-loop validation was run.** Final review also confirmed explicit
 32-bit OCR/ICR/TOP increments to prevent AVR denominator wrap and frequency
 reporting only after successful register writes. See `10-pwm.md` for
 commit-level evidence and residual hardware, stub and pre-existing limitations.
+
+## LCD fix-pass amendment — 2026-12-20
+
+Branch `lcd_driver_fixes_after_analysis` at `c23e2ad`, based on `main` at
+`a89a3df` (PR #49 merged), resolves **LCD-M1**, **LCD-M2**, **LCD-M4–M7** and
+**LCD-N1–N7**. LCD-C1/LCD-M3 were already fixed by PR #47. Independent review
+follow-ups added **LCD-M8**, **LCD-M9** and **LCD-N8–N14**, all resolved in
+code or by a documented contract and excluded from the original severity counts.
+LCD-N4 documents the asynchronous caller-buffer lifetime without adding a RAM
+copy; LCD-N8 remains MINOR because recovery is cooperative and a permanent lock
+requires a permanently unavailable bus, which is still a target hypothesis.
+
+Validation: **52 LCD tests within 308 host tests across 12 executables**, 20
+shuffled LCD seeds, and the AVR `MinSizeRel` build pass. Independent safety and
+contract reviews, including follow-up rounds, report no remaining blocker or
+new regression. A five-seed shuffle of every host executable passes 59/60 runs;
+the only failure is the unrelated `timer_8_bit_async` seed-4 order dependency
+outside the LCD diff. **No hardware-in-the-loop validation was run.** See
+`04-lcd-screen.md` for commit-level evidence and residual target/stub limits.
 
 ## Amendment — 2026-12-17 (second independent pass merged)
 
@@ -213,17 +235,17 @@ assigned under the 2026-12-17 legend and are retained only as historical counts.
 
 | Component | CRITICAL | MAJOR | MINOR | Follow-up status (2026-12-19) | Detail file |
 |---|---:|---:|---:|---|---|
-| Io | 2 | 1 | 6 | Code fixes present on `main`. X-M1 IO handle-pointer portion FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`1d32e0e`), which also closes the `io_read` `IO_ERROR_CONFIG` doc gap (IO-M2); the global PUD side effect still needs follow-up. | [01-io.md](01-io.md) |
+| Io | 2 | 1 | 6 | Code fixes present on `main`. X-M1 IO handle-pointer portion merged on `main` via PR #47 (`c284e93`, commit `1d32e0e`), which also closes the `io_read` `IO_ERROR_CONFIG` doc gap (IO-M2); the global PUD side effect still needs follow-up. | [01-io.md](01-io.md) |
 | Adc | 1 | 8 | 6 | Fixes for M1–M10/N1–N8 merged on `main` via PR #46 (`2008257`); M10/N7/N8 were added during review and are excluded from the original counts. Target hardware validation remains pending. | [02-adc.md](02-adc.md) |
-| I2c | 2 | 16 | 5 | C1/C2 fixed; M2/M7/M12 partial; M8 not confirmed as written; M10/M11 open. I2C-N1 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`4e6b217`); other N findings unchanged. | [03-i2c.md](03-i2c.md) |
-| Lcd_screen | 1 | 7 | 7 | LCD-C1/LCD-M3 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`28ced74`, error-count exclusion `11f3ee6`); all other findings open. LCD-M4 and LCD-N2 impacts reinterpreted. | [04-lcd-screen.md](04-lcd-screen.md) |
-| Timer_8_bit | 2 | 4 | 3 | C/M code fixes present on `main`; T8-C1 severity reinterpreted as MAJOR; N1–N3 open. T8-C3 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`a086ae7`). | [05-timer-8-bit.md](05-timer-8-bit.md) |
-| Timer_8_bit_async | 2 | 4 | 1 | Fixes present on `main` except T8A-M3 hardware validation; T8A-C1 severity reinterpreted as MAJOR. T8A-C3 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`e1287a9`). | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
-| Timer_16_bit | 1 | 5 | 1 | C/M code fixes present on `main`; handle count corrected to 13; N1 open. T16-C2 FIXED IN CODE on `flat_oob_memory_sanity_fixes` (`3bceb0b`). | [07-timer-16-bit.md](07-timer-16-bit.md) |
+| I2c | 2 | 16 | 5 | C1/C2 fixed; M2/M7/M12 partial; M8 not confirmed as written; M10/M11 open. I2C-N1 merged on `main` via PR #47 (`c284e93`, commit `4e6b217`); other N findings unchanged. | [03-i2c.md](03-i2c.md) |
+| Lcd_screen | 1 | 7 | 7 | LCD-C1/LCD-M3 fixed on `main` via PR #47. LCD-M1/M2/M4–M9 and LCD-N1–N14 resolved on `lcd_driver_fixes_after_analysis` at `c23e2ad`; new IDs are excluded from the original counts. Target validation and residual stub limits remain documented. | [04-lcd-screen.md](04-lcd-screen.md) |
+| Timer_8_bit | 2 | 4 | 3 | C/M code fixes present on `main`; T8-C1 severity reinterpreted as MAJOR; N1–N3 open. T8-C3 merged on `main` via PR #47 (`c284e93`, commit `a086ae7`). | [05-timer-8-bit.md](05-timer-8-bit.md) |
+| Timer_8_bit_async | 2 | 4 | 1 | Fixes present on `main` except T8A-M3 hardware validation; T8A-C1 severity reinterpreted as MAJOR. T8A-C3 merged on `main` via PR #47 (`c284e93`, commit `e1287a9`). A separate seed-4 test-order dependency remains outside the LCD pass. | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
+| Timer_16_bit | 1 | 5 | 1 | C/M code fixes present on `main`; handle count corrected to 13; N1 open. T16-C2 merged on `main` via PR #47 (`c284e93`, commit `3bceb0b`). | [07-timer-16-bit.md](07-timer-16-bit.md) |
 | Timer_generic | 0 | 1 | 4 | M1/N4 fixed; N1–N3 open; no follow-up severity change. | [08-timer-generic.md](08-timer-generic.md) |
 | Uart | 1 | 4 | 5 | M1–M4 open; UART-C1 not confirmed as described; UART-N2 severity depends on the callback contract. | [09-uart.md](09-uart.md) |
-| Pwm | 1 | 4 | 2 | PWM-M2 fixed on `main` via PR #47. PWM-M1, PWM-M3–M9 and PWM-N1–N3 FIXED IN CODE on `pwm_driver_fixes_after_analysis` at `702afe7`; new IDs are excluded from the original counts. Target validation and residual stub/pre-existing limitations remain documented. | [10-pwm.md](10-pwm.md) |
-| Timebase | 1 | 7 | 2 | TB-C1/TB-M5 fixed on `main` via PR #47. TB-C2, TB-M1–M4, TB-M6–M8 and TB-N1–N4 FIXED IN CODE on `timebase_module_fixes_after_analysis` at `8aae367`; new IDs are excluded from the original counts. Target validation and residual stub/lifecycle limitations remain documented. | [11-timebase.md](11-timebase.md) |
+| Pwm | 1 | 4 | 2 | PWM-M2 fixed on `main` via PR #47. PWM-M1, PWM-M3–M9 and PWM-N1–N3 merged on `main` via PR #49 (`a89a3df`); new IDs are excluded from the original counts. Target validation and residual stub/pre-existing limitations remain documented. | [10-pwm.md](10-pwm.md) |
+| Timebase | 1 | 7 | 2 | TB-C1/TB-M5 fixed on `main` via PR #47. TB-C2, TB-M1–M4, TB-M6–M8 and TB-N1–N4 merged on `main` via PR #48 (`22b910b`); new IDs are excluded from the original counts. Target validation and residual stub/lifecycle limitations remain documented. | [11-timebase.md](11-timebase.md) |
 | Cross-cutting | — | — | — | Original systemic statements are historical; see the dated status table in the file. | [00-cross-cutting.md](00-cross-cutting.md) |
 
 ## How to use these files

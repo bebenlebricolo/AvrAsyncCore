@@ -4,11 +4,20 @@ Static review of `inc/pwm.h`, `src/pwm.c` (3252 lines: hard PWM on 8/16-bit time
 complementary outputs with dead time, software PWM) and `Tests/` (2409 lines).
 Findings sorted by severity.
 
+## Merge status — 2026-12-20
+
+The PWM fix pass is merged on `main` via PR #49 (`a89a3df`). **PWM-M1**,
+**PWM-M3–M9** and **PWM-N1–N3** are therefore **FIXED ON MAIN**; PWM-M2 was
+already fixed by PR #47. The 2026-12-19 section below is retained as the
+validation snapshot. Target validation and the documented residual limits are
+unchanged.
+
 ## PWM fix pass status — 2026-12-19
 
 Branch `pwm_driver_fixes_after_analysis` at `702afe7`, based on `main` at
-`22b910b` (PR #48 merged), is the current status authority for this component.
-It supersedes the earlier status sections below for the IDs listed here. The
+`22b910b` (PR #48 merged), is retained as the validation snapshot; the
+2026-12-20 merge status above is the current authority. It supersedes the
+earlier status sections below for the IDs listed here. The
 original findings, references and severity counts remain unchanged as a
 historical snapshot. **PWM-M6**, **PWM-M7**, **PWM-M8**, **PWM-M9** and
 **PWM-N3** were added during this pass and are excluded from the original counts.

@@ -3,6 +3,32 @@
 Systemic patterns observed across several components. See the Readme for context and
 the severity legend. These are candidates for project-wide rules or shared fixes.
 
+## Current fix-pass status — 2026-12-20
+
+This section is the current authority for the merged and LCD fix-pass scopes;
+the dated sections below retain their historical branch snapshots.
+
+- `main` at `a89a3df` includes the transverse NULL/OOB pass via PR #47
+  (`c284e93`), Timebase via PR #48 (`22b910b`) and PWM via PR #49 (`a89a3df`).
+  Their scoped findings are **FIXED ON MAIN**, with the residual limitations
+  documented in their component files.
+- Branch `lcd_driver_fixes_after_analysis` at `c23e2ad` resolves all original
+  open LCD findings and follow-up IDs LCD-M8/M9 and LCD-N8–N14. Validation:
+  52 LCD tests within 308 host tests, 20 shuffled LCD seeds and an AVR
+  MinSizeRel build; independent safety/contract follow-ups report no blocker.
+  No hardware-in-the-loop validation was run. The full five-seed host shuffle
+  passes 59/60 executable runs; the only failure is the unrelated
+  `timer_8_bit_async` seed-4 order dependency outside the LCD diff.
+
+| ID | Current status | Follow-up interpretation |
+|---|---|---|
+| X-M1 | **PARTIAL; SCOPED FIXES MERGED ON MAIN** | ADC/timer handle fixes and the IO/transverse handle-pointer fixes are on `main`; no whole-project handle audit is claimed. LCD print NULL/length guards are on `main` via PR #47. Reachable invalid dereferences remain the criterion for CRITICAL. |
+| X-M2 | **PARTIAL; TARGET VALIDATION PENDING** | The LCD pass does not change W1C/TEMP semantics. Flat host stubs still cannot prove real write-1-to-clear behavior or 16-bit access order. |
+| X-M3 | **PARTIAL; ADC/TIMEBASE FIXES MERGED ON MAIN** | ADC and Timebase atomic sections are on `main`; UART and I2C-M7 remain open. Host tests, including the LCD pass, do not prove ISR/main race freedom on target. |
+| X-N1 | **PARTIAL; LCD CONTRACTS RESOLVED ON BRANCH** | ADC/IO contract fixes are on `main`. LCD init/process/deinit/print/configure contracts are resolved on `c23e2ad`, including backward compatibility of the legacy configure symbol and asynchronous buffer lifetime. The I2C minimum-length contradiction remains tracked in `03-i2c.md`. |
+| X-N2 | **STILL VALID** | LCD stub rejected-write and FIFO handling improved, but natural asynchronous I2C interleaving, real HD44780 timing, W1C behavior and TEMP ordering still require target validation. |
+| X-N3 | **PARTIAL** | The LCD branch adds 52 tests covering lifecycle, byte streams, invalid contracts, retry/busy recovery, reset isolation and helper bounds. Remaining gaps include target races/timing, natural async I2C, explicit i2c_get_state/timebase failure injection, multi-instance I2C and the other component gaps listed below. |
+
 ## Follow-up status — 2026-12-19
 
 The sections below preserve the original 2026-12-17 snapshot. Four code states are
