@@ -41,6 +41,16 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include <string.h>
 
+#ifdef UNIT_TESTING
+    /* Host tests are single-threaded and do not simulate interrupt exclusion. */
+    #define UART_ATOMIC_BLOCK(...)
+    #define UART_ATOMIC_RESTORESTATE 0U
+#else
+    #include <util/atomic.h>
+    #define UART_ATOMIC_BLOCK ATOMIC_BLOCK
+    #define UART_ATOMIC_RESTORESTATE ATOMIC_RESTORESTATE
+#endif
+
 /* Default configuration values */
 #define UART_DEFAULT_BAUDRATE   9600UL
 
@@ -103,6 +113,7 @@ static void uart_reset_ring_buffers(const uint8_t id)
 #endif
 #ifdef UART_IMPLEM_TX
     memset((void *)&uart_internal_state[id].tx_buffer, 0, sizeof(uart_tx_ring_buffer_t));
+    uart_internal_state[id].tx_complete_pending = false;
 #endif
 }
 
@@ -110,7 +121,7 @@ static void uart_reset_ring_buffers(const uint8_t id)
 /**
  * @brief pushes at most one pending TX byte into UDRn if the data register is empty (UDREn set).
  * When the last byte is handed over to the hardware, the instance goes back to READY, UDRIE is
- * disabled (interrupt mode) and the TX complete callback is fired.
+ * disabled (interrupt mode) and the TX complete notification is queued for uart_process().
 */
 static void uart_tx_step(const uint8_t id)
 {
@@ -132,11 +143,11 @@ static void uart_tx_step(const uint8_t id)
             {
                 *handle->UCSRB &= (uint8_t)~UDRIE_MSK;
             }
-            state->state = UART_STATE_READY;
             if (state->tx_complete_callback != 0)
             {
-                state->tx_complete_callback();
+                state->tx_complete_pending = true;
             }
+            state->state = UART_STATE_READY;
         }
     }
 }
@@ -707,6 +718,30 @@ uart_error_t uart_set_tx_complete_callback(const uint8_t id, uart_tx_complete_ca
     return UART_ERROR_OK;
 }
 
+#ifdef UART_IMPLEM_TX
+static void uart_process_tx_complete(const uint8_t id)
+{
+    uart_internal_state_t * const state = &uart_internal_state[id];
+    uart_tx_complete_callback_t callback = 0;
+
+    /* Critical: consume the pending flag and callback pointer atomically against
+     * the completion ISR. The application callback itself runs outside this block. */
+    UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
+    {
+        if (state->tx_complete_pending)
+        {
+            state->tx_complete_pending = false;
+            callback = state->tx_complete_callback;
+        }
+    }
+
+    if (callback != 0)
+    {
+        callback();
+    }
+}
+#endif /* UART_IMPLEM_TX */
+
 /* #############################################################################################
    ######################################## Transfer API #######################################
    ############################################################################################# */
@@ -722,17 +757,19 @@ uart_error_t uart_process(const uint8_t id)
         return UART_ERROR_NOT_INITIALISED;
     }
 
-    /* In interrupt-based workflow the ISR handlers do the job, uart_process() is a no-op */
-    if (uart_internal_state[id].config.interrupt_enabled)
+    if (!uart_internal_state[id].config.interrupt_enabled)
     {
-        return UART_ERROR_OK;
-    }
-
 #ifdef UART_IMPLEM_RX
-    uart_rx_step(id);
+        uart_rx_step(id);
 #endif
 #ifdef UART_IMPLEM_TX
-    uart_tx_step(id);
+        uart_tx_step(id);
+#endif
+    }
+
+#ifdef UART_IMPLEM_TX
+    /* Interrupt mode only pumps deferred callbacks; polling also advances RX/TX. */
+    uart_process_tx_complete(id);
 #endif
 
     return UART_ERROR_OK;

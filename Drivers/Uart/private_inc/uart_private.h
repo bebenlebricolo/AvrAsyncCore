@@ -86,6 +86,7 @@ typedef struct
 #endif
 #ifdef UART_IMPLEM_TX
     uart_tx_ring_buffer_t tx_buffer;    /**< Transmit ring buffer                                          */
+    volatile bool tx_complete_pending;  /**< Completion notification waiting for main-context uart_process() */
 #endif
 } uart_internal_state_t;
 

@@ -184,7 +184,10 @@ typedef struct
 
 /**
  * @brief callback fired when a non-blocking transmission (uart_write) completes.
- * Registered per instance with uart_set_tx_complete_callback().
+ * @details Registered per instance with uart_set_tx_complete_callback(). The callback is always
+ * invoked by uart_process() in main-loop context, never by an ISR or inside uart_write(). It may
+ * call uart_write() to chain another transfer, but must not call uart_process() recursively.
+ * Notifications coalesce if a new transfer completes before the application pumps the previous one.
 */
 typedef void (*uart_tx_complete_callback_t)(void);
 
@@ -427,6 +430,7 @@ uart_error_t uart_get_state(const uint8_t id, uart_state_t * const state);
 
 /**
  * @brief registers a callback fired each time a non-blocking transmission (uart_write) completes on selected instance
+ * @note The callback is deferred to uart_process() in main-loop context, including in interrupt mode.
  * @param[in]   id       : selected UART driver instance
  * @param[in]   callback : callback to be called on transmission completion (may be NULL to unregister)
  * @return uart_error_t :
@@ -444,7 +448,8 @@ uart_error_t uart_set_tx_complete_callback(const uint8_t id, uart_tx_complete_ca
  * @brief advances the selected instance state machine by one step. To be called regularly in the main loop
  * when the polling workflow is used (interrupt_enabled = false). Pushes at most one pending TX byte into
  * UDRn when UDRE is set and/or pulls one received byte from UDRn into the RX ring buffer when RXC is set.
- * In interrupt-based workflow this function is a no-op (ISR handlers do the job) but stays safe to call.
+ * In interrupt-based workflow the ISR handlers advance RX/TX and this function only pumps deferred
+ * TX complete callbacks. In polling workflow it also advances the RX/TX state machines.
  * @param[in]   id  : selected UART driver instance
  * @return uart_error_t :
  *      UART_ERROR_OK               : Operation succeeded (or nothing to do)
@@ -458,7 +463,7 @@ uart_error_t uart_process(const uint8_t id);
  * @brief starts a non-blocking transmission of the given buffer on selected instance.
  * @details The buffer is copied into the internal TX buffer; bytes are then pushed to UDRn one by one,
  * either by uart_process() (polling) or by the UDRE interrupt (interrupt mode). The buffer is released
- * (and the TX complete callback fired) once the last byte has been written to UDRn.
+ * once the last byte has been written to UDRn and the completion notification is deferred to uart_process().
  * @param[in]   id     : selected UART driver instance
  * @param[in]   buffer : pointer to the payload to be sent
  * @param[in]   length : number of bytes to send (shall be <= UART_TX_BUFFER_SIZE)
@@ -567,8 +572,8 @@ void uart_isr_rx_handler(const uint8_t id);
 
 /**
  * @brief data register empty interrupt handler, to be called from ISR(USARTn_UDRE_vect) of the matching instance.
- * Pushes the next pending TX byte into UDRn, or disables UDRIE and fires the TX complete callback when done.
- * Never blocks.
+ * Pushes the next pending TX byte into UDRn, or disables UDRIE and queues the TX complete notification when done.
+ * Never blocks; the application callback is deferred to uart_process().
  * @param[in]   id  : selected UART driver instance (0 for USART0, 1 for USART1)
 */
 void uart_isr_udre_handler(const uint8_t id);

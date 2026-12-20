@@ -392,10 +392,85 @@ TEST_F(UartTransferTestFixture, TxUdreInterruptDrainsBuffer)
     EXPECT_EQ(regs.udr_reg, 0x02U);
     EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 0U);
     EXPECT_EQ(regs.ucsrb_reg & UDRIE_MSK, 0U);
-    EXPECT_EQ(g_tx_callback_count, 1);
+    EXPECT_EQ(g_tx_callback_count, 0);
+    EXPECT_TRUE(uart_internal_state[INSTANCE_0].tx_complete_pending);
+
     bool busy = true;
     ASSERT_EQ(uart_is_tx_busy(INSTANCE_0, &busy), UART_ERROR_OK);
     EXPECT_FALSE(busy);
+
+    /* The application callback is deferred to main-context uart_process() */
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(g_tx_callback_count, 1);
+    EXPECT_FALSE(uart_internal_state[INSTANCE_0].tx_complete_pending);
+}
+
+static uart_error_t g_chained_write_result = UART_ERROR_OK;
+
+static void test_tx_chaining_callback(void)
+{
+    g_tx_callback_count++;
+    if (g_tx_callback_count == 1)
+    {
+        const uint8_t payload[] = { 'A', 'B' };
+        g_chained_write_result = uart_write(0U, payload, 2U);
+    }
+}
+
+TEST_F(UartTransferTestFixture, TxCallbackCanChainWriteFromProcess)
+{
+    config.interrupt_enabled = true;
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    ASSERT_EQ(uart_set_tx_complete_callback(INSTANCE_0, test_tx_chaining_callback), UART_ERROR_OK);
+    g_chained_write_result = UART_ERROR_OK;
+    stub_set_udre(INSTANCE_0);
+
+    const uint8_t first_payload[] = { 'X' };
+    ASSERT_EQ(uart_write(INSTANCE_0, first_payload, 1U), UART_ERROR_OK);
+    uart_isr_udre_handler(INSTANCE_0);
+    EXPECT_EQ(g_tx_callback_count, 0);
+
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(g_tx_callback_count, 1);
+    EXPECT_EQ(g_chained_write_result, UART_ERROR_OK);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].state, UART_STATE_TX_BUSY);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 2U);
+
+    stub_set_udre(INSTANCE_0);
+    uart_isr_udre_handler(INSTANCE_0);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].udr_reg, 'A');
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 1U);
+
+    stub_set_udre(INSTANCE_0);
+    uart_isr_udre_handler(INSTANCE_0);
+    EXPECT_EQ(uart_register_stub[INSTANCE_0].udr_reg, 'B');
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 0U);
+    EXPECT_EQ(g_tx_callback_count, 1);
+
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(g_tx_callback_count, 2);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].state, UART_STATE_READY);
+}
+
+TEST_F(UartTransferTestFixture, TxCompletionNotificationsCoalesceBeforeProcess)
+{
+    config.interrupt_enabled = true;
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    stub_set_udre(INSTANCE_0);
+
+    const uint8_t payload[] = { 'A' };
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
+    uart_isr_udre_handler(INSTANCE_0);
+    ASSERT_EQ(uart_write(INSTANCE_0, payload, 1U), UART_ERROR_OK);
+    uart_isr_udre_handler(INSTANCE_0);
+
+    EXPECT_TRUE(uart_internal_state[INSTANCE_0].tx_complete_pending);
+    EXPECT_EQ(g_tx_callback_count, 0);
+
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(g_tx_callback_count, 1);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    EXPECT_EQ(g_tx_callback_count, 1);
 }
 
 TEST_F(UartTransferTestFixture, RxIsrHandlerFillsRingAndLatchesErrorFlags)
@@ -525,7 +600,7 @@ TEST_F(UartTransferTestFixture, ProcessAndReadGuards)
     EXPECT_EQ(uart_rx_available(INVALID_ID, &count), UART_ERROR_DEVICE_NOT_FOUND);
 }
 
-TEST_F(UartTransferTestFixture, ProcessIsNoOpInInterruptMode)
+TEST_F(UartTransferTestFixture, ProcessDoesNotAdvanceRxInInterruptMode)
 {
     config.interrupt_enabled = true;
     ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
