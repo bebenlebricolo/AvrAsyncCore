@@ -360,6 +360,7 @@ hd44780_lcd_error_t hd44780_lcd_set_entry_mode(const hd44780_lcd_entry_mode_t en
  *          wants to use with this device
  *
  * @param[in] p_font :  selected font : 5x8 (one line or 2 lines) or 5x10 (1 line only)
+ * @param[in] p_line_mode : selected line count; 5x10 font supports one line only
  * @return
  *      HD44780_LCD_ERROR_OK                :   Operation succeeded
  *      HD44780_LCD_ERROR_UNSUPPORTED_VALUE :   Input parameter does not resolve do any supported value

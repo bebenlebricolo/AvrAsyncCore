@@ -387,11 +387,19 @@ hd44780_lcd_error_t hd44780_lcd_confgure_display(hd44780_lcd_font_t p_font, hd44
         return err;
     }
 
+    if (((HD44780_LCD_FONT_5x8 != p_font) && (HD44780_LCD_FONT_5x10 != p_font))
+    || ((HD44780_LCD_LINES_1_LINE != p_line_mode) && (HD44780_LCD_LINES_2_LINES != p_line_mode)))
+    {
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        return last_error;
+    }
+
     // This device does not accept 5x10 font and 2 lines mode at the same time
     if((HD44780_LCD_FONT_5x10 == p_font)
     && (HD44780_LCD_LINES_2_LINES == p_line_mode))
     {
-        return HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+        return last_error;
     }
 
     internal_configuration.display.small_font = HD44780_LCD_FONT_5x8 == p_font;
@@ -438,6 +446,19 @@ hd44780_lcd_error_t hd44780_lcd_set_entry_mode(const hd44780_lcd_entry_mode_t en
     {
         last_error = err;
         return err;
+    }
+
+    switch (entry_mode)
+    {
+        case HD44780_LCD_ENTRY_MODE_CURSOR_MOVE_LEFT:
+        case HD44780_LCD_ENTRY_MODE_CURSOR_MOVE_RIGHT:
+        case HD44780_LCD_ENTRY_MODE_DISPLAY_SHIFT_RIGHT:
+        case HD44780_LCD_ENTRY_MODE_DISPLAY_SHIFT_LEFT:
+            break;
+
+        default:
+            last_error = HD44780_LCD_ERROR_UNSUPPORTED_VALUE;
+            return last_error;
     }
 
     internal_configuration.display.entry_mode = entry_mode;

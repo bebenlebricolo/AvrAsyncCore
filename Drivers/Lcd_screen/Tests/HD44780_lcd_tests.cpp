@@ -773,6 +773,87 @@ TEST_F(LcdScreenTestFixtureOk, test_entry_mode)
     }
 }
 
+TEST_F(LcdScreenTestFixtureOk, test_configure_display)
+{
+    const uint8_t expected_sent_data[4U] =
+    {
+        0x2c,
+        0x28,
+        0x0c,
+        0x08
+    };
+
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    stub_timings();
+    process_command();
+
+    error = hd44780_lcd_confgure_display(HD44780_LCD_FONT_5x8, HD44780_LCD_LINES_1_LINE);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    ASSERT_TRUE(internal_configuration->display.small_font);
+    ASSERT_FALSE(internal_configuration->display.two_lines_mode);
+    ASSERT_EQ(HD44780_LCD_STATE_PROCESSING, hd44780_lcd_get_state());
+    ASSERT_TRUE(command_sequencer->process_command == internal_command_handle_function_set);
+
+    process_command();
+    ASSERT_TRUE(command_sequencer_is_reset());
+    ASSERT_EQ(sent_i2c_buffers.size(), 4U);
+    for (uint8_t i = 0U ; i < 4U ; i++)
+    {
+        EXPECT_EQ(sent_i2c_buffers[i], expected_sent_data[i]);
+    }
+}
+
+TEST_F(LcdScreenTestFixtureOk, test_entry_mode_rejects_invalid_value)
+{
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    stub_timings();
+    process_command();
+
+    error = hd44780_lcd_set_entry_mode(static_cast<hd44780_lcd_entry_mode_t>(0xFFU));
+    ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, error);
+    ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, hd44780_lcd_get_last_error());
+    ASSERT_EQ(HD44780_LCD_ENTRY_MODE_CURSOR_MOVE_RIGHT, internal_configuration->display.entry_mode);
+    ASSERT_EQ(HD44780_LCD_STATE_READY, hd44780_lcd_get_state());
+    ASSERT_TRUE(command_sequencer->process_command == process_command_idling);
+    ASSERT_TRUE(command_sequencer_is_reset());
+}
+
+TEST_F(LcdScreenTestFixtureOk, test_configure_display_rejects_invalid_values)
+{
+    const hd44780_lcd_font_t fonts[3U] =
+    {
+        HD44780_LCD_FONT_5x10,
+        static_cast<hd44780_lcd_font_t>(0xFFU),
+        HD44780_LCD_FONT_5x8
+    };
+    const hd44780_lcd_lines_mode_t line_modes[3U] =
+    {
+        HD44780_LCD_LINES_2_LINES,
+        HD44780_LCD_LINES_1_LINE,
+        static_cast<hd44780_lcd_lines_mode_t>(0xFFU)
+    };
+
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    stub_timings();
+    process_command();
+
+    for (uint8_t i = 0U ; i < 3U ; i++)
+    {
+        error = hd44780_lcd_confgure_display(fonts[i], line_modes[i]);
+        ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, error);
+        ASSERT_EQ(HD44780_LCD_ERROR_UNSUPPORTED_VALUE, hd44780_lcd_get_last_error());
+        ASSERT_EQ(HD44780_LCD_STATE_READY, hd44780_lcd_get_state());
+        ASSERT_TRUE(command_sequencer->process_command == process_command_idling);
+        ASSERT_TRUE(command_sequencer_is_reset());
+    }
+
+    ASSERT_TRUE(internal_configuration->display.small_font);
+    ASSERT_TRUE(internal_configuration->display.two_lines_mode);
+}
+
 TEST_F(LcdScreenTestFixtureOk, test_move_cursor_to_coord)
 {
     const uint8_t expected_sent_data[4U] =
