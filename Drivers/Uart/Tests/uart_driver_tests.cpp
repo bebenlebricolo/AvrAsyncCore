@@ -370,17 +370,27 @@ TEST_F(UartTransferTestFixture, TxUdreInterruptDrainsBuffer)
     const uint8_t payload[] = { 0x01U, 0x02U };
     ASSERT_EQ(uart_write(INSTANCE_0, payload, 2U), UART_ERROR_OK);
     EXPECT_EQ(regs.ucsrb_reg & UDRIE_MSK, UDRIE_MSK);   /* enabled while transmitting */
-    EXPECT_EQ(regs.udr_reg, 0x01U);                    /* first byte kicked */
+    EXPECT_EQ(regs.udr_reg, 0U);                       /* no main-context kick after re-arm */
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 2U);
 
     /* UDRE ISR with UDRE cleared : nothing happens */
     regs.ucsra_reg &= (uint8_t)~UDRE_MSK;
     uart_isr_udre_handler(INSTANCE_0);
-    EXPECT_EQ(regs.udr_reg, 0x01U);
+    EXPECT_EQ(regs.udr_reg, 0U);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 2U);
 
-    /* UDRE set again : ISR pushes the last byte, completes, disables UDRIE, fires callback */
+    /* Each ISR drains exactly one byte : no main-context double advance */
+    stub_set_udre(INSTANCE_0);
+    uart_isr_udre_handler(INSTANCE_0);
+    EXPECT_EQ(regs.udr_reg, 0x01U);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 1U);
+    EXPECT_EQ(regs.ucsrb_reg & UDRIE_MSK, UDRIE_MSK);
+    EXPECT_EQ(g_tx_callback_count, 0);
+
     stub_set_udre(INSTANCE_0);
     uart_isr_udre_handler(INSTANCE_0);
     EXPECT_EQ(regs.udr_reg, 0x02U);
+    EXPECT_EQ(uart_internal_state[INSTANCE_0].tx_buffer.count, 0U);
     EXPECT_EQ(regs.ucsrb_reg & UDRIE_MSK, 0U);
     EXPECT_EQ(g_tx_callback_count, 1);
     bool busy = true;

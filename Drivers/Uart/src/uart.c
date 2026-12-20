@@ -126,12 +126,13 @@ static void uart_tx_step(const uint8_t id)
 
         if (state->tx_buffer.count == 0U)
         {
-            /* Last byte written to UDRn : transmission is complete from the driver's point of view */
-            state->state = UART_STATE_READY;
+            /* Last byte written to UDRn : disable UDRIE before publishing READY
+             * so a new writer cannot re-arm against a completing ISR. */
             if (state->config.interrupt_enabled)
             {
                 *handle->UCSRB &= (uint8_t)~UDRIE_MSK;
             }
+            state->state = UART_STATE_READY;
             if (state->tx_complete_callback != 0)
             {
                 state->tx_complete_callback();
@@ -772,12 +773,15 @@ uart_error_t uart_write(const uint8_t id, const uint8_t * const buffer, const ui
 
     if (state->config.interrupt_enabled)
     {
-        /* Let the UDRE interrupt drain the buffer */
+        /* The UDRE ISR is the only TX consumer after this re-arm. Calling
+         * uart_tx_step here as well could advance the ring twice on stale UDRE. */
         *state->config.handle.UCSRB |= UDRIE_MSK;
     }
-
-    /* Kick the first byte right away if the data register is already empty */
-    uart_tx_step(id);
+    else
+    {
+        /* Polling context kicks the first byte itself. */
+        uart_tx_step(id);
+    }
 
     return UART_ERROR_OK;
 }
