@@ -881,12 +881,11 @@ bool write_buffer(void)
                 {
                     hd44780_lcd_error_t error = convert_i2c_write_error(i2c_err);
                     record_device_failure(error);
-                }
-                else
-                {
-                    record_device_success();
+                    // Do not advance to E-low: the controller never latched the high pulse
+                    return false;
                 }
 
+                record_device_success();
                 command_sequencer.sequence.pulse_sent = true;
                 command_sequencer.sequence.waiting = false;
             }
