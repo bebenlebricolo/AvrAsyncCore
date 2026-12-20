@@ -1330,6 +1330,21 @@ TEST_F(LcdScreenTestFixtureOk, test_print_argument_errors_do_not_latch_max_error
     }
 }
 
+TEST_F(LcdScreenTestFixtureOk, test_driver_reset_clears_nested_sequencer)
+{
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    ASSERT_TRUE(command_sequencer->nested_sequence_mode);
+    ASSERT_TRUE(command_sequencer->process_command == internal_command_init);
+
+    error = hd44780_lcd_driver_reset();
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    ASSERT_EQ(HD44780_LCD_STATE_NOT_INITIALISED, hd44780_lcd_get_state());
+    ASSERT_FALSE(command_sequencer->nested_sequence_mode);
+    ASSERT_TRUE(command_sequencer->process_command == process_command_idling);
+    ASSERT_TRUE(command_sequencer_is_reset());
+}
+
 TEST_F(LcdScreenTestFixtureOk, test_process_not_initialised_latches_error_without_abort)
 {
     hd44780_lcd_driver_reset();

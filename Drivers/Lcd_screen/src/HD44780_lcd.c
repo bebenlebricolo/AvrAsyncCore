@@ -196,7 +196,7 @@ hd44780_lcd_error_t hd44780_lcd_driver_reset(void)
     data_byte = 0;
     last_error = HD44780_LCD_ERROR_OK;
     error_count = 0;
-    reset_command_sequencer(false);
+    reset_command_sequencer(true);
     memset(&internal_configuration, 0, sizeof(internal_configuration_t));
     internal_state = HD44780_LCD_STATE_NOT_INITIALISED;
     return HD44780_LCD_ERROR_OK;
@@ -1157,8 +1157,6 @@ void internal_command_deinit(void)
             break;
 
         default:
-            // Clear nested mode before resetting the whole driver
-            reset_command_sequencer(true);
             (void) hd44780_lcd_driver_reset();
             break;
     }
