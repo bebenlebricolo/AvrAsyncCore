@@ -175,16 +175,21 @@ static void uart_rx_step(const uint8_t id)
 
         const uint8_t byte = *handle->UDR;  /* reading UDRn clears RXCn on real hardware */
 
-        if (state->rx_buffer.count < UART_RX_BUFFER_SIZE)
+        /* Critical: protect the full check and 16-bit head/count updates from
+         * the main-context consumer without holding interrupts during UDR access. */
+        UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
         {
-            state->rx_buffer.buffer[state->rx_buffer.head] = byte;
-            state->rx_buffer.error_flags[state->rx_buffer.head] = flags;
-            state->rx_buffer.head = (uint16_t)((state->rx_buffer.head + 1U) % UART_RX_BUFFER_SIZE);
-            state->rx_buffer.count++;
-        }
-        else
-        {
-            state->rx_overflow = true;
+            if (state->rx_buffer.count < UART_RX_BUFFER_SIZE)
+            {
+                state->rx_buffer.buffer[state->rx_buffer.head] = byte;
+                state->rx_buffer.error_flags[state->rx_buffer.head] = flags;
+                state->rx_buffer.head = (uint16_t)((state->rx_buffer.head + 1U) % UART_RX_BUFFER_SIZE);
+                state->rx_buffer.count++;
+            }
+            else
+            {
+                state->rx_overflow = true;
+            }
         }
     }
 }
@@ -840,6 +845,26 @@ uart_error_t uart_is_tx_busy(const uint8_t id, bool * const busy)
 #endif /* UART_IMPLEM_TX */
 
 #ifdef UART_IMPLEM_RX
+static bool uart_rx_consume_byte(const uint8_t id, uint8_t * const byte)
+{
+    uart_internal_state_t * const state = &uart_internal_state[id];
+    bool available = false;
+
+    /* Critical: keep the tail/count RMW coherent with the RX producer. */
+    UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
+    {
+        if (state->rx_buffer.count > 0U)
+        {
+            *byte = state->rx_buffer.buffer[state->rx_buffer.tail];
+            state->rx_buffer.tail = (uint16_t)((state->rx_buffer.tail + 1U) % UART_RX_BUFFER_SIZE);
+            state->rx_buffer.count--;
+            available = true;
+        }
+    }
+
+    return available;
+}
+
 uart_error_t uart_read(const uint8_t id, uint8_t * const buffer, const uint16_t max_length, uint16_t * const read_count)
 {
     if (!is_valid_id(id))
@@ -857,7 +882,11 @@ uart_error_t uart_read(const uint8_t id, uint8_t * const buffer, const uint16_t 
 
     uart_internal_state_t * const state = &uart_internal_state[id];
 
-    uint16_t n = state->rx_buffer.count;
+    uint16_t n = 0U;
+    UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
+    {
+        n = state->rx_buffer.count;
+    }
     if (n > max_length)
     {
         n = max_length;
@@ -865,10 +894,8 @@ uart_error_t uart_read(const uint8_t id, uint8_t * const buffer, const uint16_t 
 
     for (uint16_t i = 0U; i < n; i++)
     {
-        buffer[i] = state->rx_buffer.buffer[state->rx_buffer.tail];
-        state->rx_buffer.tail = (uint16_t)((state->rx_buffer.tail + 1U) % UART_RX_BUFFER_SIZE);
+        (void) uart_rx_consume_byte(id, &buffer[i]);
     }
-    state->rx_buffer.count = (uint16_t)(state->rx_buffer.count - n);
     *read_count = n;
 
     return UART_ERROR_OK;
@@ -889,15 +916,10 @@ uart_error_t uart_read_byte(const uint8_t id, uint8_t * const byte)
         return UART_ERROR_NOT_INITIALISED;
     }
 
-    uart_internal_state_t * const state = &uart_internal_state[id];
-    if (state->rx_buffer.count == 0U)
+    if (!uart_rx_consume_byte(id, byte))
     {
         return UART_ERROR_NO_DATA;
     }
-
-    *byte = state->rx_buffer.buffer[state->rx_buffer.tail];
-    state->rx_buffer.tail = (uint16_t)((state->rx_buffer.tail + 1U) % UART_RX_BUFFER_SIZE);
-    state->rx_buffer.count--;
 
     return UART_ERROR_OK;
 }
@@ -913,7 +935,10 @@ uart_error_t uart_rx_available(const uint8_t id, uint16_t * const count)
         return UART_ERROR_NULL_POINTER;
     }
 
-    *count = uart_internal_state[id].rx_buffer.count;
+    UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
+    {
+        *count = uart_internal_state[id].rx_buffer.count;
+    }
     return UART_ERROR_OK;
 }
 
@@ -925,10 +950,15 @@ uart_error_t uart_flush_rx(const uint8_t id)
     }
 
     uart_internal_state_t * const state = &uart_internal_state[id];
-    state->rx_buffer.head = 0U;
-    state->rx_buffer.tail = 0U;
-    state->rx_buffer.count = 0U;
-    state->rx_overflow = false;
+    /* Critical: reset all consumer/producer indices and the overflow latch as
+     * one coherent state against a pending RX interrupt. */
+    UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
+    {
+        state->rx_buffer.head = 0U;
+        state->rx_buffer.tail = 0U;
+        state->rx_buffer.count = 0U;
+        state->rx_overflow = false;
+    }
 
     return UART_ERROR_OK;
 }
@@ -945,13 +975,25 @@ uart_error_t uart_get_rx_error_flags(const uint8_t id, uart_rx_error_flags_t * c
     }
 
     const uart_internal_state_t * const state = &uart_internal_state[id];
-    if (state->rx_buffer.count == 0U)
+    bool available = false;
+    uint8_t raw = 0U;
+
+    /* Critical: keep the empty check and oldest-flag lookup coherent with RX. */
+    UART_ATOMIC_BLOCK(UART_ATOMIC_RESTORESTATE)
+    {
+        if (state->rx_buffer.count > 0U)
+        {
+            raw = state->rx_buffer.error_flags[state->rx_buffer.tail];
+            available = true;
+        }
+    }
+
+    if (!available)
     {
         return UART_ERROR_NO_DATA;
     }
 
     /* Flags latched with the oldest byte still held in the ring buffer */
-    const uint8_t raw = state->rx_buffer.error_flags[state->rx_buffer.tail];
     flags->frame_error  = (raw & UART_RX_FLAG_FE)  != 0U;
     flags->data_overrun = (raw & UART_RX_FLAG_DOR) != 0U;
     flags->parity_error = (raw & UART_RX_FLAG_UPE) != 0U;

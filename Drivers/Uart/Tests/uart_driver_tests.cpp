@@ -584,6 +584,54 @@ TEST_F(UartTransferTestFixture, RxReadHonoursMaxLength)
     EXPECT_EQ(byte, 'c');
 }
 
+TEST_F(UartTransferTestFixture, RxReadZeroMaxLengthReturnsZero)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    stub_push_rx_byte(INSTANCE_0, 'x', 0U);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    stub_clear_rxc(INSTANCE_0);
+
+    uint8_t buffer[1] = { 0xAAU };
+    uint16_t read_count = 99U;
+    EXPECT_EQ(uart_read(INSTANCE_0, buffer, 0U, &read_count), UART_ERROR_OK);
+    EXPECT_EQ(read_count, 0U);
+    EXPECT_EQ(buffer[0], 0xAAU);
+
+    uint16_t available = 0U;
+    ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
+    EXPECT_EQ(available, 1U);
+
+    uint8_t byte = 0U;
+    ASSERT_EQ(uart_read_byte(INSTANCE_0, &byte), UART_ERROR_OK);
+    EXPECT_EQ(byte, 'x');
+}
+
+TEST_F(UartTransferTestFixture, RxFlushResetsWrapStateForNextByte)
+{
+    ASSERT_EQ(uart_init(INSTANCE_0, &config), UART_ERROR_OK);
+    for (uint8_t i = 0U; i < 3U; i++)
+    {
+        stub_push_rx_byte(INSTANCE_0, (uint8_t)('a' + i), 0U);
+        ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+        stub_clear_rxc(INSTANCE_0);
+    }
+
+    ASSERT_EQ(uart_flush_rx(INSTANCE_0), UART_ERROR_OK);
+    stub_push_rx_byte(INSTANCE_0, 0x42U, 0U);
+    ASSERT_EQ(uart_process(INSTANCE_0), UART_ERROR_OK);
+    stub_clear_rxc(INSTANCE_0);
+
+    uint16_t available = 0U;
+    ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
+    EXPECT_EQ(available, 1U);
+
+    uint8_t byte = 0U;
+    ASSERT_EQ(uart_read_byte(INSTANCE_0, &byte), UART_ERROR_OK);
+    EXPECT_EQ(byte, 0x42U);
+    ASSERT_EQ(uart_rx_available(INSTANCE_0, &available), UART_ERROR_OK);
+    EXPECT_EQ(available, 0U);
+}
+
 TEST_F(UartTransferTestFixture, ProcessAndReadGuards)
 {
     const uint8_t payload[] = { 'A' };
