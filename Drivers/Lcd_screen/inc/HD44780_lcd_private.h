@@ -376,6 +376,7 @@ void process_command_idling(void);
 
 #ifdef UNIT_TESTING
     void get_process_command_sequencer(process_commands_sequencer_t ** const p_command_sequencer);
+    uint8_t get_error_count(void);
     uint8_t get_i2c_buffer(void);
     uint8_t get_data_byte(void);
     void set_data_byte(const uint8_t value);

@@ -77,8 +77,8 @@ typedef enum
 
     HD44780_LCD_ERROR_TIMEBASE_BROKEN,          /**< Alerts about the timebase returning errors                         */
 
-    HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT,      /**< In case maximum error count is reached.
-                                                     This avoids to send data over and over again on a dead device      */
+    HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT,      /**< Maximum consecutive device failures reached; the command is aborted
+                                                     once and the failure counter is reset                              */
     HD44780_LCD_ERROR_UNKNOWN,                  /**< Failure for an unsupported reason                                  */
 } hd44780_lcd_error_t;
 
@@ -200,6 +200,7 @@ typedef enum
 
 /**
  * @brief Resets the driver to its original state
+ * @note Also clears the latched error and the consecutive device-failure counter.
  * @return HD44780_LCD_ERROR_OK
 */
 hd44780_lcd_error_t hd44780_lcd_driver_reset(void);
@@ -243,13 +244,19 @@ hd44780_lcd_error_t hd44780_lcd_deinit(void);
 
 /**
  * @brief Main function of this API which needs to be called as often as possible in the aim to keep the clock ticking!
- * @note this function may only be called when device has already been initialised (otherwise, communication will essentially fail)
+ * @note When NOT_INITIALISED, returns and latches HD44780_LCD_ERROR_DEVICE_WRONG_STATE.
+ *       Only fresh device-operation failures increment the failure counter; a successful transaction resets it.
+ *       Reaching the maximum aborts the current command once and resets the counter.
  * @return hd44780_lcd_error_t
- *      HD44780_LCD_ERROR_OK                :   Operation succeeded
- *      HD44780_LCD_DEVICE_WRONG_STATE      :   Actual state does not support this operation
- *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
- *      HD44780_LCD_DEVICE_BUSY             :   Device is already processing instructions
- *      HD44780_LCD_ERROR_I2C_BUSY          :   I2C bus is busy, the pending command will be retried
+ *      HD44780_LCD_ERROR_OK                    : No new error occurred
+ *      HD44780_LCD_ERROR_DEVICE_WRONG_STATE    : Device is not initialised
+ *      HD44780_LCD_ERROR_INVALID_ADDRESS       : I2C rejected the configured address or instance
+ *      HD44780_LCD_ERROR_I2C_PERIPHERAL_ISSUE  : I2C transmission failed
+ *      HD44780_LCD_ERROR_I2C_MALFORMED_REQUEST : I2C request was malformed
+ *      HD44780_LCD_ERROR_I2C_BUSY              : I2C bus is busy, the pending command will be retried
+ *      HD44780_LCD_ERROR_TIMEBASE_BROKEN       : Timebase operation failed
+ *      HD44780_LCD_ERROR_MAX_ERROR_COUNT_HIT   : Maximum consecutive device failures reached
+ *      HD44780_LCD_ERROR_UNKNOWN               : Failure for an unsupported reason
 */
 hd44780_lcd_error_t hd44780_lcd_process(void);
 
