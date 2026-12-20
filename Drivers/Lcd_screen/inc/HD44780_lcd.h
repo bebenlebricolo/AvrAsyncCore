@@ -428,6 +428,9 @@ hd44780_lcd_error_t hd44780_lcd_shift_display(const hd44780_lcd_display_shift_t 
  * @param[in] length    :   message length
  * @param[in] buffer    :   message buffer
  * @note length parameter is checked against the maximum available length of LCD screen. If length is 0 or bigger than this maximum, you'll receive HD44780_LCD_ERROR_SIZE_ERROR error
+ * @note The buffer is not copied. The caller shall keep it alive and unchanged until the print
+ *       command completes or is aborted (when hd44780_lcd_get_state() no longer returns
+ *       HD44780_LCD_STATE_PROCESSING).
  * @return
  *      HD44780_LCD_ERROR_OK                :   Operation succeeded
  *      HD44780_LCD_ERROR_NULL_POINTER      :   Given message buffer is uninitialised
