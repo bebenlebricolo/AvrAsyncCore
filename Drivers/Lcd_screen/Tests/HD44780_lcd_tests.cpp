@@ -1330,6 +1330,73 @@ TEST_F(LcdScreenTestFixtureOk, test_print_argument_errors_do_not_latch_max_error
     }
 }
 
+TEST_F(LcdScreenTestFixtureOk, test_home_reports_busy_while_i2c_is_unavailable)
+{
+    const uint8_t expected_sent_data[4U] =
+    {
+        0x0c,
+        0x08,
+        0x2c,
+        0x28
+    };
+
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    stub_timings();
+    process_command();
+
+    i2c_stub_force_state(I2C_STATE_MASTER_TRANSMITTING);
+    i2c_stub_force_error_on_next_calls(I2C_ERROR_OK);
+    error = hd44780_lcd_home();
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+    (void) i2c_stub_data_was_sent();
+
+    for (uint8_t i = 0U ; i < 5U ; i++)
+    {
+        EXPECT_EQ(HD44780_LCD_ERROR_I2C_BUSY, hd44780_lcd_process());
+        EXPECT_EQ(HD44780_LCD_ERROR_I2C_BUSY, hd44780_lcd_get_last_error());
+        EXPECT_EQ(HD44780_LCD_STATE_PROCESSING, hd44780_lcd_get_state());
+        EXPECT_EQ(0U, get_error_count());
+        EXPECT_FALSE(i2c_stub_data_was_sent());
+    }
+
+    i2c_stub_force_state(I2C_STATE_READY);
+    process_command();
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, hd44780_lcd_get_last_error());
+    ASSERT_EQ(0U, get_error_count());
+    ASSERT_EQ(sent_i2c_buffers.size(), 4U);
+    for (uint8_t i = 0U ; i < 4U ; i++)
+    {
+        EXPECT_EQ(sent_i2c_buffers[i], expected_sent_data[i]);
+    }
+}
+
+TEST_F(LcdScreenTestFixtureOk, test_bootup_reports_busy_while_i2c_is_unavailable)
+{
+    auto error = hd44780_lcd_init(&config);
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, error);
+
+    i2c_stub_force_state(I2C_STATE_MASTER_TRANSMITTING);
+    i2c_stub_force_error_on_next_calls(I2C_ERROR_OK);
+    stub_timings();
+    for (uint8_t i = 0U ; i < 5U ; i++)
+    {
+        EXPECT_EQ(HD44780_LCD_ERROR_I2C_BUSY, hd44780_lcd_process());
+        EXPECT_EQ(HD44780_LCD_ERROR_I2C_BUSY, hd44780_lcd_get_last_error());
+        EXPECT_EQ(HD44780_LCD_STATE_INITIALISING, hd44780_lcd_get_state());
+        EXPECT_EQ(0U, command_sequencer->sequence.count);
+        EXPECT_EQ(0U, get_error_count());
+        EXPECT_FALSE(i2c_stub_data_was_sent());
+    }
+
+    i2c_stub_force_state(I2C_STATE_READY);
+    process_command();
+    ASSERT_EQ(HD44780_LCD_STATE_READY, hd44780_lcd_get_state());
+    ASSERT_EQ(HD44780_LCD_ERROR_OK, hd44780_lcd_get_last_error());
+    ASSERT_EQ(0U, get_error_count());
+    ASSERT_TRUE(internal_configuration->display.enabled);
+}
+
 TEST_F(LcdScreenTestFixtureOk, test_bootup_e_high_failure_restarts_step)
 {
     auto error = hd44780_lcd_init(&config);

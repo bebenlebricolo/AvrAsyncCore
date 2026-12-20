@@ -777,7 +777,8 @@ void bootup_sequence_handler(uint8_t time_to_wait, bool end_with_wait)
         }
         else
         {
-            // I2C device is not ready yet, nothing to do except from checking later
+            // Shared-bus waits are visible but are not failed transactions
+            record_device_failure(HD44780_LCD_ERROR_I2C_BUSY);
         }
     }
     // We are not waiting anymore
@@ -822,6 +823,13 @@ bool write_buffer(void)
 
     if (true == command_sequencer.sequence.waiting)
     {
+        if (I2C_STATE_READY != i2c_state)
+        {
+            // Shared-bus waits are visible but are not failed transactions
+            record_device_failure(HD44780_LCD_ERROR_I2C_BUSY);
+            return false;
+        }
+
         tim_err = timebase_get_duration_now(internal_configuration.indexes.timebase,
                                             &command_sequencer.start_time,
                                             &duration);
@@ -894,7 +902,8 @@ bool write_buffer(void)
         }
         else
         {
-            //Do nothing until I2C device becomes available again
+            // Shared-bus waits are visible but are not failed transactions
+            record_device_failure(HD44780_LCD_ERROR_I2C_BUSY);
         }
 
     }
