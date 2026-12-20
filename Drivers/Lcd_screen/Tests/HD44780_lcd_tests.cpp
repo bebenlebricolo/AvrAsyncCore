@@ -261,6 +261,26 @@ TEST(hd44780_lcd_screen_api_tests, test_i2c_stub_rejected_writes_are_not_deliver
     EXPECT_FALSE(i2c_stub_data_was_sent());
 }
 
+TEST(hd44780_lcd_screen_api_tests, test_timebase_stub_tick_copy_and_empty_fifo)
+{
+    const uint16_t ticks[12U] = {0U, 4U, 12U, 35U, 50U, 76U, 82U, 112U, 123U, 145U, 165U, 175U};
+    timebase_stub_set_times(ticks, 12U);
+    for (uint8_t i = 0U ; i < 12U ; i++)
+    {
+        uint16_t tick = 0U;
+        ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_get_tick(0U, &tick));
+        EXPECT_EQ(ticks[i], tick);
+    }
+
+    timebase_stub_clear();
+    for (uint8_t i = 0U ; i < 45U ; i++)
+    {
+        uint16_t duration = 123U;
+        ASSERT_EQ(TIMEBASE_ERROR_OK, timebase_get_duration_now(0U, nullptr, &duration));
+        EXPECT_EQ(0U, duration);
+    }
+}
+
 TEST(hd44780_lcd_screen_api_tests, test_default_config)
 {
     hd44780_lcd_driver_reset();
