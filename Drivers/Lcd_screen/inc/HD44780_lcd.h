@@ -248,6 +248,7 @@ hd44780_lcd_error_t hd44780_lcd_deinit(void);
  *      HD44780_LCD_DEVICE_WRONG_STATE      :   Actual state does not support this operation
  *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)
  *      HD44780_LCD_DEVICE_BUSY             :   Device is already processing instructions
+ *      HD44780_LCD_ERROR_I2C_BUSY          :   I2C bus is busy, the pending command will be retried
 */
 hd44780_lcd_error_t hd44780_lcd_process(void);
 
@@ -319,6 +320,8 @@ hd44780_lcd_error_t hd44780_lcd_set_blinking_cursor(const bool blinking);
 /**
  * @brief Enables or disables the LCD backlight LED
  * @param[in] enabled : Sets the backlight state
+ * @note If the I2C bus is busy, the command stays pending and hd44780_lcd_process()
+ *       reports HD44780_LCD_ERROR_I2C_BUSY until the bus becomes ready.
  * @return
  *      HD44780_LCD_ERROR_OK                :   Operation succeeded
  *      HD44780_LCD_DEVICE_NOT_LISTENING    :   Could not get any response from slave (I2C NACK everywhere)

@@ -1118,11 +1118,18 @@ void internal_command_set_backlight(void)
         {
             hd44780_lcd_error_t error = convert_i2c_write_error(i2c_err);
             last_error = error;
+            return;
         }
 
+        last_error = HD44780_LCD_ERROR_OK;
         // Our transaction is over !
         internal_state = HD44780_LCD_STATE_READY;
         reset_command_sequencer(false);
+    }
+    else
+    {
+        // Keep the command pending but make the shared-bus wait visible
+        last_error = HD44780_LCD_ERROR_I2C_BUSY;
     }
 }
 

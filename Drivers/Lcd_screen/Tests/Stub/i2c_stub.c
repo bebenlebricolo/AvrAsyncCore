@@ -35,6 +35,7 @@ i2c_stub_buffer_t i2c_stub_buffer = {0};
 static bool is_new = false;
 static bool force_error_on_next_calls = false;
 static i2c_error_t next_error = I2C_ERROR_OK;
+static i2c_state_t forced_state = I2C_STATE_READY;
 
 
 /* Functions defition */
@@ -43,6 +44,7 @@ void i2c_stub_clear(void)
 {
     force_error_on_next_calls = false;
     next_error = I2C_ERROR_OK;
+    forced_state = I2C_STATE_READY;
     reset_i2c_stub_buffer();
 }
 
@@ -52,10 +54,15 @@ void i2c_stub_force_error_on_next_calls(const i2c_error_t p_next_error)
     next_error = p_next_error;
 }
 
+void i2c_stub_force_state(const i2c_state_t p_forced_state)
+{
+    forced_state = p_forced_state;
+}
+
 i2c_error_t i2c_get_state(const uint8_t id, i2c_state_t * const state)
 {
     (void) id;
-    *state = I2C_STATE_READY;
+    *state = forced_state;
     return I2C_ERROR_OK;
 }
 
