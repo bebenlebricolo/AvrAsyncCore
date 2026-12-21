@@ -249,9 +249,10 @@ static void handle_master_rx(const uint8_t id)
     }
     else
     {
-        // Force accept incoming data bytes
-        interface[id].ack_sent = true;
-        write_status_code_to_reg(id, MAS_RX_DATA_RECEIVED_ACK);
+        /* TWEA controls the ACK/NACK returned for the byte just received.
+           Report 0x50 after ACK and 0x58 after NACK, as the TWI hardware does. */
+        interface[id].ack_sent = (0U != (i2c_register_stub[id].twcr_reg & TWEA_MSK));
+        write_status_code_to_reg(id, interface[id].ack_sent ? MAS_RX_DATA_RECEIVED_ACK : MAS_RX_DATA_RECEIVED_NACK);
     }
 
     handle_master_start_stop(id);

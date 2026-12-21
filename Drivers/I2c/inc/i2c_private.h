@@ -30,6 +30,12 @@ uint8_t * i2c_get_master_data_buffer(const uint8_t id);
 i2c_slave_data_handler_t i2c_slave_get_command_handler(const uint8_t id);
 
 /**
+ * @brief clears both slave handlers to exercise the defensive handlers-not-set paths
+ * @param   id : I2C driver's id
+*/
+void i2c_slave_clear_handlers(const uint8_t id);
+
+/**
  * @brief this is only needed while performing unit tests, and allows
  * to manually set the internal state machine current state.
  * This is essentially meaningful when checking whether get/set api is accessing the

@@ -51,7 +51,7 @@ protected:
     }
 };
 
-TEST(timer_8_bit_async_driver_tests, guard_null_handle)
+TEST_F(Timer8BitAsyncFixture, guard_null_handle)
 {
     timer_8_bit_async_config_t config;
     timer_error_t ret = timer_8_bit_async_get_default_config(&config);
