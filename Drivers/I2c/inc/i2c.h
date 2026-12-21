@@ -39,6 +39,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #define I2C_CMD_READ_BIT  1U
 #define I2C_CMD_MASK (0x01)
 
+/* We can override this buffer with -D or in a future config file */
+/* TODO : add support for a config file !*/
 /* Compile-time sanity bound for caller-claimed transaction lengths.
  * Override with -D or in the application config header when a larger buffer is required. */
 #ifndef I2C_MAX_BUFFER_SIZE
@@ -112,7 +114,8 @@ typedef struct
         uint8_t address_mask;   /**< Address mask used to drive address recognition module of TWI hardware                            */
     } slave;
     bool general_call_enabled;  /**< Activate the response to general call (0x00) or not                                              */
-    bool interrupt_enabled;     /**< Use the ISR-based workflow or polling. i2c_process() remains required in both modes to collect errors and deferred callbacks */
+    /* In both modes, i2c_process() also collects latched errors and deferred callbacks. */
+    bool interrupt_enabled;     /**< Use the interrupt-based workflow or not (if not, i2c_process() will have to be called regularly) */
     i2c_handle_t handle;        /**< Handle which will be used to effectively interact with peripheral                                */
 } i2c_config_t;
 
@@ -176,8 +179,8 @@ typedef enum
 
 
 /**
- * @brief descriptor for a master transfer buffer owned by the driver
- * Slave application handlers manage their own buffers and state.
+ * @brief structure used by the i2c command handler function and by master transfers
+ * Note : slave application handlers manage their own buffers and state.
 */
 typedef struct
 {
@@ -198,24 +201,63 @@ typedef enum
 
 
 /**
- * @brief application byte handler used when the device is addressed in slave mode
- * @details The driver exchanges one byte at a time through current_byte. The application
- * owns its buffers, indexes and command state; this prototype does not initialise an
- * i2c_command_handling_buffers_t on its behalf.
- * When a master reads from this slave, current_byte is an output. When a master writes
- * to this slave, current_byte is an input. request identifies the transaction direction.
- *
- * In interrupt mode the handler is deferred to i2c_process() in main context. For
- * mid-transfer statuses, TWI holds SCL low until the handler returns and the driver resumes.
- * The handler must therefore be bounded and non-blocking, and must not call i2c_process()
- * recursively or deinitialise the same instance.
- *
- * After a STOP or repeated START the bus is already free: a master that readdresses the
- * slave before i2c_process() services the pending event can observe a NACK. Applications
- * must call i2c_process() regularly at a rate compatible with their bus timing requirements.
- *
+ * @brief function pointer which has to be defined by the application software
+ * @details This function pointer will be used when the I2C device enters its slave mode and has been addressed
+ * by a master on the bus.
+ * Its role is to parse the incoming uint8_t byte (which is the value stored in TWI Data Register) and to let the application initialise the
+ * i2c_command_handling_buffers_t with pointers to internal data when required.
+ * ----------------------------------------------------------------------------
+ * When a read operation (master reads from this slave), current_byte is considered as an output.
+ * When a write operation (master writes to this slave), current_byte is considered as an input.
+ * The request parameter informs about the nature of the current i2c transaction (read or write requests)
  * @param[in,out]   current_byte : interface byte used by the I2C driver
  * @param[in]       request      : nature of the I2C transaction currently taking place
+ *
+ * Example given :
+ *  Let's think about an I2C slave device which monitors temperature in a complex system and exposes its internal reading
+ *  as such : 2 analog values (temperature), and 2 boolean values (2 thermostats for instance, which represents thermo-mechanical switches).
+ *  Now, assume we expose the following data to be read from :
+ *
+ *      - An array to read the 2 analog sensors values  :       uint8_t temperatures[2]
+ *                                                              bool temperatures_lock;
+
+ *      - A register where the 2 thermostats are mapped :       uint8_t thermostat_switches (bit mapped)
+ *                                                              bool thermostat_switches_lock;
+
+ *  And we can also imagine that this thermal controlled device has thermal regulations capabilities (has a threshold above which cooling is activated)
+ *  So that's one register to be written to as well :
+ *      - Cooling threshold :                                   uint8_t threshold;
+ *                                                              bool threshold_lock;
+ *
+ *  Now, we can imagine that this device will accept at least 3 commands, for a simple I2C interface :
+ *      - THERMAL_MONITOR_TEMPERATURES  : when receiving this command, the device shall initialise the structure like so:
+ *                                        *     buffer->data to point to temperatures array
+ *                                        *     buffer->length = 2;
+ *                                        *     buffer->lock = &temperatures_lock;
+ *                                          -> This will be used by the I2C driver to signal the application software when
+ *                                          I2C communication is finished and releases the control over the data
+
+ *      - THERMAL_MONITOR_THERMOSTATS   : when receiving this command, the device shall initialise the structure like so:
+ *                                        *     buffer->data = &thermostat_switches;
+ *                                        *     buffer->length = 1;
+ *                                        *     buffer->lock = &thermostat_switches_lock;
+
+ *      - THERMAL_MONITOR_THRESHOLD     : when receiving this command, the device shall initialise the structure like so:
+ *                                        *     buffer->data = &threshold;
+ *                                        *     buffer->length = 1;
+ *                                        *     buffer->lock = &threshold_lock;
+ *
+ * Implementation note (2026-12-21): the driver passes one byte at a time and does
+ * not initialise i2c_command_handling_buffers_t itself. The example above documents
+ * the intended application-level mapping; the application owns those buffers and locks.
+ * In interrupt mode, the handler is deferred to i2c_process() in main context. For
+ * mid-transfer statuses, TWI holds SCL low until the handler returns and the driver resumes.
+ * The handler must be bounded and non-blocking, and must not call i2c_process()
+ * recursively or deinitialise the same instance.
+ * After a STOP or repeated START the bus is already free: a master that readdresses
+ * the slave before i2c_process() services the pending event can observe a NACK.
+ * Applications must call i2c_process() regularly at a rate compatible with their
+ * bus timing requirements.
  */
 typedef i2c_slave_handler_error_t (*i2c_slave_data_handler_t)(uint8_t * const /* current byte */, const i2c_request_t /* request */);
 
@@ -455,8 +497,9 @@ i2c_error_t i2c_get_status_code(const uint8_t id, volatile uint8_t * const statu
    ############################################################################################# */
 
 /**
- * @brief powers up a disabled or idle device and restores its configured interrupt mode
- * Note : enable is rejected while a transaction or slave callback is active. It clears
+ * @brief powers up selected device (no need for it to be configured or not), but the handle has to be set for this to work
+ * Note : enable is restricted to disabled or idle devices and restores the configured interrupt mode.
+ * It is rejected while a transaction or slave callback is active. It clears
  * stale flags and START/STOP strobes before publishing the READY state.
  * @param[in]   id      : selected I2C driver instance to be configured
  * @return i2c_error_t :
@@ -468,8 +511,9 @@ i2c_error_t i2c_get_status_code(const uint8_t id, volatile uint8_t * const statu
 i2c_error_t i2c_enable(const uint8_t id);
 
 /**
- * @brief switches off selected device and aborts its ongoing transaction
- * Note : disable releases the master buffer and resets retry/progress state. An
+ * @brief switches off selected device (no need for it to be configured or not)
+ * Note : disable also aborts the ongoing transaction, releases the master buffer
+ * and resets retry/progress state. An
  * application-owned bus-lock timeout can call disable() then enable() to recover;
  * the driver does not measure time and introduces no Timebase dependency.
  * @param[in]   id      : selected I2C driver instance to be configured
@@ -548,7 +592,8 @@ i2c_error_t i2c_deinit(const uint8_t id);
 i2c_error_t i2c_get_state(const uint8_t id, i2c_state_t * const state);
 
 /**
- * @brief advances the polling state machine or services events latched by the ISR
+ * @brief this function shall be used when non-interrupt mode is used
+ * It basically checks driver current state and performs actions whenever required
  * Note : call this function regularly in both modes. With interrupt_enabled=false,
  * it advances the hardware state machine. With interrupt_enabled=true, the ISR
  * advances hardware and this function returns each latched error once and executes
@@ -593,7 +638,7 @@ i2c_error_t i2c_process(const uint8_t id);
  *                                      ...
  *                                     buffer[length - 1] = end of data
  * @param[in]   length          : total length of given buffer
- * @param[in]   retries         : number of retries before giving up; 0 means unlimited retries
+ * @param[in]   retries         : number of available tries before giving up; 0 means unlimited retries
  * @return i2c_error_t :
  *      I2C_ERROR_OK                  : Operation succeeded
  *      I2C_ERROR_NULL_POINTER        : Uninitialised pointer parameter
@@ -625,7 +670,7 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
  *                                  - true  : first byte of given buffer should contain the opcode which will be sent to the target
  *                                            before a read operation is performed
  *                                  - false : no opcode is required and i2c driver will directly init rx transmission (used for small devices)
- * @param[in]   retries         : number of retries before giving up; 0 means unlimited retries
+ * @param[in]   retries         : number of available tries before giving up; 0 means unlimited retries
  * @return i2c_error_t :
  *      I2C_ERROR_OK                  : Operation succeeded
  *      I2C_ERROR_NULL_POINTER        : Uninitialised pointer parameter
@@ -659,9 +704,9 @@ bool i2c_is_master_buffer_locked(const uint8_t id);
  * interrupt-based workflow is used (interrupt_enabled = true).
  * Per project convention the driver does not define the ISR vector itself : the application
  * wires it, which keeps the driver portable across AVR8 MCUs whose vector names differ.
- * Never blocks : advances the internal state machine by one step. Errors are latched
- * for i2c_process(), and slave application callbacks are deferred to that main-context
- * function while TWI holds SCL low for mid-transfer statuses.
+ * Never blocks : advances the internal state machine by one step.
+ * Errors are latched for i2c_process(), and slave application callbacks are deferred
+ * to that main-context function while TWI holds SCL low for mid-transfer statuses.
  * Usage :
  *   ISR(TWI_vect)
  *   {

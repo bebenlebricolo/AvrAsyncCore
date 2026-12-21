@@ -109,6 +109,28 @@ if (I2C_ERROR_OK != ret)
 
 ``` 
 
+## Processing data (if not interrupt based)
+
+```C
+// If NOT using interrupts, you will have to call :
+i2c_process(0U);
+// In interrupt mode, the ISR advances hardware; keep calling i2c_process() for errors and callbacks
+
+// Polling the device state to know if the transaction has completed :
+i2c_state_t state;
+ret = i2c_get_state(0U, &state);
+if (I2C_ERROR_OK != ret)
+{
+    // Handle error here
+}
+
+if (I2C_STATE_READY == state)
+{
+    // Proceed with next operation
+}
+
+```
+
 ## Processing data and callbacks
 
 Call `i2c_process()` regularly in **both** modes. In polling mode it advances the
