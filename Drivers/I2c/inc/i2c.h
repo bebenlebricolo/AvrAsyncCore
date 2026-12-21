@@ -580,6 +580,8 @@ i2c_error_t i2c_get_state(const uint8_t id, i2c_state_t * const state);
  *      I2C_ERROR_NULL_HANDLE        : The instance handle is not initialised
  *      I2C_ERROR_ARBITRATION_LOST   : Bus arbitration was lost during the ongoing master transaction
  *      I2C_ERROR_BUS_ERROR_HARDWARE : A bus error was encountered and I2C hardware recovered from it
+ *      I2C_ERROR_MAX_RETRIES_HIT    : The configured retry limit was exceeded
+ *      I2C_ERROR_WRONG_STATE        : An unexpected status was received for the current state
 */
 i2c_error_t i2c_process(const uint8_t id);
 

@@ -1572,11 +1572,14 @@ TEST_F(I2cTestFixture, test_bus_error_recovers_and_releases_buffer)
     i2c_state_t state = I2C_STATE_DISABLED;
     uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MESSAGE, 'A'};
 
-    auto ret = i2c_write(0U, 0x23, buffer, 2U, 0U);
+    auto ret = i2c_write(0U, 0x23, buffer, 2U, 1U);
     ASSERT_EQ(I2C_ERROR_OK, ret);
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_SLAVE_WRITE_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+
     stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | I2C_MISC_BUS_ERROR_ILLEGAL_START_STOP;
     stub->twcr_reg |= TWINT_MSK;
-
     ret = i2c_process(0U);
     ASSERT_EQ(I2C_ERROR_BUS_ERROR_HARDWARE, ret);
     EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
@@ -1584,6 +1587,15 @@ TEST_F(I2cTestFixture, test_bus_error_recovers_and_releases_buffer)
     EXPECT_FALSE(i2c_is_master_buffer_locked(0U));
     ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
     EXPECT_EQ(I2C_STATE_READY, state);
+
+    /* The next transaction starts with fresh retry state : its first NACK is
+       accepted instead of immediately inheriting the previous max-retries error. */
+    stub->twcr_reg &= ~(TWSTA_MSK | TWSTO_MSK);
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | I2C_MISC_NO_RELEVANT_STATE;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_write(0U, 0x23, buffer, 2U, 1U));
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_SLAVE_WRITE_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
 }
 
 TEST_F(I2cTestFixture, test_slave_address_setters_replace_previous_values)
@@ -1641,6 +1653,177 @@ TEST_F(I2cTestFixture, test_status_read_failure_is_returned)
     EXPECT_EQ(I2C_ERROR_NULL_HANDLE, i2c_process(0U));
 
     ASSERT_EQ(I2C_ERROR_OK, i2c_set_handle(0U, &saved_handle));
+}
+
+TEST_F(I2cTestFixture, test_master_rx_last_byte_nack_is_stored_and_stops)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state = I2C_STATE_DISABLED;
+    uint8_t buffer[1] = {0U};
+
+    auto ret = i2c_read(0U, 0x23, buffer, 1U, false, 0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_SLAVE_READ_ACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    EXPECT_EQ(stub->twcr_reg & TWEA_MSK, 0U);
+
+    /* I2C-M12 : the last byte is received with NACK (0x58). TWDR shall be
+       stored before STOP, rather than discarded or followed by another ACK. */
+    stub->twdr_reg = 0xA5U;
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_DATA_RECEIVED_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    EXPECT_EQ(buffer[0U], 0xA5U);
+    EXPECT_EQ(stub->twcr_reg & TWSTO_MSK, TWSTO_MSK);
+    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
+    EXPECT_EQ(I2C_STATE_MASTER_RX_FINISHED, state);
+
+    ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    EXPECT_FALSE(i2c_is_master_buffer_locked(0U));
+}
+
+TEST_F(I2cTestFixture, test_master_rx_ack_nack_sequence_for_multiple_bytes)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    uint8_t buffer[3] = {0U, 0U, 0U};
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_read(0U, 0x23, buffer, 3U, false, 0U));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_SLAVE_READ_ACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(stub->twcr_reg & TWEA_MSK, TWEA_MSK);
+
+    stub->twdr_reg = 0x11U;
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_DATA_RECEIVED_ACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(stub->twcr_reg & TWEA_MSK, TWEA_MSK);
+
+    stub->twdr_reg = 0x22U;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(stub->twcr_reg & TWEA_MSK, 0U);
+
+    stub->twdr_reg = 0x33U;
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_DATA_RECEIVED_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+
+    EXPECT_EQ(buffer[0U], 0x11U);
+    EXPECT_EQ(buffer[1U], 0x22U);
+    EXPECT_EQ(buffer[2U], 0x33U);
+    EXPECT_EQ(stub->twcr_reg & TWSTO_MSK, TWSTO_MSK);
+}
+
+TEST_F(I2cTestFixture, test_master_tx_max_retries_hit)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state = I2C_STATE_DISABLED;
+    uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MESSAGE, 'A'};
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_write(0U, 0x23, buffer, 2U, 1U));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_SLAVE_WRITE_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(stub->twcr_reg & TWSTA_MSK, TWSTA_MSK);
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_REPEATED_START;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_SLAVE_WRITE_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    EXPECT_EQ(I2C_ERROR_MAX_RETRIES_HIT, i2c_process(0U));
+    EXPECT_EQ(stub->twcr_reg & TWSTO_MSK, TWSTO_MSK);
+    EXPECT_EQ(stub->twcr_reg & TWSTA_MSK, 0U);
+    EXPECT_FALSE(i2c_is_master_buffer_locked(0U));
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
+    EXPECT_EQ(I2C_STATE_READY, state);
+}
+
+TEST_F(I2cTestFixture, test_master_rx_max_retries_hit)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    uint8_t buffer[2] = {0U, 0U};
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_read(0U, 0x23, buffer, 2U, false, 1U));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_SLAVE_READ_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(stub->twcr_reg & TWSTA_MSK, TWSTA_MSK);
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_REPEATED_START;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_SLAVE_READ_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    EXPECT_EQ(I2C_ERROR_MAX_RETRIES_HIT, i2c_process(0U));
+    EXPECT_EQ(stub->twcr_reg & TWSTO_MSK, TWSTO_MSK);
+    EXPECT_FALSE(i2c_is_master_buffer_locked(0U));
+}
+
+TEST_F(I2cTestFixture, test_master_rx_early_nack_retries_with_repeated_start)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    uint8_t buffer[3] = {0U, 0U, 0U};
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_read(0U, 0x23, buffer, 3U, false, 1U));
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_SLAVE_READ_ACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+
+    /* I2C-M13 : an early 0x58 without opcode restarts at index 0 and uses
+       repeated START; it must not resume at index 1 or continue mid-frame. */
+    stub->twdr_reg = 0xEEU;
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_DATA_RECEIVED_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(stub->twcr_reg & TWSTA_MSK, TWSTA_MSK);
+    EXPECT_EQ(buffer[0U], 0U);
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_REPEATED_START;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_SLAVE_READ_ACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+
+    stub->twdr_reg = 0x11U;
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_RX_DATA_RECEIVED_ACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(buffer[0U], 0x11U);
+    EXPECT_EQ(buffer[1U], 0U);
+}
+
+TEST_F(I2cTestFixture, test_zero_retries_means_unlimited)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MESSAGE, 'A'};
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_write(0U, 0x23, buffer, 2U, 0U));
+    for (uint8_t attempt = 0U; attempt < 2U; attempt++)
+    {
+        stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_SLAVE_WRITE_NACK;
+        stub->twcr_reg |= TWINT_MSK;
+        ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+
+        stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_REPEATED_START;
+        stub->twcr_reg |= TWINT_MSK;
+        ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    }
+
+    EXPECT_TRUE(i2c_is_master_buffer_locked(0U));
 }
 
 int main(int argc, char **argv)
