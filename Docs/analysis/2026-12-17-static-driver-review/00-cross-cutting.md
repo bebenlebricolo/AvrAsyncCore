@@ -3,6 +3,25 @@
 Systemic patterns observed across several components. See the Readme for context and
 the severity legend. These are candidates for project-wide rules or shared fixes.
 
+## Current fix-pass addendum — 2026-12-21
+
+`main` at `f3eb46b` also includes the UART documentation merge via PR #52. The
+I2C branch `i2c_driver_fixes_after_analysis` at `e87f5cf` is **not merged at the
+time of writing**. This addendum supplements, without deleting, the 2026-12-20
+status section below.
+
+| ID | Current branch status | Follow-up interpretation |
+|---|---|---|
+| X-M2 | **I2C FIXED IN CODE; TARGET VALIDATION PENDING** | TWCR writes use full-write helpers and the host models W1C instead of inverted flag semantics. Real target W1C/TEMP behavior remains unproven. |
+| X-M3 | **I2C-M7 FIXED IN CODE; TARGET RACES PENDING** | Polling/ISR ownership is exclusive and documented short atomic sections protect transaction publication, snapshots, handle copies and deferred resume. Host tests do not prove ISR/main race freedom. |
+| X-N1 | **I2C CONTRACTS FIXED ON BRANCH** | I2C-N2–N5 documentation, register mappings, reset helpers and linkage are completed. Original thermal documentation and historical status text are retained. |
+| X-N3 | **I2C COVERAGE EXTENDED** | 56 mono-instance plus 5 direct two-instance tests cover bus errors, retries, NACK/last-byte paths, callbacks, reset and per-instance ISR errors. Full multi-instance bus simulation, real timing/races and target recovery remain open. Timer8BitAsync seed 4 is fixed in `a7c9c5f`. |
+
+Validation on the I2C branch: **365 host tests across 13 executables**, 20
+shuffled seeds per I2C suite, and six AVR profiles with `-Werror` before the
+final comment-only documentation restoration. No hardware-in-the-loop validation
+was run. See `03-i2c.md` for M8/M11/M12 qualifications and the final review scope.
+
 ## Current fix-pass status — 2026-12-20
 
 This section is the current authority for the merged fix-pass scopes; the dated

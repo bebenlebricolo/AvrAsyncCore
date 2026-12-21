@@ -29,6 +29,14 @@ by severity.
 > qualification above are unchanged. Evidence is host-test only (19 Timer_8_bit_async
 > tests); no hardware-in-the-loop validation.
 
+> **Test-order addendum — 2026-12-21**: the separate seed-4 dependency is fixed
+> in `a7c9c5f` on branch `i2c_driver_fixes_after_analysis`. `guard_null_handle`
+> now uses `Timer8BitAsyncFixture`, whose `SetUp()` erases register stubs and
+> clears init states before every test. The previous failure came from
+> `guard_reg_busy` leaving ASSR busy bits set for a later non-fixture test; no
+> production timer code changed. All 19 tests pass with shuffled seeds 1–20.
+> T8A-M3 and the other hardware-validation qualifications above are unchanged.
+
 ## CRITICAL
 
 ### T8A-C1 — Same WGM2 operator-precedence bug as Timer_8_bit (current severity: MAJOR)

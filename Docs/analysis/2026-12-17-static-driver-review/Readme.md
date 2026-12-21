@@ -181,6 +181,35 @@ plus regular `uart_process()` calls. Callbacks are always deferred to main
 context. See `09-uart.md` for finding-level evidence, migration wiring and
 residual target-validation limits.
 
+## I2C and Timer8BitAsync fix-pass amendment — 2026-12-21
+
+Branch `i2c_driver_fixes_after_analysis` at `e87f5cf`, based on `main` at
+`f3eb46b`, is **not merged at the time of writing**. It resolves or documents
+**I2C-M1, M2, M7, M9, M10, M12, M13 and N2–N5**, adds **I2C-M17/M18**, and
+implements application-owned recovery for **I2C-M11** without an automatic
+timeout. **I2C-M8 remains unconfirmed** and M13 remains a defensive correction;
+neither is reopened without a concrete trigger. C1/C2, M3–M6, M14–M16 and N1
+were already fixed on `main`. See `03-i2c.md` for the finding-by-finding status,
+commit evidence and residual target-validation limits. Original review text and
+the original thermal documentation are retained; `e87f5cf` restores documentation
+that was too broadly rewritten during the pass.
+
+Validation: **56 mono-instance I2C tests plus 5 two-instance tests, 365 host
+tests across 13 executables**, 20 shuffled seeds for each I2C suite, and six AVR
+implementation profiles with `-Werror`. The Timer8BitAsync seed-4 order
+dependency is fixed in `a7c9c5f` by using the existing fixture; its 19 tests pass
+with seeds 1–20. AVR `MinSizeRel` and profile builds passed before the final
+comment-only documentation restoration. Final deferred-callback design review
+reports no code-correctness blocker; a final whole-branch review remains
+separate. **No hardware-in-the-loop validation was run.** Real W1C/timing,
+ISR/main races, clock stretching, post-STOP readdress behavior and bus-lock
+recovery remain target-validation work. I2C-M11 is an application-owned
+recovery contract, not an automatic timeout.
+
+The summary table below retains its 2026-12-20 snapshot for traceability; this
+amendment and `03-i2c.md` are authoritative for current I2C and Timer8BitAsync
+status on the branch.
+
 ## Amendment — 2026-12-17 (second independent pass merged)
 
 This report was amended on 2026-12-17 after a second, fully independent static review
@@ -256,6 +285,10 @@ assigned under the 2026-12-17 legend and are retained only as historical counts.
 | **CRITICAL** | Possible memory corruption (including a reachable NULL/OOB access), or a credible failure mode that can hang/livelock the firmware or break a required real-time reaction. Record the trigger and confidence; an unconfirmed hypothesis is not counted as a confirmed CRITICAL. |
 | **MAJOR** | Incorrect behavior in real conditions (inverted logic, races, missing flag handling), a bounded wrong hardware setting, or violation of a documented API contract. |
 | **MINOR** | Style, documentation, dead code, or edge cases with limited impact. |
+
+> **Status note — 2026-12-21**: the table below is the historical 2026-12-20
+> snapshot. See the I2C and Timer8BitAsync fix-pass amendment above and
+> `03-i2c.md` for current branch status; no original status rows were removed.
 
 ## Summary
 
