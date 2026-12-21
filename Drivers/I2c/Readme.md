@@ -27,7 +27,7 @@ As a consequence, I've written a rather complete I2C bus simulator which registe
 This is why I had to write a simulator for the TWI peripheral (which is called **twi_hardware_stub**), the I2c bus simulator itself, called **I2cBusSimulator** (and which is the only written in C++, because why not!), and another virtual I2C device which is called **i2c_fake_device**.
 
 This design allows to test the driver under many scenarios, as a master, transmitting mode, master receveiver, slave transmitter, slave receiver, and even mixing all modes together in a sequence to assert that the driver handles mode transitions just fine.
-These host tests do not replace on-target validation of write-1-to-clear flags, peripheral timing, clock stretching or ISR/main races.
+These host tests do not replace on-target validation of write-1-to-clear flags, peripheral timing or ISR/main races.
 
 # How to use the driver
 Note that the examples below are only here to depict how this driver works and does not reflect any application firmware design.
@@ -135,8 +135,7 @@ if (I2C_STATE_READY == state)
 
 Call `i2c_process()` regularly in **both** modes. In polling mode it advances the
 hardware state machine. In interrupt mode the ISR advances hardware, while
-`i2c_process()` returns latched errors once and executes deferred slave callbacks
-in main context.
+`i2c_process()` returns latched errors once.
 
 ```C
 while (true)
@@ -156,12 +155,11 @@ while (true)
 }
 ```
 
-Slave callbacks must be bounded and non-blocking. They must not call
-`i2c_process()` recursively or deinitialise the same instance. For mid-transfer
-statuses, TWI holds SCL low while the callback is pending. After STOP or repeated
-START the bus is already free: a master that readdresses before the callback is
-serviced can observe a NACK, so the application must service events at a rate
-compatible with its bus timing requirements.
+Slave callbacks are called **inline** in the active processing context: in the ISR
+when `interrupt_enabled=true`, or in the main loop in polling mode. They must be
+short, non-blocking and ISR-safe. The application owns payload decoding, buffers
+and flags. Handlers must not call `i2c_process()` recursively or deinitialise the
+same instance.
 
 ## Bus-lock recovery
 
@@ -169,7 +167,7 @@ The driver does not measure time and has no Timebase dependency. The application
 owns any bus-lock timeout and can call `i2c_disable()` then `i2c_enable()` to
 abort the transaction, release the master buffer and reset retry/progress state.
 `enable()` restores the configured interrupt mode and is rejected while a
-transaction or callback is active.
+transaction is active.
 
 ```C
 if (application_bus_lock_timeout_expired())

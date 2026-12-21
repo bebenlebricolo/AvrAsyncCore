@@ -123,23 +123,7 @@ static volatile uint8_t slave_rx_processed_bytes[I2C_DEVICES_COUNT] = {0};
 
 #if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
 static volatile uint8_t slave_received_bytes[I2C_DEVICES_COUNT] = {0};
-
-typedef enum
-{
-    I2C_SLAVE_EVENT_NONE = 0,
-    I2C_SLAVE_EVENT_TX_DATA,
-    I2C_SLAVE_EVENT_TX_OVER,
-    I2C_SLAVE_EVENT_RX_DATA,
-    I2C_SLAVE_EVENT_RX_OVER
-} i2c_slave_event_kind_t;
-
-static volatile i2c_slave_event_kind_t slave_event_kinds[I2C_DEVICES_COUNT] = {0};
-static volatile uint8_t slave_event_status[I2C_DEVICES_COUNT] = {0};
-static volatile uint8_t slave_event_data[I2C_DEVICES_COUNT] = {0};
-static volatile bool slave_event_servicing[I2C_DEVICES_COUNT] = {0};
 #endif
-
-static volatile bool i2c_in_isr = false;
 
 static inline volatile uint8_t * get_current_master_buffer_byte(const uint8_t id)
 {
@@ -234,78 +218,6 @@ static inline i2c_slave_handler_error_t default_transmission_over_callback(void)
     return I2C_SLAVE_HANDLER_ERROR_NO_HANDLER_SPECIFIED;
 }
 
-static inline bool is_slave_event_pending(const uint8_t id)
-{
-#if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
-    return I2C_SLAVE_EVENT_NONE != slave_event_kinds[id];
-#else
-    (void) id;
-    return false;
-#endif
-}
-
-static inline bool is_slave_event_servicing(const uint8_t id)
-{
-#if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
-    return slave_event_servicing[id];
-#else
-    (void) id;
-    return false;
-#endif
-}
-
-static inline bool is_slave_event_active(const uint8_t id)
-{
-    return is_slave_event_pending(id) || is_slave_event_servicing(id);
-}
-
-#if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
-static inline i2c_error_t begin_slave_callback(const uint8_t id)
-{
-    i2c_error_t ret = I2C_ERROR_OK;
-    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
-    {
-        if (slave_event_servicing[id])
-        {
-            ret = I2C_ERROR_WRONG_STATE;
-        }
-        else
-        {
-            slave_event_servicing[id] = true;
-        }
-    }
-    return ret;
-}
-
-static inline void end_slave_callback(const uint8_t id)
-{
-    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
-    {
-        slave_event_servicing[id] = false;
-    }
-}
-
-static inline void reset_slave_event(const uint8_t id)
-{
-    slave_event_kinds[id] = I2C_SLAVE_EVENT_NONE;
-    slave_event_status[id] = 0U;
-    slave_event_data[id] = 0U;
-    slave_event_servicing[id] = false;
-    slave_received_bytes[id] = 0U;
-}
-
-static inline void defer_slave_event(const uint8_t id, const i2c_slave_event_kind_t kind,
-                                     const uint8_t status, const uint8_t data)
-{
-    slave_event_status[id] = status;
-    slave_event_data[id] = data;
-    /* Keep TWINT pending to stretch SCL, but mask TWIE so returning from the
-       ISR cannot immediately re-enter it. Publish the event kind last. */
-    set_TWCR_register(id, *internal_configuration[id].handle._TWCR & ~TWIE_MSK);
-    slave_event_kinds[id] = kind;
-}
-#endif
-
 static inline bool is_handle_initialised(const uint8_t id)
 {
     bool out = true;
@@ -354,10 +266,9 @@ void i2c_driver_reset_memory(void)
         slave_rx_processed_bytes[i] = 0;
         #endif
         #if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
-        reset_slave_event(i);
+        slave_received_bytes[i] = 0U;
         #endif
     }
-    i2c_in_isr = false;
 }
 
 uint8_t * i2c_get_master_data_buffer(const uint8_t id)
@@ -397,10 +308,6 @@ i2c_error_t i2c_set_handle(const uint8_t id, i2c_handle_t const * const handle)
     {
         return I2C_ERROR_DEVICE_NOT_FOUND;
     }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
-    }
     if (NULL == handle)
     {
         return I2C_ERROR_NULL_POINTER;
@@ -438,10 +345,6 @@ i2c_error_t i2c_set_slave_mode(const uint8_t id, const bool enabled)
     if (!is_id_valid(id))
     {
         return I2C_ERROR_DEVICE_NOT_FOUND;
-    }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
     }
     if (!is_handle_initialised(id))
     {
@@ -663,10 +566,6 @@ i2c_error_t i2c_set_interrupt_mode(const uint8_t id, const bool use_interrupts)
     {
         return I2C_ERROR_DEVICE_NOT_FOUND;
     }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
-    }
     if (!is_handle_initialised(id))
     {
         return I2C_ERROR_NULL_HANDLE;
@@ -710,8 +609,7 @@ i2c_error_t i2c_get_interrupt_mode(const uint8_t id, bool * const use_interrupts
     bool enabled = false;
     I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
     {
-        /* TWIE is intentionally masked while a deferred event is pending :
-           report the configured mode, not that temporary hardware mask. */
+        /* Report the configured mode rather than sampling TWIE mid-transfer. */
         enabled = internal_configuration[id].interrupt_enabled;
     }
     *use_interrupts = enabled;
@@ -744,10 +642,6 @@ i2c_error_t i2c_enable(const uint8_t id)
     {
         return I2C_ERROR_DEVICE_NOT_FOUND;
     }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
-    }
     if (!is_handle_initialised(id))
     {
         return I2C_ERROR_NULL_HANDLE;
@@ -765,10 +659,9 @@ i2c_error_t i2c_enable(const uint8_t id)
        before an ISR can observe a partial configuration. */
     I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
     {
-        if (is_slave_event_active(id)
-            || (internal_configuration[id].is_initialised
-                && (I2C_STATE_DISABLED != internal_configuration[id].state)
-                && (I2C_STATE_NOT_INITIALISED != internal_configuration[id].state)))
+        if (internal_configuration[id].is_initialised
+            && (I2C_STATE_DISABLED != internal_configuration[id].state)
+            && (I2C_STATE_NOT_INITIALISED != internal_configuration[id].state))
         {
             ret = I2C_ERROR_ALREADY_PROCESSING;
         }
@@ -805,10 +698,6 @@ i2c_error_t i2c_disable(const uint8_t id)
     {
         return I2C_ERROR_DEVICE_NOT_FOUND;
     }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
-    }
     if (!is_handle_initialised(id))
     {
         return I2C_ERROR_NULL_HANDLE;
@@ -837,7 +726,7 @@ i2c_error_t i2c_disable(const uint8_t id)
         slave_rx_processed_bytes[id] = 0U;
         #endif
         #if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
-        reset_slave_event(id);
+        slave_received_bytes[id] = 0U;
         #endif
     }
     return I2C_ERROR_OK;
@@ -848,10 +737,6 @@ i2c_error_t i2c_slave_set_data_handler(const uint8_t id, i2c_slave_data_handler_
     if (!is_id_valid(id))
     {
         return I2C_ERROR_DEVICE_NOT_FOUND;
-    }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
     }
     if (NULL == data_handler)
     {
@@ -867,10 +752,6 @@ i2c_error_t i2c_slave_set_transmission_over_callback(const uint8_t id, i2c_slave
     if (!is_id_valid(id))
     {
         return I2C_ERROR_DEVICE_NOT_FOUND;
-    }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
     }
     if (NULL == callback)
     {
@@ -964,13 +845,9 @@ i2c_error_t i2c_init(const uint8_t id, const i2c_config_t * const config)
     {
         return I2C_ERROR_NULL_POINTER;
     }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
-    }
 
     #if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
-    reset_slave_event(id);
+    slave_received_bytes[id] = 0U;
     #endif
 
     // Initialises handlers to default implementations first (otherwise this might crash somehow)
@@ -1008,12 +885,8 @@ i2c_error_t i2c_deinit(const uint8_t id)
     {
         return I2C_ERROR_DEVICE_NOT_FOUND;
     }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
-    }
     #if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
-    reset_slave_event(id);
+    slave_received_bytes[id] = 0U;
     #endif
     i2c_error_t local_error = i2c_disable(id);
     if (I2C_ERROR_OK != local_error)
@@ -1386,7 +1259,7 @@ static inline uint8_t get_slave_twcr_control(const uint8_t id)
 
 #ifdef I2C_IMPLEM_SLAVE_TX
 /* Post-handler decisions are kept separate from callback execution so the same
-   code can be reused with captured data during a deferred ISR resume. */
+   code can be reused by the inline slave process paths. */
 // Copy data to buffer, now this is a read!
 // A previous write command was issued and i2c handling buffers shall have been initialised
 // Previous data read from master was successful (received 'ACK'), now we assume that
@@ -1497,167 +1370,6 @@ static uint8_t apply_slave_rx_over(const uint8_t id)
 }
 #endif
 
-#if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
-static void complete_deferred_slave_step(const uint8_t id, uint8_t twcr)
-{
-    /* Critical: post-handler state and TWDR are already published. Clear the
-       event and servicing flag, restore the shadow interrupt mode and release
-       TWINT with one full write before interrupts can re-enter. */
-    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
-    {
-        if (internal_configuration[id].interrupt_enabled)
-        {
-            twcr |= TWIE_MSK;
-        }
-        else
-        {
-            twcr &= ~TWIE_MSK;
-        }
-        slave_event_kinds[id] = I2C_SLAVE_EVENT_NONE;
-        slave_event_servicing[id] = false;
-        advance_TWCR(id, twcr);
-    }
-}
-#endif
-
-static i2c_error_t service_slave_event(const uint8_t id)
-{
-#if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
-    i2c_slave_event_kind_t kind = I2C_SLAVE_EVENT_NONE;
-    i2c_error_t ret = I2C_ERROR_OK;
-    uint8_t status = 0U;
-    uint8_t data = 0U;
-
-    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
-    {
-        if (slave_event_servicing[id])
-        {
-            ret = I2C_ERROR_WRONG_STATE;
-        }
-        else
-        {
-            kind = slave_event_kinds[id];
-            status = slave_event_status[id];
-            data = slave_event_data[id];
-            if (I2C_SLAVE_EVENT_NONE != kind)
-            {
-                slave_event_servicing[id] = true;
-            }
-        }
-    }
-
-    if ((I2C_ERROR_OK != ret) || (I2C_SLAVE_EVENT_NONE == kind))
-    {
-        return ret;
-    }
-
-    #if !defined(I2C_IMPLEM_SLAVE_TX)
-    (void) status; /* RX-only profiles do not need the captured TX status. */
-    #endif
-
-    /* Application code runs once, outside the atomic section, using only the
-       captured status/data. Recursive same-id processing sees the servicing flag. */
-    uint8_t callback_data = data;
-    i2c_slave_handler_error_t handler_result = I2C_SLAVE_HANDLER_ERROR_OK;
-    switch (kind)
-    {
-        #ifdef I2C_IMPLEM_SLAVE_TX
-        case I2C_SLAVE_EVENT_TX_DATA:
-            if (NULL == internal_configuration[id].slave.data_handler)
-            {
-                ret = I2C_ERROR_SLAVE_HANDLERS_NOT_SET;
-            }
-            else
-            {
-                handler_result = internal_configuration[id].slave.data_handler(&callback_data, I2C_REQUEST_READ);
-            }
-            break;
-        case I2C_SLAVE_EVENT_TX_OVER:
-            if (NULL == internal_configuration[id].slave.callback)
-            {
-                ret = I2C_ERROR_SLAVE_HANDLERS_NOT_SET;
-            }
-            else
-            {
-                (void) internal_configuration[id].slave.callback();
-            }
-            break;
-        #endif
-        #ifdef I2C_IMPLEM_SLAVE_RX
-        case I2C_SLAVE_EVENT_RX_DATA:
-            if (NULL == internal_configuration[id].slave.data_handler)
-            {
-                ret = I2C_ERROR_SLAVE_HANDLERS_NOT_SET;
-            }
-            else
-            {
-                handler_result = internal_configuration[id].slave.data_handler(&callback_data, I2C_REQUEST_WRITE);
-            }
-            break;
-        case I2C_SLAVE_EVENT_RX_OVER:
-            if (NULL == internal_configuration[id].slave.callback)
-            {
-                ret = I2C_ERROR_SLAVE_HANDLERS_NOT_SET;
-            }
-            else
-            {
-                (void) internal_configuration[id].slave.callback();
-            }
-            break;
-        #endif
-        default:
-            ret = I2C_ERROR_WRONG_STATE;
-            break;
-    }
-
-    if (I2C_ERROR_OK != ret)
-    {
-        internal_configuration[id].state = I2C_STATE_READY;
-        complete_deferred_slave_step(id, get_slave_twcr_control(id) & ~TWEA_MSK);
-        return ret;
-    }
-
-    uint8_t twcr = get_slave_twcr_control(id);
-    switch (kind)
-    {
-        #ifdef I2C_IMPLEM_SLAVE_TX
-        case I2C_SLAVE_EVENT_TX_DATA:
-            twcr = apply_slave_tx_data(id, status, callback_data, handler_result);
-            break;
-        case I2C_SLAVE_EVENT_TX_OVER:
-            twcr = apply_slave_tx_over(id);
-            break;
-        #endif
-        #ifdef I2C_IMPLEM_SLAVE_RX
-        case I2C_SLAVE_EVENT_RX_DATA:
-            slave_received_bytes[id] = callback_data;
-            twcr = apply_slave_rx_data(id, handler_result);
-            break;
-        case I2C_SLAVE_EVENT_RX_OVER:
-            twcr = apply_slave_rx_over(id);
-            break;
-        #endif
-        default:
-            ret = I2C_ERROR_WRONG_STATE;
-            break;
-    }
-
-    if (I2C_ERROR_OK == ret)
-    {
-        complete_deferred_slave_step(id, twcr);
-    }
-    else
-    {
-        internal_configuration[id].state = I2C_STATE_READY;
-        complete_deferred_slave_step(id, get_slave_twcr_control(id) & ~TWEA_MSK);
-    }
-    return ret;
-#else
-    (void) id;
-    return I2C_ERROR_OK;
-#endif
-}
-
 static i2c_error_t i2c_slave_tx_process(const uint8_t id)
 #ifndef I2C_IMPLEM_SLAVE_TX
 {
@@ -1689,35 +1401,13 @@ static i2c_error_t i2c_slave_tx_process(const uint8_t id)
         || (SLA_TX_DATA_TRANSMITTED_ACK == status))
     {
         uint8_t data = slave_received_bytes[id];
-        if (i2c_in_isr)
-        {
-            defer_slave_event(id, I2C_SLAVE_EVENT_TX_DATA, status, data);
-            return I2C_ERROR_OK;
-        }
-        ret = begin_slave_callback(id);
-        if (I2C_ERROR_OK != ret)
-        {
-            return ret;
-        }
         const i2c_slave_handler_error_t handler_result = internal_configuration[id].slave.data_handler(&data, I2C_REQUEST_READ);
-        end_slave_callback(id);
         advance_TWCR(id, apply_slave_tx_data(id, status, data, handler_result));
         return I2C_ERROR_OK;
     }
 
     /* TWI hardware does not let us resend the last byte : transmission is over. */
-    if (i2c_in_isr)
-    {
-        defer_slave_event(id, I2C_SLAVE_EVENT_TX_OVER, status, 0U);
-        return I2C_ERROR_OK;
-    }
-    ret = begin_slave_callback(id);
-    if (I2C_ERROR_OK != ret)
-    {
-        return ret;
-    }
     (void) internal_configuration[id].slave.callback();
-    end_slave_callback(id);
     advance_TWCR(id, apply_slave_tx_over(id));
     return I2C_ERROR_OK;
 }
@@ -1762,38 +1452,16 @@ static i2c_error_t i2c_slave_rx_process(const uint8_t id)
     if (is_slave_rx_data_status(status))
     {
         uint8_t data = *internal_configuration[id].handle._TWDR;
-        if (i2c_in_isr)
-        {
-            defer_slave_event(id, I2C_SLAVE_EVENT_RX_DATA, status, data);
-            return I2C_ERROR_OK;
-        }
         slave_received_bytes[id] = data;
-        ret = begin_slave_callback(id);
-        if (I2C_ERROR_OK != ret)
-        {
-            return ret;
-        }
         const i2c_slave_handler_error_t handler_result = internal_configuration[id].slave.data_handler(&data, I2C_REQUEST_WRITE);
         slave_received_bytes[id] = data;
-        end_slave_callback(id);
         advance_TWCR(id, apply_slave_rx_data(id, handler_result));
         return I2C_ERROR_OK;
     }
 
     if (SLA_RX_START_STOP_COND_RECEIVED_WHILE_OPERATING == status)
     {
-        if (i2c_in_isr)
-        {
-            defer_slave_event(id, I2C_SLAVE_EVENT_RX_OVER, status, 0U);
-            return I2C_ERROR_OK;
-        }
-        ret = begin_slave_callback(id);
-        if (I2C_ERROR_OK != ret)
-        {
-            return ret;
-        }
         (void) internal_configuration[id].slave.callback();
-        end_slave_callback(id);
         advance_TWCR(id, apply_slave_rx_over(id));
         return I2C_ERROR_OK;
     }
@@ -1969,8 +1637,6 @@ static void process_helper(void)
            skipped. In interrupt mode only the ISR advances hardware state. */
         if (internal_configuration[i].is_initialised
             && internal_configuration[i].interrupt_enabled
-            && !is_slave_event_pending(i)
-            && !is_slave_event_servicing(i)
             && is_handle_initialised(i)
             && (0U != (*internal_configuration[i].handle._TWCR & TWIE_MSK))
             && is_twint_set(i))
@@ -1998,18 +1664,9 @@ i2c_error_t i2c_process(const uint8_t id)
     }
 
     i2c_error_t ret = I2C_ERROR_OK;
-    if (!internal_configuration[id].interrupt_enabled
-        && !is_slave_event_pending(id)
-        && !is_slave_event_servicing(id))
+    if (!internal_configuration[id].interrupt_enabled)
     {
         ret = process_helper_single(id);
-    }
-
-    const i2c_error_t event_ret = service_slave_event(id);
-    if (I2C_ERROR_OK != event_ret)
-    {
-        /* Deferred callback errors take precedence over a simultaneous polling error. */
-        ret = event_ret;
     }
 
     I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
@@ -2036,10 +1693,6 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
     if (false == internal_configuration[id].is_initialised)
     {
         return I2C_ERROR_NOT_INITIALISED;
-    }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
     }
     if (I2C_MAX_ADDRESS < target_address)
     {
@@ -2140,10 +1793,6 @@ i2c_error_t i2c_read(const uint8_t id, const uint8_t target_address, uint8_t * c
     if (false == internal_configuration[id].is_initialised)
     {
         return I2C_ERROR_NOT_INITIALISED;
-    }
-    if (is_slave_event_active(id))
-    {
-        return I2C_ERROR_ALREADY_PROCESSING;
     }
     if (I2C_MAX_ADDRESS < target_address)
     {
@@ -2248,9 +1897,7 @@ void i2c_twi_isr_handler(void)
 {
     /* The ISR vector itself is wired by the application (see i2c.h), keeping the driver
        portable across MCUs ; this handler only advances the internal state machine */
-    i2c_in_isr = true;
     process_helper();
-    i2c_in_isr = false;
 }
 
 static void i2c_handle_vcopy(i2c_handle_t * dest, volatile i2c_handle_t const * const src)

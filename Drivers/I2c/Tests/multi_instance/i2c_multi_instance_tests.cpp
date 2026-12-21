@@ -123,17 +123,18 @@ TEST_F(I2cMultiInstanceFixture, isr_uses_the_handler_of_the_addressed_instance)
     i2c_register_stub[1].twcr_reg |= TWINT_MSK;
     i2c_twi_isr_handler();
 
-    EXPECT_EQ(handler_calls[0], 0U);
-    EXPECT_EQ(handler_calls[1], 0U);
-    EXPECT_EQ(i2c_register_stub[1].twcr_reg & TWIE_MSK, 0U);
-    EXPECT_EQ(i2c_register_stub[0].twcr_reg & TWIE_MSK, TWIE_MSK);
-
-    EXPECT_EQ(I2C_ERROR_OK, i2c_process(1U));
+    /* The application handler runs inline in ISR context on the addressed
+       instance only; a later main-context process call must not repeat it. */
     EXPECT_EQ(handler_calls[0], 0U);
     EXPECT_EQ(handler_calls[1], 1U);
     EXPECT_EQ(i2c_register_stub[1].twdr_reg, 0xA1U);
     EXPECT_EQ(i2c_register_stub[1].twcr_reg & TWINT_MSK, 0U);
     EXPECT_EQ(i2c_register_stub[1].twcr_reg & TWIE_MSK, TWIE_MSK);
+    EXPECT_EQ(i2c_register_stub[0].twcr_reg & TWIE_MSK, TWIE_MSK);
+
+    EXPECT_EQ(I2C_ERROR_OK, i2c_process(1U));
+    EXPECT_EQ(handler_calls[0], 0U);
+    EXPECT_EQ(handler_calls[1], 1U);
 }
 
 TEST_F(I2cMultiInstanceFixture, retry_counters_are_independent)

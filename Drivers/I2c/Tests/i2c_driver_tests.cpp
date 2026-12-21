@@ -79,28 +79,12 @@ i2c_slave_handler_error_t stubbed_command_handler(uint8_t * byte, const i2c_requ
     return I2C_SLAVE_HANDLER_ERROR_OK;
 }
 
-static uint8_t data_handler_calls = 0U;
 static uint8_t transmission_over_calls = 0U;
-static uint8_t handler_last_byte = 0U;
-static i2c_request_t handler_last_request = I2C_REQUEST_IDLE;
-static uint8_t recursive_handler_calls = 0U;
-static i2c_error_t recursive_process_ret = I2C_ERROR_OK;
-
-static void reset_handler_spies(void)
-{
-    data_handler_calls = 0U;
-    transmission_over_calls = 0U;
-    handler_last_byte = 0U;
-    handler_last_request = I2C_REQUEST_IDLE;
-    recursive_handler_calls = 0U;
-    recursive_process_ret = I2C_ERROR_OK;
-}
+static uint8_t data_handler_calls = 0U;
 
 static i2c_slave_handler_error_t counting_data_handler(uint8_t * const byte, const i2c_request_t request)
 {
     data_handler_calls++;
-    handler_last_request = request;
-    handler_last_byte = *byte;
     if (I2C_REQUEST_READ == request)
     {
         *byte = 0x5AU;
@@ -111,15 +95,6 @@ static i2c_slave_handler_error_t counting_data_handler(uint8_t * const byte, con
 static i2c_slave_handler_error_t counting_transmission_over(void)
 {
     transmission_over_calls++;
-    return I2C_SLAVE_HANDLER_ERROR_OK;
-}
-
-static i2c_slave_handler_error_t recursive_data_handler(uint8_t * const byte, const i2c_request_t request)
-{
-    (void) byte;
-    (void) request;
-    recursive_handler_calls++;
-    recursive_process_ret = i2c_process(0U);
     return I2C_SLAVE_HANDLER_ERROR_OK;
 }
 
@@ -1923,10 +1898,10 @@ TEST(i2c_driver_tests, test_isr_skips_uninitialised_instance)
     EXPECT_NO_FATAL_FAILURE(i2c_twi_isr_handler());
 }
 
-TEST_F(I2cTestFixture, test_slave_tx_data_handler_is_deferred_from_isr)
+TEST_F(I2cTestFixture, test_slave_handler_runs_inline_in_isr_context)
 {
     i2c_register_stub_t * stub = &i2c_register_stub[0U];
-    reset_handler_spies();
+    data_handler_calls = 0U;
     ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, counting_data_handler));
     ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
     ASSERT_EQ(I2C_ERROR_OK, i2c_set_interrupt_mode(0U, true));
@@ -1934,145 +1909,13 @@ TEST_F(I2cTestFixture, test_slave_tx_data_handler_is_deferred_from_isr)
     stub->twcr_reg |= TWINT_MSK;
 
     i2c_twi_isr_handler();
-    EXPECT_EQ(data_handler_calls, 0U);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, TWINT_MSK);
-    EXPECT_EQ(stub->twcr_reg & TWIE_MSK, 0U);
-
-    /* Resume uses captured status/data, not registers changed after the ISR. */
-    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | I2C_MISC_NO_RELEVANT_STATE;
-    stub->twdr_reg = 0x99U;
-    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
     EXPECT_EQ(data_handler_calls, 1U);
-    EXPECT_EQ(handler_last_request, I2C_REQUEST_READ);
     EXPECT_EQ(stub->twdr_reg, 0x5AU);
     EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
     EXPECT_EQ(stub->twcr_reg & TWIE_MSK, TWIE_MSK);
-    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
-    EXPECT_EQ(data_handler_calls, 1U);
-}
-
-TEST_F(I2cTestFixture, test_slave_rx_data_handler_is_deferred_from_isr)
-{
-    i2c_register_stub_t * stub = &i2c_register_stub[0U];
-    reset_handler_spies();
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, counting_data_handler));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_set_interrupt_mode(0U, true));
-    stub->twdr_reg = 0x42U;
-    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_RX_PREV_ADDRESSED_DATA_RECEIVED_ACK;
-    stub->twcr_reg |= TWINT_MSK;
-
-    i2c_twi_isr_handler();
-    EXPECT_EQ(data_handler_calls, 0U);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, TWINT_MSK);
-    EXPECT_EQ(stub->twcr_reg & TWIE_MSK, 0U);
-
-    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | I2C_MISC_NO_RELEVANT_STATE;
-    stub->twdr_reg = 0x99U;
-    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
-    EXPECT_EQ(data_handler_calls, 1U);
-    EXPECT_EQ(handler_last_request, I2C_REQUEST_WRITE);
-    EXPECT_EQ(handler_last_byte, 0x42U);
-    EXPECT_EQ(stub->twcr_reg & TWEA_MSK, TWEA_MSK);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
-}
-
-TEST_F(I2cTestFixture, test_slave_tx_transmission_over_is_deferred_from_isr)
-{
-    i2c_register_stub_t * stub = &i2c_register_stub[0U];
-    i2c_state_t state = I2C_STATE_DISABLED;
-    reset_handler_spies();
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, counting_data_handler));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_set_interrupt_mode(0U, true));
-    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_TX_DATA_TRANSMITTED_NACK;
-    stub->twcr_reg |= TWINT_MSK;
-
-    i2c_twi_isr_handler();
-    EXPECT_EQ(transmission_over_calls, 0U);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, TWINT_MSK);
-    EXPECT_EQ(stub->twcr_reg & TWIE_MSK, 0U);
-
-    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
-    EXPECT_EQ(transmission_over_calls, 1U);
-    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
-    EXPECT_EQ(I2C_STATE_READY, state);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
-}
-
-TEST_F(I2cTestFixture, test_slave_rx_transmission_over_is_deferred_from_isr)
-{
-    i2c_register_stub_t * stub = &i2c_register_stub[0U];
-    i2c_state_t state = I2C_STATE_DISABLED;
-    reset_handler_spies();
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, counting_data_handler));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_set_interrupt_mode(0U, true));
-    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_RX_START_STOP_COND_RECEIVED_WHILE_OPERATING;
-    stub->twcr_reg |= TWINT_MSK;
-
-    i2c_twi_isr_handler();
-    EXPECT_EQ(transmission_over_calls, 0U);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, TWINT_MSK);
-    EXPECT_EQ(stub->twcr_reg & TWIE_MSK, 0U);
-
-    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
-    EXPECT_EQ(transmission_over_calls, 1U);
-    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
-    EXPECT_EQ(I2C_STATE_READY, state);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
-}
-
-TEST_F(I2cTestFixture, test_pending_event_blocks_lifecycle_and_mode_changes)
-{
-    i2c_register_stub_t * stub = &i2c_register_stub[0U];
-    uint8_t buffer[2] = {0U, 0U};
-    bool interrupt_enabled = false;
-    reset_handler_spies();
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, counting_data_handler));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_set_interrupt_mode(0U, true));
-    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_TX_OWN_ADDR_SLAVE_READ_ACK;
-    stub->twcr_reg |= TWINT_MSK;
-    i2c_twi_isr_handler();
-    ASSERT_EQ(data_handler_calls, 0U);
-
-    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_set_interrupt_mode(0U, false));
-    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_enable(0U));
-    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_disable(0U));
-    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_deinit(0U));
-    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_init(0U, &config));
-    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_set_handle(0U, &config.handle));
-    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_set_slave_mode(0U, false));
-    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_slave_set_data_handler(0U, counting_data_handler));
-    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_write(0U, 0x23, buffer, 2U, 0U));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_get_interrupt_mode(0U, &interrupt_enabled));
-    EXPECT_TRUE(interrupt_enabled);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, TWINT_MSK);
-    EXPECT_EQ(stub->twcr_reg & TWIE_MSK, 0U);
 
     EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
     EXPECT_EQ(data_handler_calls, 1U);
-    EXPECT_EQ(I2C_ERROR_OK, i2c_set_interrupt_mode(0U, false));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_get_interrupt_mode(0U, &interrupt_enabled));
-    EXPECT_FALSE(interrupt_enabled);
-}
-
-TEST_F(I2cTestFixture, test_recursive_process_from_callback_is_rejected)
-{
-    i2c_register_stub_t * stub = &i2c_register_stub[0U];
-    reset_handler_spies();
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, recursive_data_handler));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_set_interrupt_mode(0U, true));
-    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_TX_OWN_ADDR_SLAVE_READ_ACK;
-    stub->twcr_reg |= TWINT_MSK;
-    i2c_twi_isr_handler();
-
-    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
-    EXPECT_EQ(recursive_handler_calls, 1U);
-    EXPECT_EQ(recursive_process_ret, I2C_ERROR_WRONG_STATE);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
 }
 
 TEST_F(I2cTestFixture, test_slave_handlers_not_set_clear_twint)
@@ -2092,45 +1935,6 @@ TEST_F(I2cTestFixture, test_slave_handlers_not_set_clear_twint)
     EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
 }
 
-TEST_F(I2cTestFixture, test_recursive_polling_process_from_callback_is_rejected)
-{
-    i2c_register_stub_t * stub = &i2c_register_stub[0U];
-    reset_handler_spies();
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, recursive_data_handler));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
-    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_TX_OWN_ADDR_SLAVE_READ_ACK;
-    stub->twcr_reg |= TWINT_MSK;
-
-    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
-    EXPECT_EQ(recursive_handler_calls, 1U);
-    EXPECT_EQ(recursive_process_ret, I2C_ERROR_WRONG_STATE);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
-}
-
-TEST_F(I2cTestFixture, test_deferred_null_handler_releases_event_safely)
-{
-    i2c_register_stub_t * stub = &i2c_register_stub[0U];
-    i2c_state_t state = I2C_STATE_DISABLED;
-    reset_handler_spies();
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, counting_data_handler));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
-    ASSERT_EQ(I2C_ERROR_OK, i2c_set_interrupt_mode(0U, true));
-    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_TX_OWN_ADDR_SLAVE_READ_ACK;
-    stub->twcr_reg |= TWINT_MSK;
-    i2c_twi_isr_handler();
-    ASSERT_EQ(data_handler_calls, 0U);
-
-    /* Test-only injection between capture and service : the error path shall
-       clear the event/servicing state and release TWINT without calling NULL. */
-    i2c_slave_clear_handlers(0U);
-    EXPECT_EQ(I2C_ERROR_SLAVE_HANDLERS_NOT_SET, i2c_process(0U));
-    EXPECT_EQ(data_handler_calls, 0U);
-    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
-    EXPECT_EQ(I2C_STATE_READY, state);
-    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
-    EXPECT_EQ(stub->twcr_reg & TWIE_MSK, TWIE_MSK);
-}
-
 TEST_F(I2cTestFixture, test_disable_enable_aborts_and_releases_transaction)
 {
     i2c_register_stub_t * stub = &i2c_register_stub[0U];
@@ -2142,8 +1946,6 @@ TEST_F(I2cTestFixture, test_disable_enable_aborts_and_releases_transaction)
     stub->twcr_reg |= TWINT_MSK;
     ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
 
-    /* Application-owned timeout recovery : disable aborts and releases the
-       transaction instead of leaving the caller buffer locked forever. */
     ASSERT_EQ(I2C_ERROR_OK, i2c_disable(0U));
     ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
     EXPECT_EQ(I2C_STATE_DISABLED, state);
@@ -2157,7 +1959,6 @@ TEST_F(I2cTestFixture, test_disable_enable_aborts_and_releases_transaction)
     EXPECT_EQ(I2C_STATE_READY, state);
     EXPECT_EQ(stub->twcr_reg & TWEN_MSK, TWEN_MSK);
 
-    /* Retry state is fresh, and enable cannot disturb an active transaction. */
     ASSERT_EQ(I2C_ERROR_OK, i2c_write(0U, 0x23, buffer, 2U, 1U));
     stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_SLAVE_WRITE_NACK;
     stub->twcr_reg |= TWINT_MSK;
@@ -2213,7 +2014,7 @@ TEST_F(I2cTestFixture, test_slave_last_byte_nacks_then_finishes)
 {
     i2c_register_stub_t * stub = &i2c_register_stub[0U];
     i2c_state_t state = I2C_STATE_DISABLED;
-    reset_handler_spies();
+    transmission_over_calls = 0U;
     ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, last_byte_data_handler));
     ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
 
