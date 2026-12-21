@@ -807,8 +807,13 @@ static i2c_error_t i2c_master_tx_process(const uint8_t id)
 #else
 {
     i2c_error_t ret = I2C_ERROR_OK;
+    uint8_t status = 0U;
+    ret = i2c_get_status_code(id, &status);
+    if (I2C_ERROR_OK != ret)
+    {
+        return ret;
+    }
 
-    const volatile uint8_t status = *internal_configuration[id].handle._TWSR & TWS_MSK;
     // Interprete status code:
     switch (status)
     {
@@ -1324,7 +1329,9 @@ static i2c_error_t process_helper_single(const uint8_t id)
     ret = i2c_get_status_code(id, &status);
     if (I2C_ERROR_OK != ret)
     {
-        // TODO : check if this code is about an error status (misc statuses)
+        /* I2C-M17 : never interpret a failed status read as bus status 0x00.
+           In particular, do not dereference an invalidated TWCR handle here. */
+        return ret;
     }
 
     // Forces I2C driver to restart the last communication

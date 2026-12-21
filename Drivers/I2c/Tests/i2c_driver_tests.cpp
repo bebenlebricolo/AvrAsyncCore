@@ -1629,6 +1629,20 @@ TEST(i2c_driver_tests, test_init_rejects_invalid_slave_address)
     EXPECT_EQ(i2c_register_stub[0U].twbr_reg, 0U);
 }
 
+TEST_F(I2cTestFixture, test_status_read_failure_is_returned)
+{
+    i2c_handle_t saved_handle;
+    i2c_handle_t invalid_handle = {};
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_handle(0U, &saved_handle));
+    ASSERT_EQ(I2C_ERROR_OK, i2c_set_handle(0U, &invalid_handle));
+
+    /* I2C-M17 : a failed status read shall be returned immediately, not
+       reinterpreted as status 0x00 and followed by a NULL TWCR access. */
+    EXPECT_EQ(I2C_ERROR_NULL_HANDLE, i2c_process(0U));
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_set_handle(0U, &saved_handle));
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

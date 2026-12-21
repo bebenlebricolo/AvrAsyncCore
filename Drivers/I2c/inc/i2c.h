@@ -577,6 +577,7 @@ i2c_error_t i2c_get_state(const uint8_t id, i2c_state_t * const state);
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NOT_INITIALISED    : Device is not initialised, operation was aborted
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_NULL_HANDLE        : The instance handle is not initialised
  *      I2C_ERROR_ARBITRATION_LOST   : Bus arbitration was lost during the ongoing master transaction
  *      I2C_ERROR_BUS_ERROR_HARDWARE : A bus error was encountered and I2C hardware recovered from it
 */
