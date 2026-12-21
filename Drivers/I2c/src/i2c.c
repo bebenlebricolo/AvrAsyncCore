@@ -732,17 +732,51 @@ i2c_error_t i2c_enable(const uint8_t id)
     {
         return I2C_ERROR_NULL_HANDLE;
     }
+    if (internal_configuration[id].is_initialised
+        && (I2C_STATE_DISABLED != internal_configuration[id].state)
+        && (I2C_STATE_NOT_INITIALISED != internal_configuration[id].state))
+    {
+        return I2C_ERROR_ALREADY_PROCESSING;
+    }
 
-    set_TWCR_register(id, *(internal_configuration[id].handle._TWCR) | TWEN_MSK);
-    if (internal_configuration[id].is_initialised)
+    i2c_error_t ret = I2C_ERROR_OK;
+    /* Critical: enable is restricted to disabled/idle instances. Recheck that
+       invariant atomically, clear stale flags and publish mode plus state
+       before an ISR can observe a partial configuration. */
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
     {
-        internal_configuration[id].state = I2C_STATE_READY;
+        if (is_slave_event_active(id)
+            || (internal_configuration[id].is_initialised
+                && (I2C_STATE_DISABLED != internal_configuration[id].state)
+                && (I2C_STATE_NOT_INITIALISED != internal_configuration[id].state)))
+        {
+            ret = I2C_ERROR_ALREADY_PROCESSING;
+        }
+        else
+        {
+            uint8_t twcr = *internal_configuration[id].handle._TWCR & ~(TWINT_MSK | TWSTA_MSK | TWSTO_MSK);
+            twcr |= TWEN_MSK;
+            if (internal_configuration[id].interrupt_enabled)
+            {
+                twcr |= TWIE_MSK;
+            }
+            else
+            {
+                twcr &= ~TWIE_MSK;
+            }
+            advance_TWCR(id, twcr);
+
+            if (internal_configuration[id].is_initialised)
+            {
+                internal_configuration[id].state = I2C_STATE_READY;
+            }
+            else
+            {
+                internal_configuration[id].state = I2C_STATE_NOT_INITIALISED;
+            }
+        }
     }
-    else
-    {
-        internal_configuration[id].state = I2C_STATE_NOT_INITIALISED;
-    }
-    return I2C_ERROR_OK;
+    return ret;
 }
 
 i2c_error_t i2c_disable(const uint8_t id)
@@ -760,8 +794,32 @@ i2c_error_t i2c_disable(const uint8_t id)
         return I2C_ERROR_NULL_HANDLE;
     }
 
-    remove_from_TWCR(id, TWEN_MSK);
-    internal_configuration[id].state = I2C_STATE_DISABLED;
+    /* Abort cleanly for application-owned bus-lock recovery : disable the
+       peripheral, clear pending flags and release all transaction state. */
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
+    {
+        advance_TWCR(id, *internal_configuration[id].handle._TWCR & ~(TWEN_MSK | TWIE_MSK | TWSTA_MSK | TWSTO_MSK));
+        reset_i2c_master_buffer(id);
+        internal_configuration[id].request_type = I2C_REQUEST_IDLE;
+        internal_configuration[id].state = I2C_STATE_DISABLED;
+        internal_configuration[id].pending_error = I2C_ERROR_OK;
+        #ifdef I2C_IMPLEM_MASTER_TX
+        master_tx_retries[id] = 0U;
+        #endif
+        #ifdef I2C_IMPLEM_MASTER_RX
+        master_rx_retries[id] = 0U;
+        #endif
+        #ifdef I2C_IMPLEM_SLAVE_TX
+        slave_tx_retries[id] = 0U;
+        #endif
+        #if defined(I2C_IMPLEM_SLAVE_RX)
+        slave_rx_retries[id] = 0U;
+        slave_rx_processed_bytes[id] = 0U;
+        #endif
+        #if defined(I2C_IMPLEM_SLAVE_TX) || defined(I2C_IMPLEM_SLAVE_RX)
+        reset_slave_event(id);
+        #endif
+    }
     return I2C_ERROR_OK;
 }
 
@@ -1925,10 +1983,12 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
         return err;
     }
 
-    // Check if device is already processing
-    // Or I2C is not in its idling state (248) and twint is not set
+    /* Check if device is already processing. A reset buffer (data == NULL)
+       permits recovery after disable/bus error even when TWSR retains a stale
+       status; a published transaction keeps the TWINT/status busy check. */
     if (I2C_STATE_READY != internal_configuration[id].state
-    || ((status_code != (uint8_t)I2C_MISC_NO_RELEVANT_STATE)
+    || ((NULL != master_buffer[id].i2c_buffer.data)
+        && (status_code != (uint8_t)I2C_MISC_NO_RELEVANT_STATE)
         && !is_twint_set(id)
         && status_code != (uint8_t) I2C_MISC_BUS_ERROR_ILLEGAL_START_STOP))
     {
@@ -1958,7 +2018,8 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
         err = i2c_get_status_code(id, &status_code);
         if ((I2C_ERROR_OK == err)
             && ((I2C_STATE_READY != internal_configuration[id].state)
-                || ((status_code != (uint8_t)I2C_MISC_NO_RELEVANT_STATE)
+                || ((NULL != master_buffer[id].i2c_buffer.data)
+                    && (status_code != (uint8_t)I2C_MISC_NO_RELEVANT_STATE)
                     && !is_twint_set(id)
                     && (status_code != (uint8_t)I2C_MISC_BUS_ERROR_ILLEGAL_START_STOP))))
         {

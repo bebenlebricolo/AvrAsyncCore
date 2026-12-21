@@ -455,18 +455,23 @@ i2c_error_t i2c_get_status_code(const uint8_t id, volatile uint8_t * const statu
    ############################################################################################# */
 
 /**
- * @brief powers up selected device (no need for it to be configured or not), but the handle has to be set for this to work
+ * @brief powers up a disabled or idle device and restores its configured interrupt mode
+ * Note : enable is rejected while a transaction or slave callback is active. It clears
+ * stale flags and START/STOP strobes before publishing the READY state.
  * @param[in]   id      : selected I2C driver instance to be configured
  * @return i2c_error_t :
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_HANDLE        : Uninitialised handle in config object (could not access to device's registers)
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
- *      I2C_ERROR_ALREADY_PROCESSING  : Slave callback or deferred event active, service it with i2c_process() first
+ *      I2C_ERROR_ALREADY_PROCESSING  : A transaction, slave callback or deferred event is active
 */
 i2c_error_t i2c_enable(const uint8_t id);
 
 /**
- * @brief switches off selected device (no need for it to be configured or not)
+ * @brief switches off selected device and aborts its ongoing transaction
+ * Note : disable releases the master buffer and resets retry/progress state. An
+ * application-owned bus-lock timeout can call disable() then enable() to recover;
+ * the driver does not measure time and introduces no Timebase dependency.
  * @param[in]   id      : selected I2C driver instance to be configured
  * @return i2c_error_t :
  *      I2C_ERROR_OK                 : Operation succeeded

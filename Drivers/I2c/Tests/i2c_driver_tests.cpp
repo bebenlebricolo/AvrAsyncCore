@@ -2117,6 +2117,58 @@ TEST_F(I2cTestFixture, test_deferred_null_handler_releases_event_safely)
     EXPECT_EQ(stub->twcr_reg & TWIE_MSK, TWIE_MSK);
 }
 
+TEST_F(I2cTestFixture, test_disable_enable_aborts_and_releases_transaction)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state = I2C_STATE_DISABLED;
+    uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MESSAGE, 'A'};
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_write(0U, 0x23, buffer, 2U, 1U));
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_SLAVE_WRITE_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_process(0U));
+
+    /* Application-owned timeout recovery : disable aborts and releases the
+       transaction instead of leaving the caller buffer locked forever. */
+    ASSERT_EQ(I2C_ERROR_OK, i2c_disable(0U));
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
+    EXPECT_EQ(I2C_STATE_DISABLED, state);
+    EXPECT_FALSE(i2c_is_master_buffer_locked(0U));
+    EXPECT_EQ(stub->twcr_reg & TWEN_MSK, 0U);
+    EXPECT_EQ(stub->twcr_reg & TWIE_MSK, 0U);
+    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_enable(0U));
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
+    EXPECT_EQ(I2C_STATE_READY, state);
+    EXPECT_EQ(stub->twcr_reg & TWEN_MSK, TWEN_MSK);
+
+    /* Retry state is fresh, and enable cannot disturb an active transaction. */
+    ASSERT_EQ(I2C_ERROR_OK, i2c_write(0U, 0x23, buffer, 2U, 1U));
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_SLAVE_WRITE_NACK;
+    stub->twcr_reg |= TWINT_MSK;
+    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(I2C_ERROR_ALREADY_PROCESSING, i2c_enable(0U));
+}
+
+TEST_F(I2cTestFixture, test_disable_enable_restores_configured_interrupt_mode)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    bool interrupt_enabled = false;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_set_interrupt_mode(0U, true));
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_disable(0U));
+    EXPECT_EQ(stub->twcr_reg & TWIE_MSK, 0U);
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_interrupt_mode(0U, &interrupt_enabled));
+    EXPECT_TRUE(interrupt_enabled);
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_enable(0U));
+    EXPECT_EQ(stub->twcr_reg & TWIE_MSK, TWIE_MSK);
+    EXPECT_EQ(stub->twcr_reg & TWEN_MSK, TWEN_MSK);
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_interrupt_mode(0U, &interrupt_enabled));
+    EXPECT_TRUE(interrupt_enabled);
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
