@@ -96,19 +96,19 @@ typedef struct
     bool has_opcode;                             /**< Tells whether the current read request consumed an opcode byte (index starts at 1) or not */
     i2c_command_handling_buffers_t i2c_buffer;  /**< I2C buffer used to handle in/out data coming from I2C bus          */
 } i2c_master_buffer_t;
-/* volatile : shared between the main context (i2c_write/i2c_read) and the ISR
-   (i2c_twi_isr_handler -> process_helper), so the compiler must not cache or
-   reorder accesses to index/locked/data */
+/* Ownership invariant: main publishes a buffer only while READY inside a short
+   atomic section; the selected process context (ISR or polling main) owns it
+   during MASTER_* states. Public snapshots use the same atomic primitive. */
 static volatile i2c_master_buffer_t master_buffer[I2C_DEVICES_COUNT] = {0};
 
 /* Per-instance retry / progress counters used by the process helpers below.
    These used to be function-local statics, which would be shared between all
    instances when I2C_DEVICES_COUNT > 1 */
 #ifdef I2C_IMPLEM_MASTER_TX
-static uint8_t master_tx_retries[I2C_DEVICES_COUNT] = {0};
+static volatile uint8_t master_tx_retries[I2C_DEVICES_COUNT] = {0};
 #endif
 #ifdef I2C_IMPLEM_MASTER_RX
-static uint8_t master_rx_retries[I2C_DEVICES_COUNT] = {0};
+static volatile uint8_t master_rx_retries[I2C_DEVICES_COUNT] = {0};
 #endif
 #ifdef I2C_IMPLEM_SLAVE_TX
 static uint8_t slave_tx_retries[I2C_DEVICES_COUNT] = {0};
@@ -252,7 +252,12 @@ void i2c_driver_reset_memory(void)
 
 uint8_t * i2c_get_master_data_buffer(const uint8_t id)
 {
-    return master_buffer[id].i2c_buffer.data;
+    uint8_t * data = NULL;
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
+    {
+        data = master_buffer[id].i2c_buffer.data;
+    }
+    return data;
 }
 
 #endif
@@ -286,7 +291,12 @@ i2c_error_t i2c_set_handle(const uint8_t id, i2c_handle_t const * const handle)
     {
         return I2C_ERROR_NULL_POINTER;
     }
-    i2c_handle_copyv(&internal_configuration[id].handle, handle);
+    /* Critical: register pointers are 16-bit on AVR and must not be observed
+       half-copied by the ISR. */
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
+    {
+        i2c_handle_copyv(&internal_configuration[id].handle, handle);
+    }
 
     return I2C_ERROR_OK;
 }
@@ -302,7 +312,10 @@ i2c_error_t i2c_get_handle(const uint8_t id, i2c_handle_t * const handle)
         return I2C_ERROR_NULL_POINTER;
     }
 
-    i2c_handle_vcopy(handle, &internal_configuration[id].handle);
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
+    {
+        i2c_handle_vcopy(handle, &internal_configuration[id].handle);
+    }
     return I2C_ERROR_OK;
 }
 
@@ -803,7 +816,12 @@ i2c_error_t i2c_get_state(const uint8_t id, i2c_state_t * const state)
         return I2C_ERROR_NULL_POINTER;
     }
 
-    *state = internal_configuration[id].state;
+    i2c_state_t current_state = I2C_STATE_DISABLED;
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
+    {
+        current_state = internal_configuration[id].state;
+    }
+    *state = current_state;
     return I2C_ERROR_OK;
 }
 
@@ -1621,28 +1639,46 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
         return I2C_ERROR_REQUEST_TOO_LONG;
     }
 
-    // Don't forget to lock the buffer to inform the end user it is still being used and shall not be modified
-    master_buffer[id].i2c_buffer.data = buffer;
-    master_buffer[id].i2c_buffer.locked = true;
-    master_buffer[id].i2c_buffer.length = length;
+    /* Critical: keep the final READY check, 16-bit buffer publication, state
+       publication and the single START write indivisible against the ISR.
+       Otherwise the ISR could complete the old transaction mid-publication or
+       observe the new buffer before its state and START are visible. */
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
+    {
+        status_code = 0U;
+        err = i2c_get_status_code(id, &status_code);
+        if ((I2C_ERROR_OK == err)
+            && ((I2C_STATE_READY != internal_configuration[id].state)
+                || ((status_code != (uint8_t)I2C_MISC_NO_RELEVANT_STATE)
+                    && !is_twint_set(id)
+                    && (status_code != (uint8_t)I2C_MISC_BUS_ERROR_ILLEGAL_START_STOP))))
+        {
+            err = I2C_ERROR_ALREADY_PROCESSING;
+        }
 
-    master_buffer[id].index = 0;
-    master_buffer[id].retries = retries;
-    master_buffer[id].has_opcode = false;
-    master_buffer[id].target_address = target_address;
-    master_buffer[id].command = (target_address << 1U) | I2C_CMD_WRITE_BIT;
-    #ifdef I2C_IMPLEM_MASTER_TX
-    master_tx_retries[id] = 0U;
-    #endif
+        if (I2C_ERROR_OK == err)
+        {
+            // Lock the buffer to tell the caller not to modify it during the transfer
+            master_buffer[id].i2c_buffer.data = buffer;
+            master_buffer[id].i2c_buffer.locked = true;
+            master_buffer[id].i2c_buffer.length = length;
 
-    /* Switch internal state to master TX state and send a start condition on I2C bus */
-    internal_configuration[id].state = I2C_STATE_MASTER_TRANSMITTING;
-    internal_configuration[id].request_type = I2C_REQUEST_WRITE;
-    /* Launch START with one full TWCR write : writing TWINT as 1 clears the
-       pending flag and starts the transfer without an incidental RMW clear. */
-    advance_TWCR(id, *internal_configuration[id].handle._TWCR | TWSTA_MSK);
+            master_buffer[id].index = 0;
+            master_buffer[id].retries = retries;
+            master_buffer[id].has_opcode = false;
+            master_buffer[id].target_address = target_address;
+            master_buffer[id].command = (target_address << 1U) | I2C_CMD_WRITE_BIT;
+            #ifdef I2C_IMPLEM_MASTER_TX
+            master_tx_retries[id] = 0U;
+            #endif
 
-    return I2C_ERROR_OK;
+            internal_configuration[id].state = I2C_STATE_MASTER_TRANSMITTING;
+            internal_configuration[id].request_type = I2C_REQUEST_WRITE;
+            advance_TWCR(id, *internal_configuration[id].handle._TWCR | TWSTA_MSK);
+        }
+    }
+
+    return err;
 }
 
 i2c_error_t i2c_read(const uint8_t id, const uint8_t target_address, uint8_t * const buffer, const uint8_t length, const bool has_opcode, const uint8_t retries)
@@ -1688,44 +1724,53 @@ i2c_error_t i2c_read(const uint8_t id, const uint8_t target_address, uint8_t * c
         return I2C_ERROR_REQUEST_TOO_SHORT;
     }
 
-    /* Initialises internal buffer with supplied data */
-    master_buffer[id].i2c_buffer.data = buffer;
-    master_buffer[id].i2c_buffer.locked = true;
-    master_buffer[id].i2c_buffer.length = length;
-
-    master_buffer[id].index = 0;
-    master_buffer[id].retries = retries;
-    master_buffer[id].has_opcode = has_opcode;
-    master_buffer[id].target_address = target_address;
-    #ifdef I2C_IMPLEM_MASTER_TX
-    master_tx_retries[id] = 0U;
-    #endif
-    #ifdef I2C_IMPLEM_MASTER_RX
-    master_rx_retries[id] = 0U;
-    #endif
-
-    // Send opcode to slave device using a regular I2C master TX transmission
-    if (true == has_opcode)
+    i2c_error_t ret = I2C_ERROR_OK;
+    /* Critical: as in i2c_write(), protect the final READY check and the whole
+       buffer/state/START publication from an intervening ISR. No callback or
+       multi-step TWCR transaction is included in this section. */
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
     {
-        // First we need to write an operation code to our slave, so first send its address in write mode
-        // Then once addressing is done and opcode is sent, switch to read mode !
-        master_buffer[id].command = (target_address << 1U) | I2C_CMD_WRITE_BIT;
+        if (I2C_STATE_READY != internal_configuration[id].state)
+        {
+            ret = I2C_ERROR_ALREADY_PROCESSING;
+        }
+        else
+        {
+            /* Initialises internal buffer with supplied data */
+            master_buffer[id].i2c_buffer.data = buffer;
+            master_buffer[id].i2c_buffer.locked = true;
+            master_buffer[id].i2c_buffer.length = length;
 
-        /* Switch internal state to master TX state and send a start condition on I2C bus */
-        internal_configuration[id].state = I2C_STATE_MASTER_TRANSMITTING;
+            master_buffer[id].index = 0;
+            master_buffer[id].retries = retries;
+            master_buffer[id].has_opcode = has_opcode;
+            master_buffer[id].target_address = target_address;
+            #ifdef I2C_IMPLEM_MASTER_TX
+            master_tx_retries[id] = 0U;
+            #endif
+            #ifdef I2C_IMPLEM_MASTER_RX
+            master_rx_retries[id] = 0U;
+            #endif
+
+            // Send opcode to slave device using a regular I2C master TX transmission
+            if (true == has_opcode)
+            {
+                // First send the slave address in write mode, then the opcode before switching to read
+                master_buffer[id].command = (target_address << 1U) | I2C_CMD_WRITE_BIT;
+                internal_configuration[id].state = I2C_STATE_MASTER_TRANSMITTING;
+            }
+            else
+            {
+                // No opcode requested : directly address the slave in read mode
+                master_buffer[id].command = (target_address << 1U) | I2C_CMD_READ_BIT;
+                internal_configuration[id].state = I2C_STATE_MASTER_RECEIVING;
+            }
+            internal_configuration[id].request_type = I2C_REQUEST_READ;
+            advance_TWCR(id, *internal_configuration[id].handle._TWCR | TWSTA_MSK);
+        }
     }
-    else
-    {
-        // No opcode requested so we can directly address our slave straight away in read mode
-        master_buffer[id].command = (target_address << 1U) | I2C_CMD_READ_BIT;
 
-        /* Switch internal state to master TX state and send a start condition on I2C bus */
-        internal_configuration[id].state = I2C_STATE_MASTER_RECEIVING;
-    }
-    internal_configuration[id].request_type = I2C_REQUEST_READ;
-    advance_TWCR(id, *internal_configuration[id].handle._TWCR | TWSTA_MSK);
-
-    return I2C_ERROR_OK;
+    return ret;
 }
 
 bool i2c_is_master_buffer_locked(const uint8_t id)
@@ -1736,7 +1781,12 @@ bool i2c_is_master_buffer_locked(const uint8_t id)
     {
         return true;
     }
-    return master_buffer[id].i2c_buffer.locked;
+    bool locked = true;
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
+    {
+        locked = master_buffer[id].i2c_buffer.locked;
+    }
+    return locked;
 }
 
 void i2c_twi_isr_handler(void)
