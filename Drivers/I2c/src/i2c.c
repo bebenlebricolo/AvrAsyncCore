@@ -334,9 +334,13 @@ i2c_error_t i2c_set_slave_address(const uint8_t id, const uint8_t address)
     {
         return I2C_ERROR_NULL_HANDLE;
     }
+    if (I2C_MAX_ADDRESS < address)
+    {
+        return I2C_ERROR_INVALID_ADDRESS;
+    }
 
     volatile i2c_handle_t * handle = &internal_configuration[id].handle;
-    *(handle->_TWAR) = (*(handle->_TWAR) & TWA_MSK) | (address << 1U);
+    *(handle->_TWAR) = (*(handle->_TWAR) & ~TWA_MSK) | (address << 1U);
 
     return I2C_ERROR_OK;
 }
@@ -370,9 +374,13 @@ i2c_error_t i2c_set_slave_address_mask(const uint8_t id, const uint8_t address_m
     {
         return I2C_ERROR_NULL_HANDLE;
     }
+    if (I2C_MAX_ADDRESS < address_mask)
+    {
+        return I2C_ERROR_INVALID_ADDRESS;
+    }
 
     volatile i2c_handle_t * handle = &internal_configuration[id].handle;
-    *(handle->_TWAMR) = (*(handle->_TWAMR) & TWAMR_MSK) | (address_mask << 1U);
+    *(handle->_TWAMR) = (*(handle->_TWAMR) & ~TWAMR_MSK) | (address_mask << 1U);
 
     return I2C_ERROR_OK;
 }
@@ -655,6 +663,11 @@ static i2c_error_t write_config(const uint8_t id, const i2c_config_t * const con
     if (!is_handle_initialised(id))
     {
         return I2C_ERROR_NULL_HANDLE;
+    }
+    if ((I2C_MAX_ADDRESS < config->slave.address)
+        || (I2C_MAX_ADDRESS < config->slave.address_mask))
+    {
+        return I2C_ERROR_INVALID_ADDRESS;
     }
 
     /* Baudrate */

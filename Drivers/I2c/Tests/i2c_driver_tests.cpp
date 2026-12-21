@@ -1586,6 +1586,49 @@ TEST_F(I2cTestFixture, test_bus_error_recovers_and_releases_buffer)
     EXPECT_EQ(I2C_STATE_READY, state);
 }
 
+TEST_F(I2cTestFixture, test_slave_address_setters_replace_previous_values)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+
+    /* I2C-M18 : unitary setters shall clear the previous 7-bit field instead
+       of OR-ing the new value over it, while preserving unrelated bits. */
+    stub->twar_reg = TWGCE_MSK | (0x12U << 1U);
+    auto ret = i2c_set_slave_address(0U, 0x23U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    EXPECT_EQ(stub->twar_reg & TWA_MSK, 0x23U << 1U);
+    EXPECT_EQ(stub->twar_reg & TWGCE_MSK, TWGCE_MSK);
+
+    stub->twamr_reg = 0x0FU << 1U;
+    ret = i2c_set_slave_address_mask(0U, 0x03U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    EXPECT_EQ(stub->twamr_reg & TWAMR_MSK, 0x03U << 1U);
+}
+
+TEST_F(I2cTestFixture, test_slave_address_setters_reject_out_of_range)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    const uint8_t old_twar = stub->twar_reg;
+    const uint8_t old_twamr = stub->twamr_reg;
+
+    EXPECT_EQ(I2C_ERROR_INVALID_ADDRESS, i2c_set_slave_address(0U, 0x80U));
+    EXPECT_EQ(I2C_ERROR_INVALID_ADDRESS, i2c_set_slave_address_mask(0U, 0x80U));
+    EXPECT_EQ(stub->twar_reg, old_twar);
+    EXPECT_EQ(stub->twamr_reg, old_twamr);
+}
+
+TEST(i2c_driver_tests, test_init_rejects_invalid_slave_address)
+{
+    i2c_driver_reset_memory();
+    i2c_register_stub_erase(0U);
+    i2c_config_t config;
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_default_config(&config));
+    i2c_register_stub_init_handle(0U, &config.handle);
+    config.slave.address = 0x80U;
+
+    EXPECT_EQ(I2C_ERROR_INVALID_ADDRESS, i2c_init(0U, &config));
+    EXPECT_EQ(i2c_register_stub[0U].twbr_reg, 0U);
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

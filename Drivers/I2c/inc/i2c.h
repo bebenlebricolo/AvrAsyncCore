@@ -322,6 +322,7 @@ i2c_error_t i2c_set_slave_mode(const uint8_t id, const bool enabled);
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_HANDLE        : Uninitialised handle in config object (could not access to device's registers)
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_INVALID_ADDRESS    : Given address exceeds the 7-bit address range
 */
 i2c_error_t i2c_set_slave_address(const uint8_t id, const uint8_t address);
 
@@ -345,6 +346,7 @@ i2c_error_t i2c_get_slave_address(const uint8_t id, uint8_t * const address);
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_HANDLE        : Uninitialised handle in config object (could not access to device's registers)
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_INVALID_ADDRESS    : Given address mask exceeds the 7-bit address range
 */
 i2c_error_t i2c_set_slave_address_mask(const uint8_t id, const uint8_t address_mask);
 
@@ -526,6 +528,7 @@ i2c_error_t i2c_slave_set_transmission_over_callback(const uint8_t id, i2c_slave
  *      I2C_ERROR_NULL_POINTER       : Uninitialised pointer parameter
  *      I2C_ERROR_NULL_HANDLE        : Uninitialised handle in config object
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_INVALID_ADDRESS    : Slave address or address mask exceeds the 7-bit range
 */
 i2c_error_t i2c_init(const uint8_t id, const i2c_config_t * const config);
 
