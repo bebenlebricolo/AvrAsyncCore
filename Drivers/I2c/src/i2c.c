@@ -43,11 +43,17 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     #warning "I2C_DEVICES_COUNT is set to 0. If you don't project to use this timer, prefer to not compile this file instead of setting this define to 0"
 #endif
 
-#ifndef UNIT_TESTING
-    #include <avr/interrupt.h>
-#else
+#ifdef UNIT_TESTING
     #include "test_isr_stub.h"
     #include "memutils.h"
+    /* Host tests are single-threaded and do not simulate interrupt exclusion. */
+    #define I2C_ATOMIC_BLOCK(...)
+    #define I2C_ATOMIC_RESTORESTATE 0U
+#else
+    #include <avr/interrupt.h>
+    #include <util/atomic.h>
+    #define I2C_ATOMIC_BLOCK ATOMIC_BLOCK
+    #define I2C_ATOMIC_RESTORESTATE ATOMIC_RESTORESTATE
 #endif
 
 /* Minimum I2C request size is 2 to account for : 1 op code + 1 read/write data for configurable devices
@@ -68,6 +74,8 @@ typedef struct
     i2c_handle_t handle;                        /**< Stores a collection of pointers to the actual TWI peripheral registers                         */
     i2c_state_t state;                          /**< Internal state machine used to handle subsequent calls to the ISR or process routines          */
     i2c_request_t request_type;                 /**< Describes the type of request, either I2C_REQUEST_READ, I2C_REQUEST_WRITE or I2C_REQUEST_IDLE  */
+    bool interrupt_enabled;                     /**< Selects ISR-owned hardware progress versus polling-owned progress                             */
+    i2c_error_t pending_error;                  /**< First error latched by the ISR until i2c_process() collects it                               */
     struct
     {
         i2c_slave_data_handler_t data_handler;      /**< Pointer to a dedicated handler when this device is addressed in slave mode (its role is to
@@ -529,15 +537,20 @@ i2c_error_t i2c_set_interrupt_mode(const uint8_t id, const bool use_interrupts)
         return I2C_ERROR_NULL_HANDLE;
     }
 
-    /* Use the TWINT-safe helpers : a raw '|=' / '&=' on TWCR writes back the TWINT bit
-       and would clear a pending TWINT flag, restarting the TWI hardware mid-state */
-    if (use_interrupts)
+    /* Critical: the software ownership flag and TWIE must change together,
+       otherwise main and ISR could both advance the same state machine. */
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
     {
-        set_TWCR_register(id, *(internal_configuration[id].handle._TWCR) | TWIE_MSK);
-    }
-    else
-    {
-        remove_from_TWCR(id, TWIE_MSK);
+        internal_configuration[id].interrupt_enabled = use_interrupts;
+        internal_configuration[id].pending_error = I2C_ERROR_OK;
+        if (use_interrupts)
+        {
+            set_TWCR_register(id, *(internal_configuration[id].handle._TWCR) | TWIE_MSK);
+        }
+        else
+        {
+            remove_from_TWCR(id, TWIE_MSK);
+        }
     }
     return I2C_ERROR_OK;
 }
@@ -690,6 +703,8 @@ static i2c_error_t write_config(const uint8_t id, const i2c_config_t * const con
     *(internal_configuration[id].handle._TWAR) |= (uint8_t) config->general_call_enabled;
 
     /* Interrupt enabled flag (TWINT-safe writes, see i2c_set_interrupt_mode) */
+    internal_configuration[id].interrupt_enabled = config->interrupt_enabled;
+    internal_configuration[id].pending_error = I2C_ERROR_OK;
     remove_from_TWCR(id, TWIE_MSK);
     if (config->interrupt_enabled)
     {
@@ -1510,9 +1525,19 @@ static void process_helper(void)
 {
     for(uint8_t i = 0 ; i < I2C_DEVICES_COUNT ; i++)
     {
-        if (is_twint_set(i))
+        /* Uninitialised instances have NULL register pointers and must be
+           skipped. In interrupt mode only the ISR advances hardware state. */
+        if (internal_configuration[i].is_initialised
+            && internal_configuration[i].interrupt_enabled
+            && is_handle_initialised(i)
+            && is_twint_set(i))
         {
-            (void) process_helper_single(i);
+            const i2c_error_t ret = process_helper_single(i);
+            if ((I2C_ERROR_OK != ret) && (I2C_ERROR_OK == internal_configuration[i].pending_error))
+            {
+                /* Preserve the first error until the main context collects it. */
+                internal_configuration[i].pending_error = ret;
+            }
         }
     }
 }
@@ -1528,7 +1553,22 @@ i2c_error_t i2c_process(const uint8_t id)
     {
         return I2C_ERROR_NOT_INITIALISED;
     }
-    return process_helper_single(id);
+
+    i2c_error_t ret = I2C_ERROR_OK;
+    if (!internal_configuration[id].interrupt_enabled)
+    {
+        ret = process_helper_single(id);
+    }
+
+    I2C_ATOMIC_BLOCK(I2C_ATOMIC_RESTORESTATE)
+    {
+        if (I2C_ERROR_OK != internal_configuration[id].pending_error)
+        {
+            ret = internal_configuration[id].pending_error;
+            internal_configuration[id].pending_error = I2C_ERROR_OK;
+        }
+    }
+    return ret;
 }
 
 i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t * const buffer, const uint8_t length, const uint8_t retries)

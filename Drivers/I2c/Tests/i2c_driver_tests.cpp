@@ -52,7 +52,9 @@ protected:
         ASSERT_EQ(ret, I2C_ERROR_OK);
         config.baudrate = 100;
         config.general_call_enabled = false;
-        config.interrupt_enabled = true;
+        /* The hardware stub drives i2c_process() directly : keep the fixture in
+           polling mode and opt into ISR mode only in dedicated tests. */
+        config.interrupt_enabled = false;
         config.prescaler = I2C_PRESCALER_16;
         config.slave.address = 0x35;
 
@@ -1824,6 +1826,37 @@ TEST_F(I2cTestFixture, test_zero_retries_means_unlimited)
     }
 
     EXPECT_TRUE(i2c_is_master_buffer_locked(0U));
+}
+
+TEST_F(I2cTestFixture, test_isr_errors_are_latched_until_process)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state = I2C_STATE_DISABLED;
+    uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MESSAGE, 'A'};
+
+    ASSERT_EQ(I2C_ERROR_OK, i2c_write(0U, 0x23, buffer, 2U, 0U));
+    ASSERT_EQ(I2C_ERROR_OK, i2c_set_interrupt_mode(0U, true));
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | MAS_TX_ARBITRATION_LOST;
+    stub->twcr_reg |= TWINT_MSK;
+
+    /* I2C-M9 : the ISR aborts the transfer and latches the error instead of
+       discarding process_helper_single()'s return value. */
+    i2c_twi_isr_handler();
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
+    EXPECT_EQ(I2C_STATE_READY, state);
+    EXPECT_FALSE(i2c_is_master_buffer_locked(0U));
+    EXPECT_EQ(I2C_ERROR_ARBITRATION_LOST, i2c_process(0U));
+    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
+}
+
+TEST(i2c_driver_tests, test_isr_skips_uninitialised_instance)
+{
+    i2c_driver_reset_memory();
+    i2c_register_stub_erase(0U);
+
+    /* The register stub has TWINT set, but the driver handle is NULL : the
+       all-instance ISR scan shall skip it without dereferencing the handle. */
+    EXPECT_NO_FATAL_FAILURE(i2c_twi_isr_handler());
 }
 
 int main(int argc, char **argv)

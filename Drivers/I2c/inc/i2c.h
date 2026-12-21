@@ -112,7 +112,7 @@ typedef struct
         uint8_t address_mask;   /**< Address mask used to drive address recognition module of TWI hardware                            */
     } slave;
     bool general_call_enabled;  /**< Activate the response to general call (0x00) or not                                              */
-    bool interrupt_enabled;     /**< Use the interrupt-based workflow or not (if not, i2c_process() will have to be called regularly) */
+    bool interrupt_enabled;     /**< Use the ISR-based workflow or polling. i2c_process() remains required in both modes to collect latched errors */
     i2c_handle_t handle;        /**< Handle which will be used to effectively interact with peripheral                                */
 } i2c_config_t;
 
@@ -555,8 +555,10 @@ i2c_error_t i2c_deinit(const uint8_t id);
 i2c_error_t i2c_get_state(const uint8_t id, i2c_state_t * const state);
 
 /**
- * @brief this function shall be used when non-interrupt mode is used
- * It basically checks driver current state and performs actions whenever required
+ * @brief advances the polling state machine or collects errors latched by the ISR
+ * Note : call this function regularly in both modes. With interrupt_enabled=false,
+ * it advances the hardware state machine. With interrupt_enabled=true, the ISR
+ * advances hardware and this function returns each latched error once.
  * E.g: when performing an I2C write action :
  * my_module.c :
  *   i2c_write(0, 0x21, buffer, 26);
