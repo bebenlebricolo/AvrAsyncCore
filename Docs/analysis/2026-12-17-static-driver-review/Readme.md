@@ -163,7 +163,8 @@ Branch `uart_driver_fixes_after_analysis` at `d1d5827`, based on `main` at
 `e8cf753` (LCD PR #50 merged), resolves or documents **UART-C2**, **UART-M1–M8**
 and **UART-N1–N9**. UART-C1 is refuted as written and is not counted as an active
 CRITICAL; the distinct reachable stale-UDRE race is tracked as UART-C2. New IDs
-are excluded from the original severity counts.
+are excluded from the original severity counts. The pass is merged on `main`
+via PR #51 (`92ef6dc`), so its current finding statuses are **FIXED ON MAIN**.
 
 Validation: **48 UART tests within 330 host tests across 12 executables**, 20
 shuffled UART seeds, TX-only/RX-only profile builds with `-Werror`, and the AVR
@@ -268,7 +269,7 @@ assigned under the 2026-12-17 legend and are retained only as historical counts.
 | Timer_8_bit_async | 2 | 4 | 1 | Fixes present on `main` except T8A-M3 hardware validation; T8A-C1 severity reinterpreted as MAJOR. T8A-C3 merged on `main` via PR #47 (`c284e93`, commit `e1287a9`). A separate seed-4 test-order dependency remains outside the LCD/UART passes. | [06-timer-8-bit-async.md](06-timer-8-bit-async.md) |
 | Timer_16_bit | 1 | 5 | 1 | C/M code fixes present on `main`; handle count corrected to 13; N1 open. T16-C2 merged on `main` via PR #47 (`c284e93`, commit `3bceb0b`). | [07-timer-16-bit.md](07-timer-16-bit.md) |
 | Timer_generic | 0 | 1 | 4 | M1/N4 fixed; N1–N3 open; no follow-up severity change. | [08-timer-generic.md](08-timer-generic.md) |
-| Uart | 1 | 4 | 5 | UART-C1 refuted as written. UART-C2, M1–M8 and N1–N9 resolved on `uart_driver_fixes_after_analysis` at `d1d5827`; new IDs are excluded from the original counts. Legacy mode is preserved by default; accurate TXC mode is opt-in. Target validation remains documented. | [09-uart.md](09-uart.md) |
+| Uart | 1 | 4 | 5 | UART-C1 refuted as written. UART-C2, M1–M8 and N1–N9 merged on `main` via PR #51 (`92ef6dc`); new IDs are excluded from the original counts. Legacy mode is preserved by default; accurate TXC mode is opt-in. Target validation remains documented. | [09-uart.md](09-uart.md) |
 | Pwm | 1 | 4 | 2 | PWM-M2 fixed on `main` via PR #47. PWM-M1, PWM-M3–M9 and PWM-N1–N3 merged on `main` via PR #49 (`a89a3df`); new IDs are excluded from the original counts. Target validation and residual stub/pre-existing limitations remain documented. | [10-pwm.md](10-pwm.md) |
 | Timebase | 1 | 7 | 2 | TB-C1/TB-M5 fixed on `main` via PR #47. TB-C2, TB-M1–M4, TB-M6–M8 and TB-N1–N4 merged on `main` via PR #48 (`22b910b`); new IDs are excluded from the original counts. Target validation and residual stub/lifecycle limitations remain documented. | [11-timebase.md](11-timebase.md) |
 | Cross-cutting | — | — | — | Original systemic statements are historical; see the dated status table in the file. | [00-cross-cutting.md](00-cross-cutting.md) |
