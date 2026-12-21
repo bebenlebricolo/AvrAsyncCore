@@ -39,8 +39,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #define I2C_CMD_READ_BIT  1U
 #define I2C_CMD_MASK (0x01)
 
-/* We can override this buffer with -D or in a future config file */
-/* TODO : add support for a config file !*/
+/* Compile-time sanity bound for caller-claimed transaction lengths.
+ * Override with -D or in the application config header when a larger buffer is required. */
 #ifndef I2C_MAX_BUFFER_SIZE
 #define I2C_MAX_BUFFER_SIZE (30U)
 #endif
@@ -112,7 +112,7 @@ typedef struct
         uint8_t address_mask;   /**< Address mask used to drive address recognition module of TWI hardware                            */
     } slave;
     bool general_call_enabled;  /**< Activate the response to general call (0x00) or not                                              */
-    bool interrupt_enabled;     /**< Use the ISR-based workflow or polling. i2c_process() remains required in both modes to collect latched errors */
+    bool interrupt_enabled;     /**< Use the ISR-based workflow or polling. i2c_process() remains required in both modes to collect errors and deferred callbacks */
     i2c_handle_t handle;        /**< Handle which will be used to effectively interact with peripheral                                */
 } i2c_config_t;
 
@@ -176,7 +176,8 @@ typedef enum
 
 
 /**
- * @brief structure to be initialised by the i2c command handler function
+ * @brief descriptor for a master transfer buffer owned by the driver
+ * Slave application handlers manage their own buffers and state.
 */
 typedef struct
 {
@@ -197,52 +198,25 @@ typedef enum
 
 
 /**
- * @brief function pointer which has to be defined by the application software
- * @details This function pointer will be used when the I2C device enters its slave mode and has been addressed
- * by a master on the bus.
- * Its role is to parse the incoming uint8_t byte (which is the value stored in TWI Data Register) and to initialise the
- * i2c_command_handling_buffers_t with pointers to internal data.
- * ----------------------------------------------------------------------------
- * When a read operation (master reads from this slave), current_byte is considered as an output.
- * When a write operation (master writes to this slave), current_byte is considered as an input.
- * The request parameter informs about the nature of the current i2c transaction (read or write requests)
+ * @brief application byte handler used when the device is addressed in slave mode
+ * @details The driver exchanges one byte at a time through current_byte. The application
+ * owns its buffers, indexes and command state; this prototype does not initialise an
+ * i2c_command_handling_buffers_t on its behalf.
+ * When a master reads from this slave, current_byte is an output. When a master writes
+ * to this slave, current_byte is an input. request identifies the transaction direction.
+ *
+ * In interrupt mode the handler is deferred to i2c_process() in main context. For
+ * mid-transfer statuses, TWI holds SCL low until the handler returns and the driver resumes.
+ * The handler must therefore be bounded and non-blocking, and must not call i2c_process()
+ * recursively or deinitialise the same instance.
+ *
+ * After a STOP or repeated START the bus is already free: a master that readdresses the
+ * slave before i2c_process() services the pending event can observe a NACK. Applications
+ * must call i2c_process() regularly at a rate compatible with their bus timing requirements.
+ *
  * @param[in,out]   current_byte : interface byte used by the I2C driver
  * @param[in]       request      : nature of the I2C transaction currently taking place
- *
- * Example given :
- *  Let's think about an I2C slave device which monitors temperature in a complex system and exposes its internal reading
- *  as such : 2 analog values (temperature), and 2 boolean values (2 thermostats for instance, which represents thermo-mechanical switches).
- *  Now, assume we expose the following data to be read from :
- *
- *      - An array to read the 2 analog sensors values  :       uint8_t temperatures[2]
- *                                                              bool temperatures_lock;
-
- *      - A register where the 2 thermostats are mapped :       uint8_t thermostat_switches (bit mapped)
- *                                                              bool thermostat_switches_lock;
-
- *  And we can also imagine that this thermal controlled device has thermal regulations capabilities (has a threshold above which cooling is activated)
- *  So that's one register to be written to as well :
- *      - Cooling threshold :                                   uint8_t threshold;
- *                                                              bool threshold_lock;
- *
- *  Now, we can imagine that this device will accept at least 3 commands, for a simple I2C interface :
- *      - THERMAL_MONITOR_TEMPERATURES  : when receiving this command, the device shall initialise the structure like so:
- *                                        *     buffer->data to point to temperatures array
- *                                        *     buffer->length = 2;
- *                                        *     buffer->lock = &temperatures_lock;
- *                                          -> This will be used by the I2C driver to signal the application software when
- *                                          I2C communication is finished and releases the control over the data
-
- *      - THERMAL_MONITOR_THERMOSTATS   : when receiving this command, the device shall initialise the structure like so:
- *                                        *     buffer->data = &thermostat_switches;
- *                                        *     buffer->length = 1;
- *                                        *     buffer->lock = &thermostat_switches_lock;
-
- *      - THERMAL_MONITOR_THRESHOLD     : when receiving this command, the device shall initialise the structure like so:
- *                                        *     buffer->data = &threshold;
- *                                        *     buffer->length = 1;
- *                                        *     buffer->lock = &threshold_lock;
-*/
+ */
 typedef i2c_slave_handler_error_t (*i2c_slave_data_handler_t)(uint8_t * const /* current byte */, const i2c_request_t /* request */);
 
 /**
@@ -260,6 +234,11 @@ typedef i2c_slave_handler_error_t (*i2c_slave_data_handler_t)(uint8_t * const /*
  * Once the transmission is over (master sends a STOP condition over the I2C bus), this callback is fired so that the slave can
  * reset its internal pointers and buffer indexes. This prevents errors such as buffer overflow guard as indexes and counters are
  * all reset to their default values.
+ *
+ * Note : in interrupt mode this callback is deferred to i2c_process() in main context.
+ * It must be bounded and non-blocking, and must not call i2c_process() recursively or
+ * deinitialise the same instance. After STOP/repeated START, a master that readdresses
+ * before this callback is serviced can observe a NACK.
 */
 typedef i2c_slave_handler_error_t (*i2c_slave_transmission_over_callback_t)(void);
 
@@ -284,6 +263,7 @@ i2c_error_t i2c_get_default_config(i2c_config_t * const config);
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_POINTER        : Uninitialised handle in config object (could not access to device's registers)
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_ALREADY_PROCESSING  : Slave callback or deferred event active, service it with i2c_process() first
 */
 i2c_error_t i2c_set_handle(const uint8_t id, i2c_handle_t const * const handle);
 
@@ -311,6 +291,7 @@ i2c_error_t i2c_get_handle(const uint8_t id, i2c_handle_t * const handle);
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_HANDLE        : Uninitialised handle in config object (could not access to device's registers)
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_ALREADY_PROCESSING  : Slave callback or deferred event active, service it with i2c_process() first
 */
 i2c_error_t i2c_set_slave_mode(const uint8_t id, const bool enabled);
 
@@ -440,6 +421,7 @@ i2c_error_t i2c_get_general_call_enabled(const uint8_t id, bool * const general_
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_HANDLE        : Uninitialised handle in config object (could not access to device's registers)
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_ALREADY_PROCESSING  : Slave callback or deferred event active, service it with i2c_process() first
 */
 i2c_error_t i2c_set_interrupt_mode(const uint8_t id, const bool use_interrupts);
 
@@ -479,6 +461,7 @@ i2c_error_t i2c_get_status_code(const uint8_t id, volatile uint8_t * const statu
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_HANDLE        : Uninitialised handle in config object (could not access to device's registers)
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_ALREADY_PROCESSING  : Slave callback or deferred event active, service it with i2c_process() first
 */
 i2c_error_t i2c_enable(const uint8_t id);
 
@@ -489,6 +472,7 @@ i2c_error_t i2c_enable(const uint8_t id);
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_HANDLE        : Uninitialised handle in config object (could not access to device's registers)
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_ALREADY_PROCESSING  : Slave callback or deferred event active, service it with i2c_process() first
 */
 i2c_error_t i2c_disable(const uint8_t id);
 
@@ -501,6 +485,7 @@ i2c_error_t i2c_disable(const uint8_t id);
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_POINTER       : Uninitialised pointer parameter
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_ALREADY_PROCESSING  : Slave callback or deferred event active, service it with i2c_process() first
 */
 i2c_error_t i2c_slave_set_data_handler(const uint8_t id, i2c_slave_data_handler_t command_handler);
 
@@ -513,6 +498,7 @@ i2c_error_t i2c_slave_set_data_handler(const uint8_t id, i2c_slave_data_handler_
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_POINTER       : Uninitialised pointer parameter
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_ALREADY_PROCESSING  : Slave callback or deferred event active, service it with i2c_process() first
 */
 i2c_error_t i2c_slave_set_transmission_over_callback(const uint8_t id, i2c_slave_transmission_over_callback_t callback);
 
@@ -529,6 +515,7 @@ i2c_error_t i2c_slave_set_transmission_over_callback(const uint8_t id, i2c_slave
  *      I2C_ERROR_NULL_HANDLE        : Uninitialised handle in config object
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
  *      I2C_ERROR_INVALID_ADDRESS    : Slave address or address mask exceeds the 7-bit range
+ *      I2C_ERROR_ALREADY_PROCESSING  : Slave callback or deferred event active, service it with i2c_process() first
 */
 i2c_error_t i2c_init(const uint8_t id, const i2c_config_t * const config);
 
@@ -539,6 +526,7 @@ i2c_error_t i2c_init(const uint8_t id, const i2c_config_t * const config);
  *      I2C_ERROR_OK                 : Operation succeeded
  *      I2C_ERROR_NULL_HANDLE        : Uninitialised handle in config object
  *      I2C_ERROR_DEVICE_NOT_FOUND   : Selected instance id does not exist in available instances
+ *      I2C_ERROR_ALREADY_PROCESSING  : Slave callback or deferred event active, service it with i2c_process() first
 */
 i2c_error_t i2c_deinit(const uint8_t id);
 
@@ -555,10 +543,11 @@ i2c_error_t i2c_deinit(const uint8_t id);
 i2c_error_t i2c_get_state(const uint8_t id, i2c_state_t * const state);
 
 /**
- * @brief advances the polling state machine or collects errors latched by the ISR
+ * @brief advances the polling state machine or services events latched by the ISR
  * Note : call this function regularly in both modes. With interrupt_enabled=false,
  * it advances the hardware state machine. With interrupt_enabled=true, the ISR
- * advances hardware and this function returns each latched error once.
+ * advances hardware and this function returns each latched error once and executes
+ * deferred slave callbacks in main context. Do not call it recursively from a callback.
  * E.g: when performing an I2C write action :
  * my_module.c :
  *   i2c_write(0, 0x21, buffer, 26);
@@ -583,7 +572,8 @@ i2c_error_t i2c_get_state(const uint8_t id, i2c_state_t * const state);
  *      I2C_ERROR_ARBITRATION_LOST   : Bus arbitration was lost during the ongoing master transaction
  *      I2C_ERROR_BUS_ERROR_HARDWARE : A bus error was encountered and I2C hardware recovered from it
  *      I2C_ERROR_MAX_RETRIES_HIT    : The configured retry limit was exceeded
- *      I2C_ERROR_WRONG_STATE        : An unexpected status was received for the current state
+ *      I2C_ERROR_WRONG_STATE        : An unexpected status or recursive call was detected
+ *      I2C_ERROR_SLAVE_HANDLERS_NOT_SET : A required slave handler is NULL
 */
 i2c_error_t i2c_process(const uint8_t id);
 
@@ -598,7 +588,7 @@ i2c_error_t i2c_process(const uint8_t id);
  *                                      ...
  *                                     buffer[length - 1] = end of data
  * @param[in]   length          : total length of given buffer
- * @param[in]   retries         : number of available tries before giving up
+ * @param[in]   retries         : number of retries before giving up; 0 means unlimited retries
  * @return i2c_error_t :
  *      I2C_ERROR_OK                  : Operation succeeded
  *      I2C_ERROR_NULL_POINTER        : Uninitialised pointer parameter
@@ -606,7 +596,8 @@ i2c_error_t i2c_process(const uint8_t id);
  *      I2C_ERROR_INVALID_ADDRESS     : Targeted slave address is not I2C compatible on 7 bits address mode (>= 128)
  *      I2C_ERROR_NOT_INITIALISED     : Device is not initialised, operation was aborted
  *      I2C_ERROR_DEVICE_NOT_FOUND    : Selected instance id does not exist in available instances
- *      I2C_ERROR_REQUEST_TOO_SHORT   : Given request's length is too short (shall be >= 2)
+ *      I2C_ERROR_REQUEST_TOO_SHORT   : Given request's length is too short (shall be >= 1)
+ *      I2C_ERROR_REQUEST_TOO_LONG    : Given request exceeds I2C_MAX_BUFFER_SIZE
  *      I2C_ERROR_ALREADY_PROCESSING  : Selected instance is already processing (either in master or slave mode). @see i2c_get_state()
 */
 i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t * const buffer, const uint8_t length, const uint8_t retries);
@@ -619,7 +610,7 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
  * data could be read directly from the output buffer.
  *
  * @param[in]   id              : selected I2C driver instance to be configured
- * @param[in]   target_address  : targeted slave address on I2C bus (address is not checked at runtime, must not bit greater than 127)
+ * @param[in]   target_address  : targeted slave address on I2C bus (checked at runtime, must not be greater than 127)
  * @param[out]  buffer          : pointer to a buffer of bytes holding the actual payload to be sent over I2C bus
  *                                Note that the first byte of buffer shall contain the slave command (mainly indicates where slave should
  *                                read data from ; so it is actually an i2c write action (single byte) followed by a subsequent read starting
@@ -629,14 +620,16 @@ i2c_error_t i2c_write(const uint8_t id, const uint8_t target_address , uint8_t *
  *                                  - true  : first byte of given buffer should contain the opcode which will be sent to the target
  *                                            before a read operation is performed
  *                                  - false : no opcode is required and i2c driver will directly init rx transmission (used for small devices)
- * @param[in]   retries         : number of available tries before giving up
+ * @param[in]   retries         : number of retries before giving up; 0 means unlimited retries
  * @return i2c_error_t :
  *      I2C_ERROR_OK                  : Operation succeeded
  *      I2C_ERROR_NULL_POINTER        : Uninitialised pointer parameter
  *      I2C_ERROR_NULL_HANDLE         : Uninitialised handle in config object (could not access to device's registers)
+ *      I2C_ERROR_INVALID_ADDRESS     : Targeted slave address exceeds the 7-bit range
  *      I2C_ERROR_NOT_INITIALISED     : Device is not initialised, operation was aborted
  *      I2C_ERROR_DEVICE_NOT_FOUND    : Selected instance id does not exist in available instances
- *      I2C_ERROR_REQUEST_TOO_SHORT   : Given request's length is too short (shall be >= 2)
+ *      I2C_ERROR_REQUEST_TOO_SHORT   : Length shall be >= 1, or >= 2 when has_opcode is true
+ *      I2C_ERROR_REQUEST_TOO_LONG    : Given request exceeds I2C_MAX_BUFFER_SIZE
  *      I2C_ERROR_ALREADY_PROCESSING  : Selected instance is already processing (either in master or slave mode). @see i2c_get_state()
 */
 i2c_error_t i2c_read(const uint8_t id, const uint8_t target_address, uint8_t * const buffer, const uint8_t length, const bool has_opcode, const uint8_t retries);
@@ -661,7 +654,9 @@ bool i2c_is_master_buffer_locked(const uint8_t id);
  * interrupt-based workflow is used (interrupt_enabled = true).
  * Per project convention the driver does not define the ISR vector itself : the application
  * wires it, which keeps the driver portable across AVR8 MCUs whose vector names differ.
- * Never blocks : advances the internal state machine by one step.
+ * Never blocks : advances the internal state machine by one step. Errors are latched
+ * for i2c_process(), and slave application callbacks are deferred to that main-context
+ * function while TWI holds SCL low for mid-transfer statuses.
  * Usage :
  *   ISR(TWI_vect)
  *   {
