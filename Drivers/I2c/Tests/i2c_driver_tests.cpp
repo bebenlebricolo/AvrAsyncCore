@@ -1535,6 +1535,57 @@ TEST_F(I2cTestFixture, test_twi_master_receives_nack_while_writing)
 
 }
 
+TEST_F(I2cTestFixture, test_configuration_writes_preserve_pending_twint)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    stub->twcr_reg |= TWINT_MSK | TWEN_MSK | TWEA_MSK;
+
+    /* I2C-M2 : configuration writes must not write TWINT back as 1 and
+       incidentally clear it on hardware. The host stub models real W1C semantics. */
+    auto ret = i2c_set_slave_mode(0U, false);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, TWINT_MSK);
+    EXPECT_EQ(stub->twcr_reg & TWEN_MSK, TWEN_MSK);
+    EXPECT_EQ(stub->twcr_reg & TWEA_MSK, 0U);
+
+    ret = i2c_set_interrupt_mode(0U, false);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, TWINT_MSK);
+    EXPECT_EQ(stub->twcr_reg & TWIE_MSK, 0U);
+}
+
+TEST_F(I2cTestFixture, test_master_start_clears_twint_with_full_write)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MESSAGE, 'A'};
+    stub->twcr_reg |= TWINT_MSK;
+
+    const auto ret = i2c_write(0U, 0x23, buffer, 2U, 0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
+    EXPECT_EQ(stub->twcr_reg & TWSTA_MSK, TWSTA_MSK);
+}
+
+TEST_F(I2cTestFixture, test_bus_error_recovers_and_releases_buffer)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state = I2C_STATE_DISABLED;
+    uint8_t buffer[2] = {I2C_FAKE_DEVICE_CMD_MESSAGE, 'A'};
+
+    auto ret = i2c_write(0U, 0x23, buffer, 2U, 0U);
+    ASSERT_EQ(I2C_ERROR_OK, ret);
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | I2C_MISC_BUS_ERROR_ILLEGAL_START_STOP;
+    stub->twcr_reg |= TWINT_MSK;
+
+    ret = i2c_process(0U);
+    ASSERT_EQ(I2C_ERROR_BUS_ERROR_HARDWARE, ret);
+    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
+    EXPECT_EQ(stub->twcr_reg & TWSTO_MSK, TWSTO_MSK);
+    EXPECT_FALSE(i2c_is_master_buffer_locked(0U));
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
+    EXPECT_EQ(I2C_STATE_READY, state);
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
