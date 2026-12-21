@@ -123,6 +123,20 @@ static i2c_slave_handler_error_t recursive_data_handler(uint8_t * const byte, co
     return I2C_SLAVE_HANDLER_ERROR_OK;
 }
 
+static i2c_slave_handler_error_t last_byte_data_handler(uint8_t * const byte, const i2c_request_t request)
+{
+    (void) request;
+    *byte = 0x5CU;
+    return I2C_SLAVE_HANDLER_ERROR_OK_LAST_BYTE;
+}
+
+static i2c_slave_handler_error_t error_data_handler(uint8_t * const byte, const i2c_request_t request)
+{
+    (void) byte;
+    (void) request;
+    return I2C_SLAVE_HANDLER_ERROR_INVALID_PAYLOAD;
+}
+
 TEST(i2c_driver_tests, guard_null_pointer)
 {
     i2c_driver_reset_memory();
@@ -2176,6 +2190,69 @@ TEST(i2c_driver_tests, test_register_bit_mapping_matches_datasheet)
     EXPECT_EQ(TWAMR0_BIT, 1);
     EXPECT_EQ(TWAMR4_BIT, 5);
     EXPECT_EQ(TWAMR6_BIT, 7);
+}
+
+TEST_F(I2cTestFixture, test_device_busy_waits_for_twint)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state = I2C_STATE_DISABLED;
+    i2c_set_state(0U, I2C_STATE_DEVICE_BUSY);
+    stub->twcr_reg &= ~TWINT_MSK;
+
+    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
+    EXPECT_EQ(I2C_STATE_DEVICE_BUSY, state);
+
+    stub->twcr_reg |= TWINT_MSK;
+    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
+    EXPECT_EQ(I2C_STATE_READY, state);
+}
+
+TEST_F(I2cTestFixture, test_slave_last_byte_nacks_then_finishes)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    i2c_state_t state = I2C_STATE_DISABLED;
+    reset_handler_spies();
+    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, last_byte_data_handler));
+    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_TX_DATA_TRANSMITTED_ACK;
+    stub->twcr_reg |= TWINT_MSK | TWEA_MSK;
+    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(stub->twdr_reg, 0x5CU);
+    EXPECT_EQ(stub->twcr_reg & TWEA_MSK, 0U);
+    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_TX_LAST_DATA_TRANSMITTED_ACK;
+    stub->twcr_reg |= TWINT_MSK;
+    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(transmission_over_calls, 1U);
+    ASSERT_EQ(I2C_ERROR_OK, i2c_get_state(0U, &state));
+    EXPECT_EQ(I2C_STATE_READY, state);
+    EXPECT_EQ(stub->twcr_reg & TWEA_MSK, TWEA_MSK);
+}
+
+TEST_F(I2cTestFixture, test_slave_handler_errors_nack_without_raw_twcr_rmw)
+{
+    i2c_register_stub_t * stub = &i2c_register_stub[0U];
+    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_data_handler(0U, error_data_handler));
+    ASSERT_EQ(I2C_ERROR_OK, i2c_slave_set_transmission_over_callback(0U, counting_transmission_over));
+
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_TX_DATA_TRANSMITTED_ACK;
+    stub->twcr_reg |= TWINT_MSK | TWEA_MSK;
+    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(stub->twdr_reg, 0U);
+    EXPECT_EQ(stub->twcr_reg & TWEA_MSK, 0U);
+    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
+
+    i2c_set_state(0U, I2C_STATE_READY);
+    stub->twdr_reg = 0x42U;
+    stub->twsr_reg = (stub->twsr_reg & ~TWS_MSK) | SLA_RX_PREV_ADDRESSED_DATA_RECEIVED_ACK;
+    stub->twcr_reg |= TWINT_MSK | TWEA_MSK;
+    EXPECT_EQ(I2C_ERROR_OK, i2c_process(0U));
+    EXPECT_EQ(stub->twcr_reg & TWEA_MSK, 0U);
+    EXPECT_EQ(stub->twcr_reg & TWINT_MSK, 0U);
 }
 
 int main(int argc, char **argv)
