@@ -181,6 +181,22 @@ plus regular `uart_process()` calls. Callbacks are always deferred to main
 context. See `09-uart.md` for finding-level evidence, migration wiring and
 residual target-validation limits.
 
+## Callback simplification addendum — 2026-12-21
+
+Commit `75f8953` simplifies the I2C slave callback design following maintainer
+feedback. **I2C-M10 is now resolved by an explicit inline application contract**:
+handlers run in the ISR when `interrupt_enabled=true`, or in the main loop in
+polling mode. They must be short, non-blocking and ISR-safe; the application owns
+payload decoding, buffers and flags. The deferred-event machinery and its
+clock-stretch/lifecycle complexity were removed. The previous M10 amendment
+below is retained as history, not as the current design.
+
+Current validation: **49 mono-instance plus 5 two-instance I2C tests, 358 host
+tests across 13 executables**, seeds 1–20 for both I2C suites, a full AVR
+`MinSizeRel` build and six isolated CMake profile builds with `-Werror`.
+Other finding statuses are unchanged. Original thermal documentation and
+historical review text are preserved. No hardware-in-the-loop validation was run.
+
 ## I2C and Timer8BitAsync fix-pass amendment — 2026-12-21
 
 Branch `i2c_driver_fixes_after_analysis` at `e87f5cf`, based on `main` at

@@ -3,6 +3,19 @@
 Systemic patterns observed across several components. See the Readme for context and
 the severity legend. These are candidates for project-wide rules or shared fixes.
 
+## Callback simplification addendum — 2026-12-21
+
+Commit `75f8953` replaces the deferred I2C slave-callback subsystem with the
+maintainer-selected inline application contract. Handlers run in ISR context
+when interrupts are enabled, or in the main loop in polling mode, and must be
+short, non-blocking and ISR-safe. Application code owns payload decoding,
+buffers and flags. Previous deferred-callback status text below is historical.
+
+Current validation: **49 mono-instance plus 5 two-instance I2C tests, 358 host
+tests across 13 executables**, seeds 1–20 for both suites, a full AVR
+`MinSizeRel` build and six isolated CMake profiles with `-Werror`. Other
+cross-cutting qualifications and target-validation limits are unchanged.
+
 ## Current fix-pass addendum — 2026-12-21
 
 `main` at `f3eb46b` also includes the UART documentation merge via PR #52. The
