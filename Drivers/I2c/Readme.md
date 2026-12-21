@@ -26,7 +26,8 @@ Although testing the unitary interface is pretty trivial, testing the actual mas
 As a consequence, I've written a rather complete I2C bus simulator which registers virtual I2C devices and exchanges data between them.
 This is why I had to write a simulator for the TWI peripheral (which is called **twi_hardware_stub**), the I2c bus simulator itself, called **I2cBusSimulator** (and which is the only written in C++, because why not!), and another virtual I2C device which is called **i2c_fake_device**.
 
-This design allows to test the driver under many scenarios, as a master, transmitting mode, master receveiver, slave transmitter, slave receiver, and even mixing all modes together in a sequence to assert that the driver handles mode transitions just fine. 
+This design allows to test the driver under many scenarios, as a master, transmitting mode, master receveiver, slave transmitter, slave receiver, and even mixing all modes together in a sequence to assert that the driver handles mode transitions just fine.
+These host tests do not replace on-target validation of write-1-to-clear flags, peripheral timing, clock stretching or ISR/main races.
 
 # How to use the driver
 Note that the examples below are only here to depict how this driver works and does not reflect any application firmware design.
@@ -52,15 +53,16 @@ if (I2C_ERROR_OK != ret)
 // Note : step of using pointer to memory might appear weird, or even a bad idea.
 // However, this is the key to handle several TWI devices as well as enabling Dependency Injection for testing purposes
 // Furthermore, those registers are not accessed very often (we are not accessing them like we would if those were GPIO registers with precise PWM timing requirements!)
-config.handle.TWCR = &TWCR;
-config.handle.TWBR = &TWBR;
-config.handle.TWSR = &TWSR;
-config.handle.TWDR = &TWDR;
-config.handle.TWAR = &TWAR;
-config.handle.TWAMR = &TWAMR;
+config.handle._TWCR = &TWCR;
+config.handle._TWBR = &TWBR;
+config.handle._TWSR = &TWSR;
+config.handle._TWDR = &TWDR;
+config.handle._TWAR = &TWAR;
+config.handle._TWAMR = &TWAMR;
 
 // Set whatever parameter you want in config object
-config.slave_address = 0x34;
+config.slave.address = 0x34;
+config.interrupt_enabled = false;
 
 // Assuming this is the only device used by your application firmware
 // Note : to be able to do this, application firmware shall provide a "config.h" file which defines the I2C_DEVICES_COUNT macro like so : 
@@ -107,24 +109,55 @@ if (I2C_ERROR_OK != ret)
 
 ``` 
 
-## Processing data (if not interrupt based)
+## Processing data and callbacks
+
+Call `i2c_process()` regularly in **both** modes. In polling mode it advances the
+hardware state machine. In interrupt mode the ISR advances hardware, while
+`i2c_process()` returns latched errors once and executes deferred slave callbacks
+in main context.
 
 ```C
-// If NOT using interrupts, you will have to call :
-i2c_process(0U);
-// Otherwise, interrupt service routine will do that for you automatically
-
-// Polling the device state to know if the transaction has completed :
-i2c_state_t state;
-ret = i2c_get_state(0U, &state);
-if (I2C_ERROR_OK != ret)
+while (true)
 {
-    // Handle error here
-}
+    i2c_error_t ret = i2c_process(0U);
+    if (I2C_ERROR_OK != ret)
+    {
+        // Handle the reported error here
+    }
 
-if (I2C_STATE_READY == state)
-{
-    // Proceed with next operation
+    i2c_state_t state;
+    ret = i2c_get_state(0U, &state);
+    if ((I2C_ERROR_OK == ret) && (I2C_STATE_READY == state))
+    {
+        // Proceed with the next operation
+    }
 }
-
 ```
+
+Slave callbacks must be bounded and non-blocking. They must not call
+`i2c_process()` recursively or deinitialise the same instance. For mid-transfer
+statuses, TWI holds SCL low while the callback is pending. After STOP or repeated
+START the bus is already free: a master that readdresses before the callback is
+serviced can observe a NACK, so the application must service events at a rate
+compatible with its bus timing requirements.
+
+## Bus-lock recovery
+
+The driver does not measure time and has no Timebase dependency. The application
+owns any bus-lock timeout and can call `i2c_disable()` then `i2c_enable()` to
+abort the transaction, release the master buffer and reset retry/progress state.
+`enable()` restores the configured interrupt mode and is rejected while a
+transaction or callback is active.
+
+```C
+if (application_bus_lock_timeout_expired())
+{
+    if (I2C_ERROR_OK == i2c_disable(0U))
+    {
+        (void) i2c_enable(0U);
+    }
+}
+```
+
+This resets the driver, but it cannot force an external device holding SDA low to
+release the bus; bus-specific electrical recovery may still be required.

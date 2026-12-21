@@ -65,13 +65,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 /* TWAR register bit mapping */
 #define TWGCE_BIT   0
-#define TWA1_BIT    1
-#define TWA2_BIT    2
-#define TWA3_BIT    3
-#define TWA4_BIT    4
-#define TWA5_BIT    5
-#define TWA6_BIT    6
-#define TWA7_BIT    7
+#define TWA0_BIT    1
+#define TWA1_BIT    2
+#define TWA2_BIT    3
+#define TWA3_BIT    4
+#define TWA4_BIT    5
+#define TWA5_BIT    6
+#define TWA6_BIT    7
 
 /* TWAR register bit masks */
 #define TWGCE_MSK   0x01
@@ -82,9 +82,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #define TWAMR1_BIT  2
 #define TWAMR2_BIT  3
 #define TWAMR3_BIT  4
-#define TWAMR5_BIT  5
-#define TWAMR6_BIT  6
-#define TWAMR7_BIT  7
+#define TWAMR4_BIT  5
+#define TWAMR5_BIT  6
+#define TWAMR6_BIT  7
 
 /* TWAMR bit mask */
 #define TWAMR_MSK 0xFE

@@ -2172,7 +2172,7 @@ void i2c_twi_isr_handler(void)
     i2c_in_isr = false;
 }
 
-void i2c_handle_vcopy(i2c_handle_t * dest, volatile i2c_handle_t const * const src)
+static void i2c_handle_vcopy(i2c_handle_t * dest, volatile i2c_handle_t const * const src)
 {
     if (NULL == dest || NULL == src)
     {
@@ -2187,7 +2187,7 @@ void i2c_handle_vcopy(i2c_handle_t * dest, volatile i2c_handle_t const * const s
     dest->_TWSR = src->_TWSR;
 }
 
-void i2c_handle_copyv(volatile i2c_handle_t * dest, i2c_handle_t const * const src)
+static void i2c_handle_copyv(volatile i2c_handle_t * dest, i2c_handle_t const * const src)
 {
     if (NULL == dest || NULL == src)
     {

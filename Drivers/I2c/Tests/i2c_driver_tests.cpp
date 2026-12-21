@@ -2169,6 +2169,15 @@ TEST_F(I2cTestFixture, test_disable_enable_restores_configured_interrupt_mode)
     EXPECT_TRUE(interrupt_enabled);
 }
 
+TEST(i2c_driver_tests, test_register_bit_mapping_matches_datasheet)
+{
+    EXPECT_EQ(TWA0_BIT, 1);
+    EXPECT_EQ(TWA6_BIT, 7);
+    EXPECT_EQ(TWAMR0_BIT, 1);
+    EXPECT_EQ(TWAMR4_BIT, 5);
+    EXPECT_EQ(TWAMR6_BIT, 7);
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
