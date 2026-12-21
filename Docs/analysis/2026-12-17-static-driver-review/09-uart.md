@@ -4,13 +4,22 @@ Static review of `inc/uart.h`, `inc/uart_reg.h`, `private_inc/uart_private.h`,
 `src/uart.c` and `Tests/`. The most rule-conformant component of the review. Findings
 sorted by severity.
 
+## Merge status — 2026-12-20
+
+The UART fix pass is merged on `main` via PR #51 (`92ef6dc`). **UART-C2**,
+**UART-M1–M8** and **UART-N1–N9** are therefore **FIXED ON MAIN**; UART-C1
+remains refuted as written. The branch section below is retained as the
+validation snapshot. Target validation and the documented legacy/accurate-mode
+limits are unchanged.
+
 ## UART fix pass status — 2026-12-20
 
 Branch `uart_driver_fixes_after_analysis` at `d1d5827`, based on `main` at
-`e8cf753` (LCD PR #50 merged), is the current status authority for this component.
-It resolves or explicitly documents the original findings and the follow-up findings
-added during independent reviews. **UART-C2**, **UART-M5–M8** and **UART-N6–N9** are new and excluded from
-the original severity counts. Original findings and references remain as historical
+`e8cf753` (LCD PR #50 merged), is retained as the validation snapshot; the merge
+status above is the current authority. It resolves or explicitly documents the
+original findings and the follow-up findings added during independent reviews.
+**UART-C2**, **UART-M5–M8** and **UART-N6–N9** are new and excluded from the
+original severity counts. Original findings and references remain as historical
 snapshots below.
 
 **Validation performed:** 48 UART tests pass within 330 tests across 12 host

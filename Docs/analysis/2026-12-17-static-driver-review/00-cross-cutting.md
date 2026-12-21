@@ -5,28 +5,26 @@ the severity legend. These are candidates for project-wide rules or shared fixes
 
 ## Current fix-pass status — 2026-12-20
 
-This section is the current authority for the merged and UART fix-pass scopes;
-the dated sections below retain their historical branch snapshots.
+This section is the current authority for the merged fix-pass scopes; the dated
+sections below retain their historical branch snapshots.
 
-- `main` at `e8cf753` includes the transverse NULL/OOB pass via PR #47
-  (`c284e93`), Timebase via PR #48 (`22b910b`), PWM via PR #49 (`a89a3df`) and
-  LCD via PR #50 (`e8cf753`). Their scoped findings are **FIXED ON MAIN**, with
-  residual limitations documented in their component files. LCD validation was
-  52 LCD tests within 308 host tests, 20 shuffled seeds and an AVR MinSizeRel build.
-- Branch `uart_driver_fixes_after_analysis` at `d1d5827` resolves UART-C2,
-  UART-M1–M8 and UART-N1–N9; UART-C1 is refuted as written. Validation: 48 UART
-  tests within 330 host tests, 20 shuffled UART seeds, TX/RX profile builds and
-  an AVR MinSizeRel build; independent TX/safety follow-ups report no blocker.
-  No hardware-in-the-loop validation was run. The full five-seed host shuffle
-  passes 59/60 executable runs; the only failure is the unrelated
-  `timer_8_bit_async` seed-4 order dependency outside the UART diff.
+- `main` at `92ef6dc` includes the transverse NULL/OOB pass via PR #47
+  (`c284e93`), Timebase via PR #48 (`22b910b`), PWM via PR #49 (`a89a3df`),
+  LCD via PR #50 (`e8cf753`) and UART via PR #51 (`92ef6dc`). Their scoped
+  findings are **FIXED ON MAIN**, with residual limitations documented in their
+  component files. LCD validation was 52 LCD tests within 308 host tests, and
+  UART validation was 48 UART tests within 330 host tests, 20 shuffled seeds,
+  TX/RX profile builds and an AVR MinSizeRel build. Independent follow-ups
+  report no blocker. No hardware-in-the-loop validation was run. The full
+  five-seed host shuffle passes 59/60 executable runs; the only failure is the
+  unrelated `timer_8_bit_async` seed-4 order dependency outside these diffs.
 
 | ID | Current status | Follow-up interpretation |
 |---|---|---|
 | X-M1 | **PARTIAL; SCOPED FIXES MERGED ON MAIN** | ADC/timer handle fixes and the IO/transverse handle-pointer fixes are on `main`; no whole-project handle audit is claimed. LCD print NULL/length guards are on `main` via PR #47. Reachable invalid dereferences remain the criterion for CRITICAL. |
 | X-M2 | **PARTIAL; TARGET VALIDATION PENDING** | LCD/UART passes do not change the underlying W1C/TEMP evidence gap. UART adds a host-aware TXC clear helper, but flat stubs still cannot prove real write-1-to-clear behavior or 16-bit access order. |
-| X-M3 | **PARTIAL; ADC/TIMEBASE FIXES MERGED ON MAIN; UART FIXES ON BRANCH** | ADC and Timebase atomic sections are on `main`; UART RX/TX/publication atomic sections are on `d1d5827`; I2C-M7 remains open. Host tests do not prove ISR/main race freedom on target. |
-| X-N1 | **PARTIAL; LCD MERGED ON MAIN; UART CONTRACTS RESOLVED ON BRANCH** | ADC/IO contract fixes are on `main`. LCD contracts are merged via PR #50. UART callbacks are main-context deferred, legacy/accurate TXC modes are explicit, handle replacement is wire-once, and 9-bit/MPCM is rejected. The I2C minimum-length contradiction remains tracked in `03-i2c.md`. |
+| X-M3 | **PARTIAL; ADC/TIMEBASE/UART FIXES MERGED ON MAIN** | ADC, Timebase and UART RX/TX/publication atomic sections are on `main`; I2C-M7 remains open. Host tests do not prove ISR/main race freedom on target. |
+| X-N1 | **PARTIAL; LCD/UART CONTRACTS MERGED ON MAIN** | ADC/IO contract fixes are on `main`. LCD contracts are merged via PR #50 and UART contracts via PR #51: callbacks are main-context deferred, legacy/accurate TXC modes are explicit, handle replacement is wire-once, and 9-bit/MPCM is rejected. The I2C minimum-length contradiction remains tracked in `03-i2c.md`. |
 | X-N2 | **STILL VALID** | LCD stub rejected-write/FIFO handling and UART host-aware TXC clearing improved, but natural asynchronous I2C/USART interleaving, real HD44780 timing, W1C behavior and TEMP ordering still require target validation. |
 | X-N3 | **PARTIAL** | LCD adds 52 tests and UART adds 48 tests covering lifecycle, byte streams, invalid contracts, retry/busy recovery, reset isolation, callback chaining and helper bounds. Remaining gaps include target races/timing, natural async I2C/USART, explicit i2c_get_state/timebase failure injection, multi-instance I2C and the other component gaps listed below. |
 
